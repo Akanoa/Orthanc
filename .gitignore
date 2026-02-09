@@ -1,0 +1,42 @@
+# Scala / sbt
+target/
+.bsp/
+.metals/
+.bloop/
+project/metals.sbt
+project/project/
+
+# Rust
+target/
+debug/
+release/
+*.rs.bk
+*.rlib
+
+# JVM
+*.class
+*.jar
+*.war
+.gradle/
+build/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+
+# OS
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
