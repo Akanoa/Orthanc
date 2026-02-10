@@ -1,0 +1,90 @@
+// Node-to-Control-Plane Communication Extensions
+//
+// This file documents backward-compatible field extensions to existing
+// orthanc.uruk.v1 proto messages for project-aware routing.
+//
+// These extensions are additive -- they use previously unused field numbers
+// and do not modify existing field semantics.
+//
+// IMPORTANT: This file is a DOCUMENTATION-ONLY artifact. It MUST NOT be
+// passed to protoc or any code generator. During implementation, these
+// fields will be added directly to the canonical proto files in
+// proto/orthanc/uruk/v1/. This file serves as the contract specification.
+//
+// Cross-reference: node_enrollment_ext.proto (feature 004) established this
+// extension pattern. Some fields below were already planned there and are
+// included here for completeness.
+//
+// NOTE: No syntax/package declarations -- this file is not compilable.
+// See node_routing.proto for the compilable orthanc.node.v1 package.
+
+// ==========================================================================
+// Extensions to uruk_task.proto (orthanc.uruk.v1.TaskService)
+// ==========================================================================
+//
+// AssignTaskRequest: Add project_id = 17
+//   - Already planned in node_enrollment_ext.proto
+//   - Required for node-side routing: node uses (project_id, task_id) as
+//     composite key in the routing table
+//   - The project_id MUST match the project identified by the mTLS
+//     certificate on the connection; the node MUST reject mismatches
+//
+//   string project_id = 17;  // UUID of the project this task belongs to
+
+// ==========================================================================
+// Extensions to uruk_execution.proto (orthanc.uruk.v1.ExecutionService)
+// ==========================================================================
+//
+// SpawnRequest: Add project_id = 5
+//   - Required so the control plane knows which project's quota to check
+//     when validating the spawn request
+//   - Inherits from the parent task's project_id
+//
+//   string project_id = 5;  // UUID of the project the parent task belongs to
+//
+// ChildResultDelivery: Add parent_project_id = 7
+//   - Required for cross-node result routing: when a child completes on
+//     Node-2, the control plane must know which project on Node-1 the
+//     parent belongs to, so it can use the correct project connection
+//   - Also used for audit attribution (FR-016)
+//
+//   string parent_project_id = 7;  // UUID of the parent's project
+
+// ==========================================================================
+// Extensions to uruk_observability.proto (orthanc.uruk.v1.ObservabilityService)
+// ==========================================================================
+//
+// HeartbeatRequest: Add field 8 (project_id)
+//   - Already planned in node_enrollment_ext.proto
+//   - Each heartbeat is per-project; project_id identifies which enrollment
+//     this heartbeat represents
+//   - Field 8 in HeartbeatRequest scope (HeartbeatRequest currently uses fields 1-7)
+//
+//   string project_id = 8;  // UUID of the project this heartbeat represents
+//
+// ResourceUsage: Add field 8 (project_id)
+//   - Already planned in node_enrollment_ext.proto
+//   - Resource usage is reported per-project
+//   - Field 8 in ResourceUsage scope (ResourceUsage currently uses fields 1-7)
+//   - NOTE: Field number 8 is reused across HeartbeatRequest and ResourceUsage
+//     because proto3 field numbers are scoped per message, not globally
+//
+//   string project_id = 8;  // UUID of the project this usage belongs to
+//
+// Directive: Add fields 3 (directive_id) and 4 (target_task_id)
+//   - directive_id (field 3): Unique identifier for idempotency tracking (FR-011)
+//     The node maintains a set of applied directive_ids per project
+//     connection and ignores duplicates.
+//   - target_task_id (field 4): For DIRECTIVE_CANCEL_TASK, identifies which
+//     specific task to cancel. Empty for node-wide or project-wide directives.
+//
+//   string directive_id = 3;    // UUID, unique per directive instance
+//   string target_task_id = 4;  // UUID, optional: task targeted by this directive
+//
+// DirectiveType enum: Add value DIRECTIVE_UNENROLL_PROJECT = 4
+//   - Already planned in node_enrollment_ext.proto
+//   - Triggers per-project graceful draining: stop accepting new tasks,
+//     allow in-flight Uruks to complete, then disconnect
+//   - NOTE: The "4" here is an enum value, not a field number
+//
+//   DIRECTIVE_UNENROLL_PROJECT = 4;

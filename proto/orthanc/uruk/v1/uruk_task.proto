@@ -55,6 +55,12 @@ message AssignTaskRequest {
   optional TaskCheckpointState resume_state = 14;
   string root_task_id = 15; // Root of the task tree (equal to task_id for root tasks)
   uint32 depth = 16; // Distance from root in task tree (0 for root tasks)
+
+  // Project-aware routing (feature 005-node-comms, FR-001, FR-002).
+  // The node uses (project_id, task_id) as the composite key in its routing table.
+  // MUST match the project identified by the mTLS certificate on the connection;
+  // the node MUST reject mismatches (FR-003, FR-013).
+  string project_id = 17;
 }
 
 message AssignTaskResponse {

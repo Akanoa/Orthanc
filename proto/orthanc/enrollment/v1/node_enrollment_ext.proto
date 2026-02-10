@@ -38,6 +38,19 @@ package orthanc.enrollment.v1;
 // do not send project_id will continue to work (the field defaults
 // to empty string, which the control plane interprets as "legacy
 // single-project mode" during migration).
+//
+// STATUS: The following extensions from this file are now applied
+// in the canonical proto files per feature 005-node-comms:
+//   - AssignTaskRequest.project_id = 17  (uruk_task.proto)
+//   - HeartbeatRequest.project_id = 8    (uruk_observability.proto)
+//   - ResourceUsage.project_id = 8       (uruk_observability.proto)
+//   - DirectiveType.DIRECTIVE_UNENROLL_PROJECT = 4  (uruk_observability.proto)
+//
+// Additional extensions applied by feature 005 (not planned here):
+//   - SpawnRequest.project_id = 5        (uruk_execution.proto)
+//   - ChildResultDelivery.parent_project_id = 7  (uruk_execution.proto)
+//   - Directive.directive_id = 3         (uruk_observability.proto)
+//   - Directive.target_task_id = 4       (uruk_observability.proto)
 
 // This proto file contains no service definitions — it exists
 // solely as documentation of the extension plan.
