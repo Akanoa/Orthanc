@@ -1,0 +1,216 @@
+syntax = "proto3";
+
+package orthanc.uruk.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// ObservabilityService defines the contract for Uruk health monitoring,
+// fleet status queries, and distributed trace correlation.
+//
+// Direction: Bidirectional
+//   - Heartbeat/Status: Node Agent -> Control Plane (push)
+//   - Fleet queries: Control Plane -> Node Agent (pull) or via control plane aggregation
+// See: ADR-0013 (Uruk Execution Model), spec FR-013, FR-016, FR-026, FR-027
+
+service ObservabilityService {
+  // Uruk sends periodic heartbeat to the control plane.
+  // Failure to receive heartbeat within timeout triggers failure detection.
+  rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
+
+  // Uruk reports a lifecycle event (structured log entry).
+  // Events are used for audit trail and trace span correlation.
+  rpc ReportEvent(UrukEvent) returns (EventAck);
+
+  // Uruk streams lifecycle events to the control plane.
+  // Alternative to individual ReportEvent calls for high-frequency events.
+  rpc StreamEvents(stream UrukEvent) returns (EventStreamAck);
+
+  // Control plane queries the status of all Uruks on a specific node.
+  rpc GetNodeStatus(NodeStatusRequest) returns (NodeStatusResponse);
+
+  // Control plane queries the full fleet status across all nodes.
+  // Returns aggregated view of all active Uruks.
+  rpc GetFleetStatus(FleetStatusRequest) returns (FleetStatusResponse);
+
+  // Control plane subscribes to real-time status updates.
+  // Server-streaming RPC — control plane receives events as they occur.
+  rpc SubscribeFleetStatus(FleetSubscribeRequest) returns (stream FleetStatusUpdate);
+}
+
+// --- Heartbeat ---
+
+message HeartbeatRequest {
+  string node_id = 1;
+  string uruk_id = 2;
+  string task_id = 3;
+  uint64 fencing_token = 4;
+  UrukState current_state = 5;
+  google.protobuf.Timestamp timestamp = 6;
+
+  // Resource usage snapshot
+  ResourceUsage resource_usage = 7;
+}
+
+message HeartbeatResponse {
+  bool acknowledged = 1;
+  // Control plane may include directives (e.g., "cancel", "drain")
+  repeated Directive directives = 2;
+}
+
+message Directive {
+  DirectiveType type = 1;
+  string reason = 2;
+}
+
+enum DirectiveType {
+  DIRECTIVE_UNSPECIFIED = 0;
+  DIRECTIVE_CANCEL_TASK = 1; // Stop current task, checkpoint and exit
+  DIRECTIVE_DRAIN_NODE = 2; // Finish current step, checkpoint, no new steps
+  DIRECTIVE_UPDATE_PRIORITY = 3; // Adjust task priority (future use)
+}
+
+// --- Lifecycle Events ---
+
+message UrukEvent {
+  string event_id = 1; // Unique event identifier
+  string node_id = 2;
+  string uruk_id = 3;
+  string task_id = 4;
+  uint64 fencing_token = 5;
+  UrukEventType event_type = 6;
+  google.protobuf.Timestamp timestamp = 7;
+
+  // Trace context for distributed tracing (FR-027)
+  TraceContext trace_context = 8;
+
+  // Event-specific payload
+  string details = 9; // Structured JSON payload with event-specific data
+  uint64 step_sequence = 10; // Step this event relates to (0 for non-step-scoped events)
+}
+
+enum UrukEventType {
+  EVENT_TYPE_UNSPECIFIED = 0;
+  EVENT_TYPE_STEP_STARTED = 1;
+  EVENT_TYPE_STEP_COMPLETED = 2;
+  EVENT_TYPE_STEP_FAILED = 3;
+  // Note: Step retries are observable as EVENT_TYPE_STEP_FAILED followed by
+  // EVENT_TYPE_STEP_STARTED with the same UrukEvent.step_sequence value.
+  // Task-level redistribution is observable as EVENT_TYPE_TASK_FAILED on the old
+  // Uruk followed by a new AssignTask to a different node. No dedicated retry
+  // event type is needed.
+  EVENT_TYPE_SPAWN_REQUESTED = 4;
+  EVENT_TYPE_SPAWN_APPROVED = 5;
+  EVENT_TYPE_SPAWN_REJECTED = 6;
+  EVENT_TYPE_CHECKPOINT_PERSISTED = 7;
+  EVENT_TYPE_TASK_COMPLETED = 8;
+  EVENT_TYPE_TASK_FAILED = 9;
+  EVENT_TYPE_TASK_CANCELLED = 10;
+  EVENT_TYPE_WAITING_FOR_RESULT = 11;
+  EVENT_TYPE_RESUMED_FROM_SIGNAL = 12;
+  EVENT_TYPE_CHILD_RESULT_RECEIVED = 13;
+  EVENT_TYPE_CONTEXT_WINDOW_APPLIED = 14; // Working memory was windowed/summarized
+}
+
+message EventAck {
+  bool recorded = 1;
+}
+
+message EventStreamAck {
+  uint64 events_recorded = 1;
+}
+
+// --- Trace Context ---
+
+// W3C Trace Context compatible fields for distributed tracing.
+// Spans propagate parent/child correlation across the task tree (FR-027).
+message TraceContext {
+  string trace_id = 1; // 32-char hex string (128-bit)
+  string span_id = 2; // 16-char hex string (64-bit)
+  string parent_span_id = 3; // Parent span (empty for root spans)
+  string trace_flags = 4; // "01" for sampled, "00" for not sampled
+  // Note: W3C tracestate header omitted for MVP; add string trace_state = 5
+  // if vendor-specific trace propagation is needed in a future iteration.
+}
+
+// --- Node Status ---
+
+message NodeStatusRequest {
+  string node_id = 1;
+}
+
+message NodeStatusResponse {
+  string node_id = 1;
+  repeated UrukStatus uruks = 2;
+  ResourceUsage node_resources = 3;
+  uint32 available_capacity = 4; // Remaining Semaphore permits
+}
+
+// --- Fleet Status ---
+
+message FleetStatusRequest {
+  // Optional filters
+  string role_filter = 1; // Filter by agent role (empty = all)
+  string status_filter = 2; // Filter by Uruk state (empty = all)
+  string root_task_filter = 3; // Filter by root task tree (empty = all)
+}
+
+message FleetStatusResponse {
+  repeated NodeStatusResponse nodes = 1;
+  FleetSummary summary = 2;
+}
+
+message FleetSummary {
+  uint32 total_nodes = 1;
+  uint32 total_active_uruks = 2;
+  uint32 total_waiting_uruks = 3;
+  uint32 total_completed_tasks = 4;
+  uint32 total_failed_tasks = 5;
+  uint32 total_cancelled_tasks = 6;
+}
+
+// --- Fleet Status Subscription ---
+
+message FleetSubscribeRequest {
+  // Optional filters — MUST be kept in sync with FleetStatusRequest filter fields.
+  string role_filter = 1;
+  string status_filter = 2;
+  string root_task_filter = 3;
+}
+
+message FleetStatusUpdate {
+  UrukEvent event = 1;
+  UrukStatus current_status = 2;
+}
+
+// --- Shared Types ---
+
+enum UrukState {
+  URUK_STATE_UNSPECIFIED = 0;
+  URUK_STATE_IDLE = 1; // Uruk spawned but not yet started
+  URUK_STATE_EXECUTING = 2; // Running a capability step
+  URUK_STATE_WAITING_FOR_EXTERNAL = 3; // Suspended, waiting for AI/child/etc.
+  URUK_STATE_CHECKPOINTING = 4; // Persisting checkpoint
+  URUK_STATE_SHUTTING_DOWN = 5; // Graceful shutdown in progress
+}
+
+message UrukStatus {
+  string uruk_id = 1;
+  string task_id = 2;
+  string role = 3;
+  UrukState state = 4;
+  uint64 current_step = 5;
+  string current_capability = 6; // Which capability is executing (if EXECUTING)
+  uint64 elapsed_ms = 7; // Time since task assignment
+  string last_working_memory_summary = 8; // Brief summary of latest entry
+  google.protobuf.Timestamp last_heartbeat = 9;
+}
+
+message ResourceUsage {
+  uint64 memory_used_mb = 1;
+  uint64 memory_limit_mb = 2;
+  uint32 active_uruks = 3;
+  uint32 max_uruks = 4;
+  double cpu_usage_percent = 5;
+  uint64 disk_used_mb = 6; // Current disk usage for Uruk workspaces
+  uint64 disk_limit_mb = 7; // Configured disk quota per node (FR-012)
+}

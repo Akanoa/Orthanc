@@ -1,0 +1,188 @@
+syntax = "proto3";
+
+package orthanc.uruk.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// TaskService defines the contract between control plane and node agents
+// for task lifecycle management, checkpoint persistence, and working memory.
+//
+// Direction: Control Plane <-> Node Agent (bidirectional gRPC)
+// See: ADR-0014 (Task State and Working Memory)
+
+service TaskService {
+  // Control plane assigns a task to a node agent, which spawns an Uruk.
+  // Includes full checkpoint state for resumed tasks.
+  rpc AssignTask(AssignTaskRequest) returns (AssignTaskResponse);
+
+  // Uruk reports a completed step checkpoint to the control plane.
+  // Control plane validates fencing token and persists transactionally.
+  rpc PersistCheckpoint(PersistCheckpointRequest) returns (PersistCheckpointResponse);
+
+  // Uruk stores a large blob (AI response exceeding inline threshold).
+  // Returns a blob_ref for inclusion in WorkingMemoryEntry.
+  rpc StoreBlob(StoreBlobRequest) returns (StoreBlobResponse);
+
+  // Control plane cancels an in-flight task.
+  // Uruk should checkpoint current state and exit.
+  rpc CancelTask(CancelTaskRequest) returns (CancelTaskResponse);
+
+  // Control plane notifies Uruk of task reassignment (fencing token invalidated).
+  // Uruk should stop execution immediately.
+  rpc RevokeAssignment(RevokeAssignmentRequest) returns (RevokeAssignmentResponse);
+}
+
+// --- Task Assignment ---
+
+message AssignTaskRequest {
+  string task_id = 1;
+  string correlation_id = 2;
+  uint64 fencing_token = 3;
+  string role = 4;
+  CapabilityGrade capability_grade = 5;
+  string task_definition = 6;
+  bytes scoped_context = 7;
+  uint32 max_retries = 8;
+  string parent_task_id = 9; // Parent task in the tree (empty for root tasks)
+  // Step-level error handling and timeout configuration
+  ErrorStrategy error_strategy = 10; // How to handle capability step failures
+  uint64 step_timeout_ms = 11; // Max duration for a single step (default: 300000 = 5 min)
+  uint32 max_step_retries = 12; // Max retries per failed step (default: 3)
+  uint64 backoff_base_ms = 13; // Base delay for exponential backoff (default: 1000)
+
+  // For resumed tasks: the last checkpoint and all working memory entries.
+  // Empty for new tasks.
+  optional TaskCheckpointState resume_state = 14;
+  string root_task_id = 15; // Root of the task tree (equal to task_id for root tasks)
+  uint32 depth = 16; // Distance from root in task tree (0 for root tasks)
+}
+
+message AssignTaskResponse {
+  bool accepted = 1;
+  string rejection_reason = 2; // Non-empty if accepted=false (e.g., node at capacity)
+}
+
+message TaskCheckpointState {
+  uint64 last_step_sequence = 1;
+  repeated WorkingMemoryEntry working_memory = 2;
+  Checkpoint last_checkpoint = 3;
+}
+
+// --- Checkpoint Persistence ---
+
+message PersistCheckpointRequest {
+  string task_id = 1;
+  uint64 fencing_token = 2;
+  uint64 step_sequence = 3;
+  string capability_type = 4;
+  bytes input_hash = 5; // SHA-256 of step input
+  WorkingMemoryEntry entry = 6; // The working memory entry for this step
+  uint32 checksum = 7; // CRC32 of this message's payload
+}
+
+message PersistCheckpointResponse {
+  bool success = 1;
+  string error = 2; // Non-empty on failure (e.g., stale fencing token)
+}
+
+// --- Blob Storage ---
+
+message StoreBlobRequest {
+  string task_id = 1;
+  uint64 fencing_token = 2;
+  uint64 step_sequence = 3;
+  bytes payload = 4;
+  string content_type = 5; // e.g., "text/plain", "application/json"
+}
+
+message StoreBlobResponse {
+  string blob_ref = 1; // Reference to stored blob for use in WorkingMemoryEntry
+}
+
+// --- Task Cancellation ---
+
+message CancelTaskRequest {
+  string task_id = 1;
+  string reason = 2;
+  bool cascade = 3; // If true, also cancel all children in the task tree
+  uint64 fencing_token = 4; // Current valid fencing token; node agent verifies legitimacy
+}
+
+message CancelTaskResponse {
+  bool acknowledged = 1;
+}
+
+// --- Assignment Revocation ---
+
+message RevokeAssignmentRequest {
+  string task_id = 1;
+  uint64 old_fencing_token = 2; // The token being revoked
+  string reason = 3;
+}
+
+message RevokeAssignmentResponse {
+  bool acknowledged = 1;
+}
+
+// --- Shared Types ---
+
+enum CapabilityGrade {
+  CAPABILITY_GRADE_UNSPECIFIED = 0;
+  CAPABILITY_GRADE_EXECUTOR = 1;
+  CAPABILITY_GRADE_ORGANIZER = 2;
+}
+
+enum ErrorStrategy {
+  ERROR_STRATEGY_UNSPECIFIED = 0;
+  ERROR_STRATEGY_RETRY = 1; // Retry the failed step up to max_step_retries with exponential backoff
+  ERROR_STRATEGY_SKIP = 2; // Skip the failed step and continue to the next
+  ERROR_STRATEGY_ABORT = 3; // Abort the entire task on step failure
+}
+
+enum TaskStatus {
+  TASK_STATUS_UNSPECIFIED = 0;
+  TASK_STATUS_PENDING = 1;
+  TASK_STATUS_ASSIGNED = 2;
+  TASK_STATUS_RUNNING = 3;
+  TASK_STATUS_WAITING = 4;
+  TASK_STATUS_CHECKPOINTED = 5;
+  TASK_STATUS_COMPLETED = 6;
+  TASK_STATUS_FAILED = 7;
+  TASK_STATUS_CANCELLED = 8;
+}
+
+enum WorkingMemoryEntryType {
+  ENTRY_TYPE_UNSPECIFIED = 0;
+  ENTRY_TYPE_PROMPT_SENT = 1;
+  ENTRY_TYPE_AI_RESPONSE = 2;
+  ENTRY_TYPE_ARTIFACT = 3;
+  ENTRY_TYPE_DECISION = 4;
+  ENTRY_TYPE_TOOL_CALL = 5;
+  ENTRY_TYPE_TOOL_RESULT = 6;
+  ENTRY_TYPE_CHILD_RESULT = 7;
+  ENTRY_TYPE_ERROR = 8;
+  ENTRY_TYPE_STATUS_UPDATE = 9;
+}
+
+message WorkingMemoryEntry {
+  string id = 1;
+  string task_id = 2;
+  uint64 step_sequence = 3;
+  WorkingMemoryEntryType entry_type = 4;
+  bytes payload = 5; // Inline content (if small)
+  string blob_ref = 6; // Reference to object store (if large, mutually exclusive with payload)
+  uint64 payload_size = 7; // Size in bytes (for context windowing budget)
+  google.protobuf.Timestamp created_at = 8;
+  string capability_type = 9; // Which capability produced this entry (FR-017)
+}
+
+message Checkpoint {
+  string task_id = 1;
+  uint64 step_sequence = 2;
+  uint64 fencing_token = 3;
+  string capability_type = 4;
+  bytes input_hash = 5;
+  string output_ref = 6; // WorkingMemoryEntry.id
+  uint32 checksum = 7;
+  google.protobuf.Timestamp created_at = 8;
+}
