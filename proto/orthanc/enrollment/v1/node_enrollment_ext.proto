@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+package orthanc.enrollment.v1;
+
+// Extension Notes for Existing Contracts
+// =======================================
+//
+// This file documents backward-compatible field additions needed
+// in existing orthanc.uruk.v1 proto files to support per-project
+// node enrollment. These are NOT modifications to the existing
+// proto files — they document the fields that ADR-0017 will add.
+//
+// 1. uruk_task.proto — AssignTaskRequest
+//    Add: string project_id = 17;
+//    Purpose: Scopes task assignment to a specific project.
+//    The node agent verifies that it holds a valid credential
+//    for this project before accepting the task.
+//
+// 2. uruk_observability.proto — HeartbeatRequest
+//    Add: string project_id = 8;
+//    Purpose: Scopes heartbeat to a specific project enrollment.
+//    Each project enrollment sends its own heartbeat stream
+//    authenticated by its per-project mTLS credential.
+//
+// 3. uruk_observability.proto — ResourceUsage
+//    Add: string project_id = 8;
+//    Purpose: Per-project resource usage reporting.
+//    The node partitions its ResourceUsage by project and reports
+//    each project's consumption in its project-scoped heartbeat.
+//
+// 4. uruk_observability.proto — DirectiveType
+//    Add: DIRECTIVE_UNENROLL_PROJECT = 4;
+//    Purpose: Control plane instructs node to drain and release
+//    resources for a specific project. Sent via HeartbeatResponse
+//    as fallback when UnenrollNode RPC cannot reach the node.
+//
+// These extensions are backward-compatible: existing nodes that
+// do not send project_id will continue to work (the field defaults
+// to empty string, which the control plane interprets as "legacy
+// single-project mode" during migration).
+
+// This proto file contains no service definitions — it exists
+// solely as documentation of the extension plan.

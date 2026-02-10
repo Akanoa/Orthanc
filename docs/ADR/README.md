@@ -54,6 +54,7 @@ reused. If a decision is reversed, the original ADR is marked
 | [0014](0014-task-state-and-working-memory.md) | Task State and Working Memory | Accepted |
 | [0015](0015-capability-model.md) | Capability Model | Accepted |
 | [0016](0016-task-tree-and-quotas.md) | Task Tree and Quotas | Accepted |
+| [0017](0017-node-enrollment.md) | Node Enrollment and Project Identity | Accepted |
 
 ## Agent Interaction Model
 
@@ -170,6 +171,45 @@ The data-plane defines three Protobuf service contracts in
 | `uruk_task.proto` | `TaskService` | Node Agent → Control Plane | Task assignment, checkpoints, cancellation |
 | `uruk_execution.proto` | `ExecutionService` | Bidirectional | Spawning, step completion, child results |
 | `uruk_observability.proto` | `ObservabilityService` | Bidirectional | Heartbeats, events, fleet status |
+
+## Node Enrollment
+
+ADR-0017 defines how data-plane nodes securely join projects and
+how work is scoped to organizational units.
+
+### Architecture
+
+```
+ADR-0017: Node Enrollment and Project Identity
+  └─ Project entity: organizational unit owning nodes and tasks
+  └─ Token-based enrollment (GitLab CI runner model)
+  └─ Per-project mTLS credentials for all post-enrollment RPCs
+  └─ Multi-project resource partitioning via reservation ledger
+  └─ Heartbeat-based automatic decommissioning per project
+  └─ Depends on ADR-0007 (passkey auth for project owners)
+  └─ Depends on ADR-0013 (heartbeat mechanism, drain directives)
+  └─ Depends on ADR-0014 (task redistribution on credential revocation)
+```
+
+### Enrollment Flow
+
+```
+Step  Component        Action
+----  ---------        ------
+ 1    Project Owner    CreateEnrollmentToken (resource envelope, expiration)
+ 2    (out-of-band)    Deliver token + control plane URL to node operator
+ 3    Node Agent       EnrollNode (token, capacity declaration)
+ 4    Control Plane    Validate token, check capacity, enforce tenant caps
+ 5    Control Plane    Atomic: insert registration + issue X.509 certificate
+ 6    Node Agent       Receive credential, begin per-project heartbeat stream
+```
+
+### Contracts
+
+| Proto File | Service | Package | Scope |
+|---|---|---|---|
+| `node_enrollment.proto` | `NodeEnrollmentService` | `orthanc.enrollment.v1` | Token lifecycle, enrollment, unenrollment, credential rotation |
+| `node_enrollment_ext.proto` | *(documentation only)* | `orthanc.enrollment.v1` | Backward-compatible extensions to existing `orthanc.uruk.v1` messages |
 
 ## Related Documents
 
