@@ -55,6 +55,7 @@ reused. If a decision is reversed, the original ADR is marked
 | [0015](0015-capability-model.md) | Capability Model | Accepted |
 | [0016](0016-task-tree-and-quotas.md) | Task Tree and Quotas | Accepted |
 | [0017](0017-node-enrollment.md) | Node Enrollment and Project Identity | Accepted |
+| [0018](0018-node-comms.md) | Node-to-Control-Plane Communication | Accepted |
 
 ## Agent Interaction Model
 
@@ -210,6 +211,43 @@ Step  Component        Action
 |---|---|---|---|
 | `node_enrollment.proto` | `NodeEnrollmentService` | `orthanc.enrollment.v1` | Token lifecycle, enrollment, unenrollment, credential rotation |
 | `node_enrollment_ext.proto` | *(documentation only)* | `orthanc.enrollment.v1` | Backward-compatible extensions to existing `orthanc.uruk.v1` messages |
+
+## Node Communication
+
+ADR-0018 defines how the Scala/JVM control plane and Rust node agents
+communicate after enrollment. It builds on ADR-0017 (enrollment) and
+the data-plane ADRs (0013-0016).
+
+### Message Flow
+
+```
+Control Plane (Scala/Pekko)
+       │
+       │  Per-project gRPC channel (mTLS)
+       │
+       ▼
+  Node Agent (Rust)
+       │
+       ├─ 1. Authenticate: extract project_id from TLS cert
+       ├─ 2. Extract: task_id from proto message
+       ├─ 3. Route: lookup (project_id, task_id) in routing table
+       ├─ 4. Validate: check fencing_token matches
+       ├─ 5. Dispatch: send to Uruk's signal channel
+       └─ 6. Return: DispatchResult to caller
+              │
+              ├──► Uruk-A (Project X, Task 1)
+              ├──► Uruk-B (Project X, Task 2)
+              └──► Uruk-C (Project Y, Task 3)
+```
+
+### Contracts
+
+| Proto File | Package | Type | Scope |
+|---|---|---|---|
+| `uruk_task.proto` | `orthanc.uruk.v1` | Extended | `project_id` on `AssignTaskRequest` (field 17) |
+| `uruk_execution.proto` | `orthanc.uruk.v1` | Extended | `project_id` on `SpawnRequest` (5), `parent_project_id` on `ChildResultDelivery` (7) |
+| `uruk_observability.proto` | `orthanc.uruk.v1` | Extended | `project_id` on `HeartbeatRequest`/`ResourceUsage` (8), `directive_id`/`target_task_id` on `Directive` (3,4), `DIRECTIVE_UNENROLL_PROJECT` (4) |
+| `node_routing.proto` | `orthanc.node.v1` | New | `RoutingTableEntry`, `ProjectConnection`, `ProjectConnectionStatus`, `DispatchResult` |
 
 ## Related Documents
 

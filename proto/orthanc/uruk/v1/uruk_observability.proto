@@ -49,6 +49,11 @@ message HeartbeatRequest {
 
   // Resource usage snapshot
   ResourceUsage resource_usage = 7;
+
+  // Per-project heartbeat identity (feature 005-node-comms, FR-010, FR-016).
+  // Each heartbeat is scoped to a specific project enrollment.
+  // Authenticated by the project's mTLS certificate on the connection.
+  string project_id = 8;
 }
 
 message HeartbeatResponse {
@@ -60,6 +65,16 @@ message HeartbeatResponse {
 message Directive {
   DirectiveType type = 1;
   string reason = 2;
+
+  // Idempotency tracking (feature 005-node-comms, FR-011).
+  // The node maintains a set of applied directive_ids per project connection
+  // and ignores duplicates. UUID, unique per directive instance.
+  string directive_id = 3;
+
+  // Task-specific directive targeting (feature 005-node-comms).
+  // For DIRECTIVE_CANCEL_TASK: identifies which specific task to cancel.
+  // Empty for node-wide or project-wide directives (e.g., DIRECTIVE_DRAIN_NODE).
+  string target_task_id = 4;
 }
 
 enum DirectiveType {
@@ -67,6 +82,11 @@ enum DirectiveType {
   DIRECTIVE_CANCEL_TASK = 1; // Stop current task, checkpoint and exit
   DIRECTIVE_DRAIN_NODE = 2; // Finish current step, checkpoint, no new steps
   DIRECTIVE_UPDATE_PRIORITY = 3; // Adjust task priority (future use)
+
+  // Per-project graceful draining (feature 005-node-comms, FR-015).
+  // Triggers per-project drain: stop accepting new tasks for this project,
+  // allow in-flight Uruks to complete, then disconnect the project connection.
+  DIRECTIVE_UNENROLL_PROJECT = 4;
 }
 
 // --- Lifecycle Events ---
@@ -213,4 +233,8 @@ message ResourceUsage {
   double cpu_usage_percent = 5;
   uint64 disk_used_mb = 6; // Current disk usage for Uruk workspaces
   uint64 disk_limit_mb = 7; // Configured disk quota per node (FR-012)
+
+  // Per-project resource attribution (feature 005-node-comms, FR-016).
+  // Resource usage is reported per-project in project-scoped heartbeats.
+  string project_id = 8;
 }

@@ -1,0 +1,138 @@
+// Node-Side Routing Contract
+//
+// Defines the node-internal routing table and dispatch behavior for
+// multi-project, multi-Uruk message routing.
+//
+// This contract describes the NODE AGENT's internal data structures and
+// dispatch logic. These types are NOT exchanged over the wire -- they are
+// the node's internal representation used to route inbound gRPC messages
+// to the correct Uruk.
+//
+// The control plane does NOT need to know about these types. It sends
+// standard uruk.v1 RPC messages; the node agent handles routing internally.
+
+syntax = "proto3";
+
+package orthanc.node.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "com.orthanc.node.v1";
+
+// RoutingTableEntry represents a single active Uruk on this node.
+// The routing table is the authoritative record of which Uruks are
+// running and how to reach them.
+//
+// Primary key: (project_id, task_id)
+// Lifecycle: created on AssignTask, removed on Uruk termination
+message RoutingTableEntry {
+  // Project that owns this Uruk. Validated against the connection's
+  // mTLS certificate on every inbound message.
+  string project_id = 1;
+
+  // Task assigned to this Uruk. Together with project_id, uniquely
+  // identifies the Uruk on this node.
+  string task_id = 2;
+
+  // Current fencing token for this assignment. Validated on every
+  // inbound message. Updated if the task is reassigned (redistribution).
+  uint64 fencing_token = 3;
+
+  // Capability grade: EXECUTOR or ORGANIZER (from orthanc.uruk.v1).
+  // Used to validate organizer-only operations (e.g., spawn requests).
+  string capability_grade = 4;
+
+  // When this routing entry was created (AssignTask received).
+  google.protobuf.Timestamp created_at = 5;
+
+  // Current state of the Uruk (mirrors UrukState from observability.proto).
+  // Updated by the Uruk as it progresses through execution.
+  string current_state = 6;
+}
+
+// ProjectConnection represents a live gRPC channel to the control plane
+// for a specific project enrollment.
+//
+// Primary key: project_id
+// Lifecycle: created after EnrollNode, removed on unenrollment/revocation
+message ProjectConnection {
+  // Project this connection serves.
+  string project_id = 1;
+
+  // This node's identity (same across all connections).
+  string node_id = 2;
+
+  // Connection lifecycle state.
+  ProjectConnectionStatus status = 3;
+
+  // When the connection was established (or last reconnected).
+  google.protobuf.Timestamp connected_at = 4;
+
+  // Last outbound heartbeat timestamp.
+  google.protobuf.Timestamp last_heartbeat_sent = 5;
+
+  // Last inbound heartbeat response timestamp.
+  google.protobuf.Timestamp last_heartbeat_received = 6;
+}
+
+// Connection lifecycle states.
+enum ProjectConnectionStatus {
+  PROJECT_CONNECTION_STATUS_UNSPECIFIED = 0;
+
+  // Connection is active and healthy.
+  PROJECT_CONNECTION_STATUS_CONNECTED = 1;
+
+  // Connection was lost; node is attempting to reconnect.
+  PROJECT_CONNECTION_STATUS_RECONNECTING = 2;
+
+  // Project is being unenrolled; in-flight Uruks are completing.
+  // No new tasks accepted.
+  PROJECT_CONNECTION_STATUS_DRAINING = 3;
+
+  // Connection is closed. Entry will be cleaned up.
+  PROJECT_CONNECTION_STATUS_DISCONNECTED = 4;
+}
+
+// DispatchResult describes the outcome of routing an inbound message
+// to a Uruk. Used for logging and error reporting.
+enum DispatchResult {
+  DISPATCH_RESULT_UNSPECIFIED = 0;
+
+  // Message successfully delivered to the Uruk's signal channel.
+  DISPATCH_RESULT_DELIVERED = 1;
+
+  // No routing table entry for the (project_id, task_id) pair.
+  DISPATCH_RESULT_TASK_NOT_FOUND = 2;
+
+  // Fencing token on the message does not match the routing table entry.
+  DISPATCH_RESULT_FENCING_TOKEN_MISMATCH = 3;
+
+  // Project ID on the message does not match the connection's mTLS certificate.
+  DISPATCH_RESULT_PROJECT_MISMATCH = 4;
+
+  // Uruk's signal channel is full (backpressure).
+  DISPATCH_RESULT_CHANNEL_FULL = 5;
+
+  // Uruk has already terminated but routing table cleanup hasn't completed.
+  DISPATCH_RESULT_URUK_TERMINATED = 6;
+}
+
+// ---------------------------------------------------------------------------
+// Inbound Message Dispatch Pipeline (documentation only -- not a compiled type)
+//
+// Every inbound gRPC call from the control plane follows this pipeline:
+//
+//   Step 1: Extract project_id from TLS peer certificate → authenticate
+//   Step 2: Extract task_id from proto message field → identify target
+//   Step 3: Lookup (project_id, task_id) in routing table → find signal channel handle
+//   Step 4: Validate fencing_token against routing table entry → prevent split-brain
+//   Step 5: Send message to Uruk's signal channel → deliver
+//   Step 6: Return DispatchResult to caller → feedback
+//
+// Conceptual fields (not wire types):
+//   - authenticated_project_id: string  -- from mTLS certificate (step 1)
+//   - target_task_id: string            -- from message payload (step 2)
+//   - expected_fencing_token: uint64    -- from routing table entry (step 3-4)
+//   - result: DispatchResult            -- outcome (step 6)
+// ---------------------------------------------------------------------------

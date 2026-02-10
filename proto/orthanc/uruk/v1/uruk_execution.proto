@@ -41,6 +41,11 @@ message SpawnRequest {
   string root_task_id = 2;
   uint64 parent_fencing_token = 3;
   repeated SpawnRequestEntry children = 4;
+
+  // Project context for quota validation (feature 005-node-comms, FR-006).
+  // Inherits from the parent task's project_id. The control plane uses this
+  // to check the correct project's quota when validating the spawn request.
+  string project_id = 5;
 }
 
 message SpawnRequestEntry {
@@ -92,6 +97,12 @@ message ChildResultDelivery {
   bytes result_payload = 4; // Serialized child output for parent's working memory
   string result_blob_ref = 5; // If result is large, reference to blob store
   google.protobuf.Timestamp completed_at = 6;
+
+  // Cross-node result routing (feature 005-node-comms, FR-012, FR-016).
+  // When a child completes on Node-2, the control plane uses parent_project_id
+  // to route the result to the parent organizer on Node-1 via the correct
+  // project connection. Also used for audit attribution.
+  string parent_project_id = 7;
 }
 
 enum ChildOutcome {
