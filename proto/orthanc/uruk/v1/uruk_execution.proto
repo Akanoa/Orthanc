@@ -1,0 +1,128 @@
+syntax = "proto3";
+
+package orthanc.uruk.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// ExecutionService defines the contract for capability execution coordination,
+// spawn requests, and quota management between Uruks and the control plane.
+//
+// Direction: Bidirectional — primarily Node Agent -> Control Plane,
+//   except DeliverChildResult which is Control Plane -> Node Agent.
+// See: ADR-0015 (Capability Model), ADR-0016 (Task Tree and Quotas)
+
+service ExecutionService {
+  // Uruk requests spawning one or more child Uruks for parallel sub-task execution.
+  // Only organizer-grade Uruks may call this.
+  // Control plane validates quota, depth limit, and role before approval.
+  rpc RequestSpawn(SpawnRequest) returns (SpawnResponse);
+
+  // Uruk reports completion of a capability step with token usage.
+  // Used for quota accounting (token budget tracking).
+  // Ordering: MUST be called AFTER PersistCheckpoint (TaskService) succeeds.
+  // If PersistCheckpoint fails, ReportStepCompletion is NOT sent (quota is not consumed
+  // for uncheckpointed work). ReportStepCompletion is best-effort for quota tracking —
+  // if it fails, the checkpoint is still valid but quota may be under-counted.
+  rpc ReportStepCompletion(StepCompletionReport) returns (StepCompletionAck);
+
+  // Control plane delivers child Uruk results to the parent Uruk.
+  // Direction: Control Plane -> Node Agent (reverse of other RPCs in this service).
+  // This triggers a signal-based wake-up of the parent Uruk.
+  rpc DeliverChildResult(ChildResultDelivery) returns (ChildResultAck);
+
+  // Uruk queries the current quota consumption for its task tree.
+  rpc GetQuotaStatus(QuotaStatusRequest) returns (QuotaStatusResponse);
+}
+
+// --- Spawn Requests ---
+
+message SpawnRequest {
+  string parent_task_id = 1;
+  string root_task_id = 2;
+  uint64 parent_fencing_token = 3;
+  repeated SpawnRequestEntry children = 4;
+}
+
+message SpawnRequestEntry {
+  string requested_role = 1;
+  string sub_task_definition = 2;
+  bytes context_payload = 3; // Scoped context for the child
+}
+
+message SpawnResponse {
+  bool approved = 1;
+  string rejection_reason = 2; // Non-empty if approved=false (quota exceeded, depth limit, etc.)
+  repeated SpawnedChild spawned = 3;
+}
+
+message SpawnedChild {
+  string task_id = 1; // Newly created child task ID
+  string role = 2;
+  string assigned_node = 3; // Node where child will execute (may differ from parent)
+}
+
+// --- Step Completion Reporting ---
+
+message StepCompletionReport {
+  string task_id = 1;
+  uint64 fencing_token = 2;
+  uint64 step_sequence = 3;
+  string capability_type = 4;
+  StepMetrics metrics = 5;
+}
+
+message StepMetrics {
+  uint64 tokens_consumed = 1; // AI tokens used in this step (0 for non-AI capabilities)
+  uint64 duration_ms = 2; // Step execution duration in milliseconds
+  uint64 input_size_bytes = 3;
+  uint64 output_size_bytes = 4;
+}
+
+message StepCompletionAck {
+  bool recorded = 1;
+  QuotaSnapshot remaining_quota = 2; // Current quota state after this step
+}
+
+// --- Child Result Delivery ---
+
+message ChildResultDelivery {
+  string parent_task_id = 1;
+  string child_task_id = 2;
+  ChildOutcome outcome = 3;
+  bytes result_payload = 4; // Serialized child output for parent's working memory
+  string result_blob_ref = 5; // If result is large, reference to blob store
+  google.protobuf.Timestamp completed_at = 6;
+}
+
+enum ChildOutcome {
+  CHILD_OUTCOME_UNSPECIFIED = 0;
+  CHILD_OUTCOME_COMPLETED = 1;
+  CHILD_OUTCOME_FAILED = 2;
+  CHILD_OUTCOME_CANCELLED = 3;
+}
+
+message ChildResultAck {
+  bool delivered = 1;
+}
+
+// --- Quota Status ---
+
+message QuotaStatusRequest {
+  string root_task_id = 1;
+}
+
+message QuotaStatusResponse {
+  QuotaSnapshot quota = 1;
+  uint32 active_children = 2; // Currently running children in the tree
+  uint32 total_children = 3; // Total children spawned (including completed/failed)
+}
+
+message QuotaSnapshot {
+  uint32 max_uruks = 1;
+  uint32 consumed_uruks = 2;
+  uint32 max_depth = 3; // Depth limit; no consumed counterpart — enforced per-spawn via Task.depth, not aggregated
+  uint64 max_token_budget = 4;
+  uint64 consumed_tokens = 5;
+  uint64 max_compute_seconds = 6;
+  uint64 consumed_compute_seconds = 7;
+}

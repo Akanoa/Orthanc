@@ -50,6 +50,10 @@ reused. If a decision is reversed, the original ADR is marked
 | [0010](0010-agent-tiers.md) | Agent Capability Grades: Executor / Organizer | Accepted |
 | [0011](0011-agent-roles.md) | Agent Role Taxonomy | Accepted |
 | [0012](0012-communication-channels.md) | Communication Channels: Dual-Channel Architecture | Accepted |
+| [0013](0013-uruk-execution-model.md) | Uruk Execution Model | Accepted |
+| [0014](0014-task-state-and-working-memory.md) | Task State and Working Memory | Accepted |
+| [0015](0015-capability-model.md) | Capability Model | Accepted |
+| [0016](0016-task-tree-and-quotas.md) | Task Tree and Quotas | Accepted |
 
 ## Agent Interaction Model
 
@@ -105,6 +109,68 @@ Every role has at least one channel for every operation it needs:
 - Developer: code (git), responses (text), escalation (text)
 - No role is missing a channel for any required operation.
 
+## Data-Plane Architecture
+
+ADRs 0013-0016 define Orthanc's data-plane execution model -- how
+tasks are actually executed on Rust node agents once the control
+plane dispatches them.
+
+### ADR Relationships
+
+```
+ADR-0013: Uruk Execution Model
+  └─ Defines the async runtime: tokio::spawn, mpsc channels,
+     CancellationToken, Semaphore, TaskTracker
+  └─ Foundation for all data-plane behavior
+
+ADR-0014: Task State and Working Memory
+  └─ 8-state lifecycle, fencing tokens, step-based checkpointing
+  └─ Crash recovery via redistribution from last checkpoint
+  └─ Depends on ADR-0013 (Uruk lifecycle drives state transitions)
+
+ADR-0015: Capability Model
+  └─ Pluggable #[async_trait] Capability trait + registry
+  └─ ReAct loop: AI-driven tool selection within structural templates
+  └─ Depends on ADR-0013 (select! loop dispatches capabilities)
+  └─ Depends on ADR-0014 (steps produce checkpoints and working memory)
+
+ADR-0016: Task Tree and Quotas
+  └─ Parent-child task trees, quota enforcement, orphan handling
+  └─ Spawn protocol: organizer requests → control plane validates
+  └─ Depends on ADR-0013 (UrukSignal::ChildCompleted for fan-in)
+  └─ Depends on ADR-0014 (fencing tokens, task state machine)
+  └─ Depends on ADR-0015 (spawn_child capability)
+```
+
+### Data-Plane Workflow: Task Execution
+
+```
+Step  Component        Action
+----  ---------        ------
+ 1    Control Plane    Dispatch AssignTaskRequest via gRPC (uruk_task.proto)
+ 2    Node Agent       Acquire Semaphore permit, spawn Uruk (tokio::spawn)
+ 3    Uruk             Enter select! loop, execute capability steps
+ 4    Uruk             After each step: PersistCheckpoint → ReportStepCompletion
+ 5    Uruk             If spawn needed: RequestSpawn → await ChildCompleted
+ 6    Uruk             On completion: send response (text channel) + commit (git channel)
+ 7    Node Agent       Release Semaphore permit, Uruk task exits
+```
+
+On failure at any step, the control plane detects the missed
+heartbeat, redistributes the task to a new Uruk on any available
+node, and the new Uruk resumes from the last checkpoint.
+
+### Contracts
+
+The data-plane defines three Protobuf service contracts in
+`proto/orthanc/uruk/v1/`:
+
+| Proto File | Service | Direction | Scope |
+|---|---|---|---|
+| `uruk_task.proto` | `TaskService` | Node Agent → Control Plane | Task assignment, checkpoints, cancellation |
+| `uruk_execution.proto` | `ExecutionService` | Bidirectional | Spawning, step completion, child results |
+| `uruk_observability.proto` | `ObservabilityService` | Bidirectional | Heartbeats, events, fleet status |
+
 ## Related Documents
 
 Detailed research backing these decisions is in
@@ -121,4 +187,4 @@ All ADRs have been validated against the
 - **Principle II** (Contract-First Design): ADR-0003/0004/0006 establish contract mechanisms
 - **Principle III** (Security by Default): ADR-0007 mandates passkey auth; ADR-0006 mandates TLS
 - **Principle IV** (Technology Agnosticism): ADR-0009 mandates adapter trait for AI providers; ADR-0010 defines capability grades without provider coupling
-- **Principle V** (Distributed Resilience): ADR-0001/0006 select Pekko Cluster for resilience; ADR-0010/0012 address agent failure recovery
+- **Principle V** (Distributed Resilience): ADR-0001/0006 select Pekko Cluster for resilience; ADR-0010/0012 address agent failure recovery; ADR-0014 implements step-based checkpointing and redistribution for crash resilience
