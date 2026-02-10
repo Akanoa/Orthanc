@@ -1,0 +1,218 @@
+syntax = "proto3";
+
+package orthanc.enrollment.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "com.orthanc.enrollment.v1";
+
+// NodeEnrollmentService handles the lifecycle of node registrations
+// within projects. It is the entry point for data-plane instances
+// joining the Orthanc orchestrator.
+//
+// Referenced by: ADR-0017 (Node Enrollment and Project Identity)
+service NodeEnrollmentService {
+  // Create a new enrollment token for a project.
+  // Called by: project owner (authenticated via passkey/ADR-0007).
+  // The token carries the desired resource envelope.
+  rpc CreateEnrollmentToken(CreateEnrollmentTokenRequest) returns (CreateEnrollmentTokenResponse);
+
+  // List enrollment tokens for a project.
+  // Called by: project owner.
+  rpc ListEnrollmentTokens(ListEnrollmentTokensRequest) returns (ListEnrollmentTokensResponse);
+
+  // Revoke an enrollment token. Nodes already enrolled are unaffected.
+  // Called by: project owner.
+  rpc RevokeEnrollmentToken(RevokeEnrollmentTokenRequest) returns (RevokeEnrollmentTokenResponse);
+
+  // Enroll a node into a project using an enrollment token.
+  // Called by: node agent at startup.
+  // Returns a per-project node credential (mTLS certificate).
+  rpc EnrollNode(EnrollNodeRequest) returns (EnrollNodeResponse);
+
+  // Unenroll a node from a project. Triggers graceful drain.
+  // Called by: project owner.
+  rpc UnenrollNode(UnenrollNodeRequest) returns (UnenrollNodeResponse);
+
+  // List enrolled nodes for a project.
+  // Called by: project owner.
+  rpc ListEnrolledNodes(ListEnrolledNodesRequest) returns (ListEnrolledNodesResponse);
+
+  // Rotate a node's per-project credential.
+  // Called by: project owner or node agent.
+  rpc RotateCredential(RotateCredentialRequest) returns (RotateCredentialResponse);
+
+  // Forcibly revoke a node's per-project credential (zero grace period).
+  // Called by: project owner (security incident response).
+  rpc RevokeCredential(RevokeCredentialRequest) returns (RevokeCredentialResponse);
+}
+
+// --- Enrollment Token Messages ---
+
+message ResourceEnvelopeRequest {
+  uint32 cpu_cores = 1;
+  uint64 ram_mb = 2;
+  uint32 disk_io_mbps = 3;
+}
+
+message CreateEnrollmentTokenRequest {
+  string project_id = 1;
+  ResourceEnvelopeRequest requested_resources = 2;
+  google.protobuf.Timestamp expires_at = 3; // Optional; default: now + 24h, max: now + 7d
+  TokenUsageMode usage_mode = 4;
+  uint32 max_uses = 5; // Only meaningful for MULTI_USE
+}
+
+message CreateEnrollmentTokenResponse {
+  string token_id = 1;
+  string token_secret = 2; // The opaque token string (shown once, never stored in plaintext)
+  string control_plane_url = 3; // URL the node should connect to
+  google.protobuf.Timestamp expires_at = 4;
+}
+
+enum TokenUsageMode {
+  TOKEN_USAGE_MODE_UNSPECIFIED = 0;
+  TOKEN_USAGE_MODE_SINGLE_USE = 1;
+  TOKEN_USAGE_MODE_MULTI_USE = 2;
+}
+
+enum TokenStatus {
+  TOKEN_STATUS_UNSPECIFIED = 0;
+  TOKEN_STATUS_ACTIVE = 1;
+  TOKEN_STATUS_EXPIRED = 2;
+  TOKEN_STATUS_REVOKED = 3;
+  TOKEN_STATUS_EXHAUSTED = 4;
+}
+
+message ListEnrollmentTokensRequest {
+  string project_id = 1;
+  // Optional filters
+  TokenStatus status_filter = 2;
+}
+
+message EnrollmentTokenInfo {
+  string token_id = 1;
+  string project_id = 2;
+  TokenUsageMode usage_mode = 3;
+  uint32 max_uses = 4;
+  uint32 usage_count = 5;
+  TokenStatus status = 6;
+  ResourceEnvelopeRequest requested_resources = 7;
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp expires_at = 9;
+  string created_by = 10; // User ID of the project owner who created this token
+}
+
+message ListEnrollmentTokensResponse {
+  repeated EnrollmentTokenInfo tokens = 1;
+}
+
+message RevokeEnrollmentTokenRequest {
+  string token_id = 1;
+  string reason = 2;
+}
+
+message RevokeEnrollmentTokenResponse {
+  bool success = 1;
+}
+
+// --- Node Enrollment Messages ---
+
+message NodeCapacityDeclaration {
+  uint32 total_cpu_cores = 1;
+  uint64 total_ram_mb = 2;
+  uint32 total_disk_io_mbps = 3;
+}
+
+message EnrollNodeRequest {
+  string token_secret = 1; // The enrollment token
+  NodeCapacityDeclaration node_capacity = 2; // Node's total physical capacity
+  string node_hostname = 3; // Human-readable identifier
+  string node_os = 4; // Operating system info
+  string node_agent_version = 5; // Agent software version
+}
+
+message EnrollNodeResponse {
+  bool accepted = 1;
+  string rejection_reason = 2; // Non-empty if accepted=false
+
+  // Populated only if accepted=true:
+  string node_id = 3; // Assigned or existing node UUID
+  string project_id = 4;
+  bytes client_certificate = 5; // PEM-encoded X.509 client cert
+  bytes client_private_key = 6; // PEM-encoded private key
+  bytes ca_certificate = 7; // PEM-encoded CA cert for verifying control plane
+  ResourceEnvelopeRequest reserved_resources = 8; // What was reserved
+}
+
+// --- Unenrollment Messages ---
+
+message UnenrollNodeRequest {
+  string node_id = 1;
+  string project_id = 2;
+  string reason = 3;
+}
+
+message UnenrollNodeResponse {
+  bool success = 1;
+  string message = 2; // e.g., "drain initiated, N Uruks in flight"
+}
+
+// --- Node Listing Messages ---
+
+enum RegistrationStatus {
+  REGISTRATION_STATUS_UNSPECIFIED = 0;
+  REGISTRATION_STATUS_ACTIVE = 1;
+  REGISTRATION_STATUS_DRAINING = 2;
+  REGISTRATION_STATUS_DECOMMISSIONED = 3;
+}
+
+message EnrolledNodeInfo {
+  string node_id = 1;
+  string project_id = 2;
+  RegistrationStatus status = 3;
+  ResourceEnvelopeRequest reserved_resources = 4;
+  string node_hostname = 5;
+  string node_agent_version = 6;
+  google.protobuf.Timestamp enrolled_at = 7;
+  google.protobuf.Timestamp last_heartbeat_at = 8;
+  uint32 active_uruks = 9;
+  string enrollment_token_id = 10; // The token used to enroll this node
+  google.protobuf.Timestamp decommissioned_at = 11; // Set when status transitions to DECOMMISSIONED
+}
+
+message ListEnrolledNodesRequest {
+  string project_id = 1;
+  RegistrationStatus status_filter = 2;
+}
+
+message ListEnrolledNodesResponse {
+  repeated EnrolledNodeInfo nodes = 1;
+}
+
+// --- Credential Rotation Messages ---
+
+message RotateCredentialRequest {
+  string node_id = 1;
+  string project_id = 2;
+  uint64 grace_period_seconds = 3; // Default: 3600 (1 hour)
+}
+
+message RotateCredentialResponse {
+  bytes new_client_certificate = 1;
+  bytes new_client_private_key = 2;
+  google.protobuf.Timestamp grace_deadline = 3; // When old cert expires
+  string old_certificate_serial = 4; // Serial of the expiring certificate
+  string new_certificate_serial = 5; // Serial of the newly issued certificate
+}
+
+message RevokeCredentialRequest {
+  string node_id = 1;
+  string project_id = 2;
+  string reason = 3;
+}
+
+message RevokeCredentialResponse {
+  bool success = 1;
+}
