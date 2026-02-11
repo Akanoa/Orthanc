@@ -1,0 +1,391 @@
+// Human-Workflow Interaction Contract
+//
+// This file defines the gRPC service and messages for human-in-the-loop
+// interactions within Orthanc workflows. It introduces a new proto package
+// (orthanc.interaction.v1) for the interaction domain, plus documents
+// backward-compatible extensions to existing orthanc.uruk.v1 messages.
+//
+// Feature: 007-human-workflow-interaction
+// Date: 2026-02-11
+// See: ADR-0020 (Human-Workflow Interaction)
+
+syntax = "proto3";
+package orthanc.interaction.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// =============================================================
+// InteractionService — Control Plane <-> Node Agent
+// =============================================================
+
+// InteractionService manages the lifecycle of human interaction requests.
+//
+// Direction:
+//   - RequestInteraction: Node Agent -> Control Plane (Uruk requests human input)
+//   - DeliverInteractionResponse: Control Plane -> Node Agent (delivers human decision)
+//   - AcknowledgeInteraction: Human -> Control Plane (human has seen the request)
+//   - ResolveInteraction: Human -> Control Plane (human submits response)
+//
+// Note: AcknowledgeInteraction and ResolveInteraction are exposed via
+// the control plane's REST API (Pekko HTTP + Tapir, ADR-0004) for
+// human-facing clients. They are defined here as gRPC for completeness
+// and internal use.
+
+service InteractionService {
+  // Uruk requests human interaction. Control plane persists the request,
+  // routes it to the appropriate approver, and returns a confirmation.
+  // The Uruk then checkpoints and enters WAITING state.
+  rpc RequestInteraction(InteractionRequest) returns (InteractionRequestAck);
+
+  // Control plane delivers a human's response to the waiting Uruk.
+  // Direction: Control Plane -> Node Agent.
+  // Triggers UrukSignal::InteractionResponse on the target Uruk.
+  rpc DeliverInteractionResponse(InteractionResponseDelivery) returns (InteractionResponseAck);
+
+  // Human acknowledges receipt of an interaction request.
+  // Transitions request status: PENDING -> ACKNOWLEDGED.
+  // May reset escalation timer (configurable per escalation chain).
+  rpc AcknowledgeInteraction(AcknowledgeRequest) returns (AcknowledgeResponse);
+
+  // Human submits a resolution to an interaction request.
+  // Transitions request status: PENDING|ACKNOWLEDGED -> RESOLVED.
+  // Validates fencing token before delivery to Uruk.
+  rpc ResolveInteraction(ResolveRequest) returns (ResolveResponse);
+}
+
+// =============================================================
+// Interaction Request (Agent -> Control Plane -> Human)
+// =============================================================
+
+message InteractionRequest {
+  // Unique identifier for this interaction request (UUID).
+  string request_id = 1;
+
+  // Task that created this request.
+  string task_id = 2;
+
+  // Project scope (for policy lookup and routing).
+  string project_id = 3;
+
+  // Correlation ID linking to the task's dual-channel audit trail (ADR-0012).
+  string correlation_id = 4;
+
+  // Task fencing token at time of request creation.
+  // Validated when the human response is applied.
+  uint64 fencing_token = 5;
+
+  // Step sequence at which the interaction was requested.
+  uint64 step_sequence = 6;
+
+  // Category of human interaction needed.
+  InteractionType interaction_type = 7;
+
+  // The operation that triggered this request.
+  // Matched against AuthorizationPolicy rules (e.g., "merge:protected_branch").
+  string operation_type = 8;
+
+  // Agent role that created the request.
+  string requesting_role = 9;
+
+  // Structured context for the human to make an informed decision.
+  InteractionContext context = 10;
+
+  google.protobuf.Timestamp created_at = 11;
+}
+
+enum InteractionType {
+  INTERACTION_TYPE_UNSPECIFIED = 0;
+  INTERACTION_TYPE_AUTHORIZATION = 1;
+  INTERACTION_TYPE_CLARIFICATION = 2;
+  INTERACTION_TYPE_REVIEW = 3;
+}
+
+message InteractionContext {
+  // Human-readable description of the operation requiring interaction.
+  string description = 1;
+
+  // Impact assessment: what happens if approved vs. rejected.
+  string impact = 2;
+
+  // For AUTHORIZATION: details of the restricted operation.
+  // For CLARIFICATION: questions with suggested options.
+  // For REVIEW: deliverable content or reference.
+  bytes payload = 3;
+
+  // Content type of the payload (e.g., "application/json", "text/markdown").
+  string payload_content_type = 4;
+
+  // References to related artifacts (commit SHAs, file paths, ADR numbers).
+  repeated string artifact_refs = 5;
+}
+
+message InteractionRequestAck {
+  // Whether the request was accepted by the control plane.
+  bool accepted = 1;
+
+  // Non-empty on failure (e.g., invalid project, policy not found).
+  string error = 2;
+
+  // The resolved approver target (for Uruk's information / logging).
+  string routed_to = 3;
+}
+
+// =============================================================
+// Interaction Response (Human -> Control Plane -> Agent)
+// =============================================================
+
+message InteractionResponseDelivery {
+  // The interaction request being responded to.
+  string request_id = 1;
+
+  // The task to deliver the response to.
+  string task_id = 2;
+
+  // Fencing token from the original request (re-validated before delivery).
+  uint64 fencing_token = 3;
+
+  // The human's response.
+  InteractionResponse response = 4;
+
+  // Project ID for routing to the correct node connection.
+  string project_id = 5;
+}
+
+message InteractionResponse {
+  // Unique identifier for this response (UUID).
+  string response_id = 1;
+
+  // Identity of the human who responded (authenticated by control plane).
+  string responder_id = 2;
+
+  // For AUTHORIZATION: approve or reject.
+  AuthorizationDecision authorization_decision = 3;
+
+  // For CLARIFICATION: structured answers.
+  ClarificationAnswer clarification_answer = 4;
+
+  // For REVIEW: verdict with optional feedback.
+  ReviewVerdict review_verdict = 5;
+
+  // Human-provided explanation for the decision.
+  string reason = 6;
+
+  google.protobuf.Timestamp created_at = 7;
+}
+
+message InteractionResponseAck {
+  bool delivered = 1;
+  string error = 2; // Non-empty on failure (fencing token mismatch, request already resolved, etc.)
+}
+
+// --- Authorization Decision ---
+
+message AuthorizationDecision {
+  AuthorizationVerdict verdict = 1;
+  string reason = 2;
+}
+
+enum AuthorizationVerdict {
+  AUTHORIZATION_VERDICT_UNSPECIFIED = 0;
+  AUTHORIZATION_VERDICT_APPROVE = 1;
+  AUTHORIZATION_VERDICT_REJECT = 2;
+}
+
+// --- Clarification Answer ---
+
+message ClarificationAnswer {
+  // Answers keyed by question identifier.
+  repeated QuestionAnswer answers = 1;
+}
+
+message QuestionAnswer {
+  // Identifier matching a question in the original request's context.
+  string question_id = 1;
+
+  // The human's answer (free text or selected option).
+  string answer = 2;
+
+  // Whether this answer was a selection from suggested options or free-form.
+  bool is_custom_answer = 3;
+}
+
+// --- Review Verdict ---
+
+message ReviewVerdict {
+  ReviewDecision decision = 1;
+  repeated ReviewFeedbackItem feedback = 2;
+}
+
+enum ReviewDecision {
+  REVIEW_DECISION_UNSPECIFIED = 0;
+  REVIEW_DECISION_APPROVE = 1;
+  REVIEW_DECISION_MODIFY = 2;
+  REVIEW_DECISION_REJECT = 3;
+}
+
+message ReviewFeedbackItem {
+  // Which part of the deliverable this feedback applies to.
+  string section = 1;
+
+  // Specific feedback text.
+  string comment = 2;
+
+  // Whether this feedback must be addressed (REQUIRED) or is optional (SUGGESTION).
+  ReviewFeedbackSeverity severity = 3;
+}
+
+enum ReviewFeedbackSeverity {
+  REVIEW_FEEDBACK_SEVERITY_UNSPECIFIED = 0;
+  REVIEW_FEEDBACK_SEVERITY_REQUIRED = 1;
+  REVIEW_FEEDBACK_SEVERITY_SUGGESTION = 2;
+}
+
+// =============================================================
+// Acknowledge / Resolve (Human -> Control Plane)
+// =============================================================
+
+message AcknowledgeRequest {
+  string request_id = 1;
+  string responder_id = 2; // Authenticated human identity
+}
+
+message AcknowledgeResponse {
+  bool success = 1;
+  string error = 2; // Non-empty if request not found, already resolved, etc.
+}
+
+message ResolveRequest {
+  string request_id = 1;
+  InteractionResponse response = 2;
+}
+
+message ResolveResponse {
+  bool success = 1;
+  string error = 2; // Non-empty if validation failed (fencing token, duplicate, etc.)
+}
+
+// =============================================================
+// Authorization Policy Configuration
+// =============================================================
+
+// AuthorizationPolicy defines per-project rules for human interaction routing.
+// Managed via control plane admin API (out of scope for this feature's
+// implementation, but the data model is defined here for contract clarity).
+
+message AuthorizationPolicy {
+  string policy_id = 1;
+  string project_id = 2;
+  repeated PolicyRule rules = 3; // Ordered by priority (first match wins)
+  uint32 version = 4;
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+message PolicyRule {
+  string rule_id = 1;
+  uint32 priority = 2; // Lower = higher priority
+
+  // Glob pattern matching operation types.
+  // Examples: "merge:protected_branch", "commit:adr", "*"
+  string operation_pattern = 3;
+
+  // Which interaction category this rule triggers.
+  InteractionType interaction_type = 4;
+
+  // Who should respond.
+  ApproverTarget approver = 5;
+
+  // What to do on timeout (when not using an escalation chain).
+  TimeoutAction timeout_action = 6;
+
+  // Seconds before timeout action triggers.
+  uint32 timeout_seconds = 7;
+}
+
+message ApproverTarget {
+  oneof target {
+    string user_id = 1;           // Specific individual
+    string group_id = 2;          // All members, first response wins
+    string escalation_chain_id = 3; // Reference to EscalationChain
+  }
+}
+
+enum TimeoutAction {
+  TIMEOUT_ACTION_UNSPECIFIED = 0;
+  TIMEOUT_ACTION_ESCALATE = 1;  // Move to next escalation level
+  TIMEOUT_ACTION_SUSPEND = 2;   // Pause task indefinitely
+  TIMEOUT_ACTION_EXPIRE = 3;    // Mark request expired, task may fail
+}
+
+// =============================================================
+// Escalation Chain Configuration
+// =============================================================
+
+message EscalationChain {
+  string chain_id = 1;
+  string project_id = 2;
+  string name = 3; // Human-readable (e.g., "merge-approvers")
+  repeated EscalationLevel levels = 4;
+  TimeoutAction exhausted_action = 5; // Action when all levels exhausted
+  bool acknowledge_resets_timer = 6;  // Default: true
+}
+
+message EscalationLevel {
+  uint32 level_index = 1;
+  repeated ApproverTarget approvers = 2;
+  uint32 timeout_seconds = 3;
+}
+
+// =============================================================
+// Interaction Status (used in queries and audit)
+// =============================================================
+
+enum InteractionStatus {
+  INTERACTION_STATUS_UNSPECIFIED = 0;
+  INTERACTION_STATUS_PENDING = 1;
+  INTERACTION_STATUS_ACKNOWLEDGED = 2;
+  INTERACTION_STATUS_RESOLVED = 3;
+  INTERACTION_STATUS_ESCALATED = 4;
+  INTERACTION_STATUS_EXPIRED = 5;
+}
+
+// Audit entry for interaction lifecycle transitions.
+message InteractionAuditEntry {
+  string audit_id = 1;
+  string request_id = 2;
+  InteractionStatus from_status = 3;
+  InteractionStatus to_status = 4;
+  string actor = 5; // Human identity or "system"
+  string details = 6; // JSON: transition-specific payload
+  google.protobuf.Timestamp timestamp = 7;
+}
+
+// =============================================================
+// Extensions to orthanc.uruk.v1 (DOCUMENTATION-ONLY)
+// =============================================================
+//
+// The following extensions are added to existing proto files during
+// implementation. They follow the extension pattern established by
+// node_comms_ext.proto (005-node-comms) and uruk_ai_interaction.proto
+// (006-uruk-ai-interaction).
+//
+// --- uruk_task.proto extensions ---
+//
+// New enum: WaitReason
+//   WAIT_REASON_UNSPECIFIED = 0;
+//   WAIT_REASON_CHILD_TASK = 1;
+//   WAIT_REASON_HUMAN_INTERACTION = 2;
+//
+// New WorkingMemoryEntryType value:
+//   ENTRY_TYPE_HUMAN_DECISION = 10;
+//
+// --- uruk_observability.proto extensions ---
+//
+// New DirectiveType value:
+//   DIRECTIVE_HUMAN_INTERVENTION = 5;
+//
+// New UrukEventType values (continuing from 19):
+//   EVENT_TYPE_INTERACTION_REQUESTED = 20;
+//   EVENT_TYPE_INTERACTION_RESPONSE_RECEIVED = 21;
+//   EVENT_TYPE_INTERACTION_EXPIRED = 22;
+//   EVENT_TYPE_HUMAN_INTERVENTION_RECEIVED = 23;

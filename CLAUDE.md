@@ -1,0 +1,32 @@
+# orthanc Development Guidelines
+
+Auto-generated from all feature plans. Last updated: 2026-02-11
+
+## Active Technologies
+
+- Rust (stable) for node agents (ADR-0002); Scala 3.5+/JVM 21 for control-plane side (ADR-0002) + Tokio (async runtime), tonic/prost (gRPC) on Rust side; Pekko Cluster, ScalaPB, Pekko HTTP + Tapir (REST API for human-facing endpoints) on Scala side (ADR-0002/0004/0006) (007-human-workflow-interaction)
+- PostgreSQL (control plane — interaction requests, authorization policies, escalation chains, audit entries via ADR-0005) (007-human-workflow-interaction)
+
+## Project Structure
+
+```text
+docs/ADR/
+proto/orthanc/
+specs/
+.specify/
+```
+
+## Commands
+
+cargo test; cargo clippy
+
+## Code Style
+
+Rust (stable) for node agents (ADR-0002); Scala 3.5+/JVM 21 for control-plane side (ADR-0002): Follow standard conventions
+
+## Recent Changes
+
+- 007-human-workflow-interaction: Added Rust (stable) for node agents (ADR-0002); Scala 3.5+/JVM 21 for control-plane side (ADR-0002) + Tokio (async runtime), tonic/prost (gRPC) on Rust side; Pekko Cluster, ScalaPB, Pekko HTTP + Tapir (REST API for human-facing endpoints) on Scala side (ADR-0002/0004/0006)
+
+<!-- MANUAL ADDITIONS START -->
+<!-- MANUAL ADDITIONS END -->
