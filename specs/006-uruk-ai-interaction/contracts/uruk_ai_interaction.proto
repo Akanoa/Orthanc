@@ -1,0 +1,163 @@
+// Uruk–AI Interaction Extension Contract
+//
+// DOCUMENTATION-ONLY — This file describes backward-compatible field
+// extensions to existing orthanc.uruk.v1 proto messages. It is NOT
+// meant to be compiled as a standalone proto file. These fields will
+// be added directly to the canonical proto files during implementation.
+//
+// Pattern follows node_comms_ext.proto (005-node-comms).
+//
+// Feature: 006-uruk-ai-interaction
+// Date: 2026-02-11
+
+syntax = "proto3";
+package orthanc.uruk.v1;
+
+// =============================================================
+// Extensions to uruk_task.proto — TaskService
+// =============================================================
+
+// --- AssignTaskRequest extensions ---
+//
+// Add to existing AssignTaskRequest message:
+//
+// // Configuration for context summarization behavior.
+// // When unset, defaults apply (budget_ratio=0.7, protected_recent=3,
+// // summarization uses the task's primary AI provider).
+// SummarizationConfig summarization_config = 18;
+//
+// // Configuration for the AI conversation behavior.
+// // Controls how the Uruk assembles prompts and manages the ReAct loop.
+// ConversationConfig conversation_config = 19;
+
+// Context summarization configuration.
+// Delivered as part of the task assignment; applied by the Uruk
+// when working memory exceeds the AI provider's context window.
+message SummarizationConfig {
+  // Fraction of the AI provider's context window to allocate for
+  // prompt content. The remainder is reserved for the AI's response.
+  // Range: 0.1 to 0.95. Default: 0.7.
+  double budget_ratio = 1;
+
+  // Number of most recent working memory entries to always preserve
+  // in full during summarization. These entries are never summarized.
+  // Default: 3.
+  uint32 protected_recent_count = 2;
+
+  // Optional override: AI provider identifier for summarization calls.
+  // When set, summarization uses this provider instead of the task's
+  // primary provider. Enables cost optimization (e.g., use a cheaper
+  // model for summarization while the task uses a premium model).
+  // Format: provider-specific identifier (e.g., "anthropic", "openai").
+  string summarization_provider_id = 3;
+
+  // Optional override: model identifier for summarization calls.
+  // When set, used in conjunction with summarization_provider_id.
+  // Format: provider-specific model ID (e.g., "claude-haiku-4-5-20251001").
+  string summarization_model_id = 4;
+}
+
+// Conversation behavior configuration.
+// Controls prompt assembly and ReAct loop behavior.
+message ConversationConfig {
+  // Conversation-level token budget for all AI calls within this task.
+  // This is a sub-quota of the task-tree-level TaskQuota.token_budget
+  // (from 003-uruk-data-plane). When either limit is reached, the Uruk
+  // terminates the conversation. TaskQuota enforces the tree-wide budget;
+  // this field allows tighter per-task conversation limits.
+  // A value of 0 means no conversation-level limit (TaskQuota still applies).
+  uint64 max_token_budget = 1;
+
+  // Stuck loop detection threshold: number of consecutive identical
+  // invalid tool calls before terminating the conversation.
+  // Default: 3.
+  uint32 stuck_loop_threshold = 2;
+}
+
+// =============================================================
+// Extensions to uruk_execution.proto — ExecutionService
+// =============================================================
+
+// --- StepCompletionReport extensions ---
+//
+// Add to existing StepCompletionReport message:
+//
+// // AI conversation metadata for this step (only populated for
+// // steps involving AI calls — ai_complete or context_summarization).
+// ConversationTurnReport conversation_turn = 6;
+
+// Metadata about an AI conversation turn, reported alongside
+// step completion for quota accounting and observability.
+message ConversationTurnReport {
+  // Number of input tokens sent to the AI provider in this turn.
+  uint64 input_tokens = 1;
+
+  // Number of output tokens received from the AI provider.
+  uint64 output_tokens = 2;
+
+  // Whether this turn triggered context summarization.
+  bool summarization_triggered = 3;
+
+  // Number of working memory entries that were summarized
+  // (0 if summarization was not triggered).
+  uint32 entries_summarized = 4;
+
+  // The AI provider used for this turn (may differ from the task's
+  // primary provider if this was a summarization call with an override).
+  string provider_id = 5;
+
+  // The model used for this turn.
+  string model_id = 6;
+
+  // Number of tool calls in the AI's response for this turn.
+  uint32 tool_call_count = 7;
+
+  // Whether the task_complete tool was invoked in this turn.
+  bool task_completed = 8;
+}
+
+// =============================================================
+// Extensions to uruk_observability.proto — ObservabilityService
+// =============================================================
+
+// --- UrukEventType extensions ---
+//
+// Add to existing UrukEventType enum:
+//
+// Base contract highest value: EVENT_TYPE_CONTEXT_WINDOW_APPLIED = 14
+// (from uruk_observability.proto in 003-uruk-data-plane).
+// 005-node-comms does not add any UrukEventType values.
+// This extension continues from 15.
+//
+// // Emitted when context summarization is triggered and completes.
+// // Details JSON includes: entries_summarized, summary_size_tokens,
+// // provider_used, budget_before, budget_after.
+// EVENT_TYPE_CONTEXT_SUMMARIZED = 15;
+//
+// // Emitted when the Uruk detects a stuck loop and terminates.
+// // Details JSON includes: capability_name, arguments_hash,
+// // consecutive_invalid_count.
+// EVENT_TYPE_STUCK_LOOP_DETECTED = 16;
+//
+// // Emitted when token quota is exhausted and conversation terminates.
+// // Details JSON includes: quota_limit, tokens_consumed,
+// // last_turn_tokens.
+// EVENT_TYPE_TOKEN_QUOTA_EXHAUSTED = 17;
+//
+// // Emitted when the AI invokes the task_complete tool.
+// // Details JSON includes: completion_status (success/partial/blocked),
+// // summary_excerpt, artifact_count.
+// EVENT_TYPE_TASK_COMPLETE_INVOKED = 18;
+//
+// // Emitted when summarization fallback (deterministic truncation)
+// // is used because the summarization AI call failed.
+// // Details JSON includes: failure_reason, entries_dropped,
+// // entries_retained.
+// EVENT_TYPE_SUMMARIZATION_FALLBACK = 19;
+//
+// NOTE: EVENT_TYPE_CONTEXT_WINDOW_APPLIED (value 14) in the base
+// contract signals that windowing was applied to the prompt.
+// EVENT_TYPE_CONTEXT_SUMMARIZED (15) provides richer detail about
+// the summarization AI call itself. Both may be emitted: 14 when
+// windowing is applied to the prompt, 15 when the summarization
+// AI call completes.

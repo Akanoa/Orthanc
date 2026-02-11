@@ -56,6 +56,7 @@ reused. If a decision is reversed, the original ADR is marked
 | [0016](0016-task-tree-and-quotas.md) | Task Tree and Quotas | Accepted |
 | [0017](0017-node-enrollment.md) | Node Enrollment and Project Identity | Accepted |
 | [0018](0018-node-comms.md) | Node-to-Control-Plane Communication | Accepted |
+| [0019](0019-uruk-ai-interaction.md) | Uruk–AI Agent Interaction | Accepted |
 
 ## Agent Interaction Model
 
@@ -248,6 +249,36 @@ Control Plane (Scala/Pekko)
 | `uruk_execution.proto` | `orthanc.uruk.v1` | Extended | `project_id` on `SpawnRequest` (5), `parent_project_id` on `ChildResultDelivery` (7) |
 | `uruk_observability.proto` | `orthanc.uruk.v1` | Extended | `project_id` on `HeartbeatRequest`/`ResourceUsage` (8), `directive_id`/`target_task_id` on `Directive` (3,4), `DIRECTIVE_UNENROLL_PROJECT` (4) |
 | `node_routing.proto` | `orthanc.node.v1` | New | `RoutingTableEntry`, `ProjectConnection`, `ProjectConnectionStatus`, `DispatchResult` |
+
+## Uruk–AI Interaction
+
+ADR-0019 defines how the Uruk communicates with AI agents during
+task execution. It builds on the data-plane ADRs (0013-0016) and
+the AI provider adapter (ADR-0009).
+
+### Architecture
+
+```
+ADR-0019: Uruk–AI Agent Interaction
+  └─ Prompt assembly pipeline (role + task + context + history + tools)
+  └─ Provider-agnostic ConversationMessage format
+  └─ ReAct conversation loop (ai_complete → classify → dispatch → loop)
+  └─ task_complete built-in tool for explicit completion signaling
+  └─ Incremental context summarization with priority ranking
+  └─ Depends on ADR-0009 (AI provider adapter trait)
+  └─ Depends on ADR-0011 (agent roles, scoped context)
+  └─ Depends on ADR-0013 (select! loop, signal channels)
+  └─ Depends on ADR-0014 (working memory, checkpointing)
+  └─ Depends on ADR-0015 (capability model, ReAct loop)
+```
+
+### Contracts
+
+| Proto File | Package | Type | Scope |
+|---|---|---|---|
+| `uruk_task.proto` | `orthanc.uruk.v1` | Extended | `SummarizationConfig` (field 18), `ConversationConfig` (field 19) on `AssignTaskRequest` |
+| `uruk_execution.proto` | `orthanc.uruk.v1` | Extended | `ConversationTurnReport` (field 6) on `StepCompletionReport` |
+| `uruk_observability.proto` | `orthanc.uruk.v1` | Extended | 5 new `UrukEventType` values (15-19) |
 
 ## Related Documents
 
