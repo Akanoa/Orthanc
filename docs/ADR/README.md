@@ -57,6 +57,7 @@ reused. If a decision is reversed, the original ADR is marked
 | [0017](0017-node-enrollment.md) | Node Enrollment and Project Identity | Accepted |
 | [0018](0018-node-comms.md) | Node-to-Control-Plane Communication | Accepted |
 | [0019](0019-uruk-ai-interaction.md) | Uruk–AI Agent Interaction | Accepted |
+| [0020](0020-human-workflow-interaction.md) | Human-Workflow Interaction | Accepted |
 
 ## Agent Interaction Model
 
@@ -279,6 +280,58 @@ ADR-0019: Uruk–AI Agent Interaction
 | `uruk_task.proto` | `orthanc.uruk.v1` | Extended | `SummarizationConfig` (field 18), `ConversationConfig` (field 19) on `AssignTaskRequest` |
 | `uruk_execution.proto` | `orthanc.uruk.v1` | Extended | `ConversationTurnReport` (field 6) on `StepCompletionReport` |
 | `uruk_observability.proto` | `orthanc.uruk.v1` | Extended | 5 new `UrukEventType` values (15-19) |
+
+## Human-Workflow Interaction
+
+ADR-0020 defines how humans interact with automated agent workflows.
+It builds on the dual-channel architecture (ADR-0012), task state
+machine (ADR-0014), directive mechanism (ADR-0018), and working
+memory (ADR-0019).
+
+### Architecture
+
+```
+ADR-0020: Human-Workflow Interaction
+  └─ InteractionRequest entity (5-state lifecycle, PostgreSQL-persisted)
+  └─ 4 interaction patterns: authorization, clarification, review, intervention
+  └─ AuthorizationPolicy: per-project routing rules (first match wins)
+  └─ EscalationChain: control-plane-owned timeout-driven escalation
+  └─ Fencing token validation on human responses
+  └─ Intervention via DIRECTIVE_HUMAN_INTERVENTION (reuses directive pipeline)
+  └─ Depends on ADR-0012 (dual-channel, correlation IDs)
+  └─ Depends on ADR-0013 (select! loop, UrukSignal)
+  └─ Depends on ADR-0014 (TASK_STATUS_WAITING, fencing tokens, checkpointing)
+  └─ Depends on ADR-0018 (directive delivery, inbound dispatch pipeline)
+  └─ Depends on ADR-0019 (working memory, prompt assembly, event types)
+```
+
+### Interaction Flow
+
+```
+Agent (Uruk)                   Control Plane                    Human
+    │                              │                              │
+    │  InteractionRequest          │                              │
+    ├─────────────────────────────►│  Persist + route via policy  │
+    │                              ├─────────────────────────────►│
+    │  Checkpoint + WAITING        │                              │
+    │                              │  Acknowledge                 │
+    │                              │◄─────────────────────────────┤
+    │                              │  Submit response             │
+    │                              │◄─────────────────────────────┤
+    │                              │  Validate fencing token      │
+    │  UrukSignal::InteractionResp │                              │
+    │◄─────────────────────────────┤                              │
+    │  Record in working memory    │                              │
+    │  Resume: WAITING → RUNNING   │                              │
+```
+
+### Contracts
+
+| Proto File | Package | Type | Scope |
+|---|---|---|---|
+| `interaction.proto` | `orthanc.interaction.v1` | New | `InteractionService` (4 RPCs), request/response messages, policy configuration, audit entries |
+| `uruk_task.proto` | `orthanc.uruk.v1` | Extended | `WaitReason` enum (new), `ENTRY_TYPE_HUMAN_DECISION = 10` |
+| `uruk_observability.proto` | `orthanc.uruk.v1` | Extended | `DIRECTIVE_HUMAN_INTERVENTION = 5`, `UrukEventType` values 20-23 |
 
 ## Related Documents
 
