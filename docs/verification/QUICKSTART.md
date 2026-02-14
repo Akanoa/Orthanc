@@ -22,18 +22,22 @@ If Java is not installed, download it from
 
 TLC is the TLA+ model checker. It ships as a single JAR file.
 
-1. Go to the [TLA+ releases page](https://github.com/tlaplus/tlaplus/releases)
-2. Download `tla2tools.jar` from the latest release
-3. Place it in the `docs/verification/tlaplus/` directory (it is
-   gitignored — each contributor downloads their own copy)
-
-Verify the download works:
+**Quick method** — run the provided script from the repository root:
 
 ```bash
-cd docs/verification/tlaplus/
-java -cp tla2tools.jar tlc2.TLC -h
-# Should print TLC usage information
+./docs/verification/download-tla2tools.sh
 ```
+
+The script downloads `tla2tools.jar`, places it in
+`docs/verification/tlaplus/`, and verifies TLC runs. The JAR is
+gitignored — each contributor downloads their own copy.
+
+**Manual method** — if you prefer:
+
+1. Go to the [TLA+ releases page](https://github.com/tlaplus/tlaplus/releases)
+2. Download `tla2tools.jar` from the latest release
+3. Place it in the `docs/verification/tlaplus/` directory
+4. Verify: `java -cp docs/verification/tlaplus/tla2tools.jar tlc2.TLC -h`
 
 ## Step 2: Install VS Code Extension (Optional)
 
