@@ -1,21 +1,25 @@
 <!--
   Sync Impact Report
   ==================
-  Version change: N/A (initial) → 1.0.0
-  Modified principles: N/A (first ratification)
+  Version change: 1.0.0 → 1.1.0 (MINOR — new principle added)
+  Modified principles: None
   Added sections:
-    - Core Principles (5): Incremental Complexity, Contract-First Design,
-      Security by Default, Technology Agnosticism, Distributed Resilience
-    - Architectural Constraints
-    - Development Workflow
-    - Governance
-  Removed sections: N/A
+    - Principle VI: Formal Verification (new)
+  Removed sections: None
   Templates requiring updates:
-    - .specify/templates/plan-template.md ✅ no changes needed (generic)
+    - .specify/templates/plan-template.md ✅ no changes needed
+      (Constitution Check section dynamically reads principles at plan time;
+       Principle VI will be picked up automatically)
     - .specify/templates/spec-template.md ✅ no changes needed (generic)
     - .specify/templates/tasks-template.md ✅ no changes needed (generic)
     - .specify/templates/checklist-template.md ✅ no changes needed (generic)
-    - .specify/templates/agent-file-template.md ✅ no changes needed (generic)
+    - .specify/templates/constitution-template.md ✅ no changes needed
+      (template uses generic placeholders)
+  Retroactive compliance notes:
+    - docs/ADR/0022-formal-verification-tooling.md: Constitution Compliance
+      table references Principles I–V only. ADR-0022 trivially satisfies
+      Principle VI (it establishes the formal verification practice).
+      No retroactive update required; future ADRs MUST include Principle VI.
   Follow-up TODOs: None
 -->
 
@@ -129,6 +133,40 @@ Rules:
   orchestrator functionality (user login, project creation, status
   viewing) to operate.
 
+### VI. Formal Verification
+
+Safety-critical distributed protocols and correctness-critical
+algorithms MUST be formally verified before deployment to production.
+Formal verification MUST use model checking (TLA+) for protocol-level
+properties and verification-aware programming (Dafny) for
+algorithmic correctness, as ratified in ADR-0022.
+
+Rationale: Orthanc orchestrates autonomous AI agents across distributed
+nodes. Bugs in coordination protocols (task lifecycle, fencing tokens,
+checkpoint recovery, escalation chains) can cause silent data
+corruption, split-brain scenarios, or unrecoverable state. Testing
+alone cannot exhaustively cover the state space of concurrent
+distributed systems. Formal verification provides mathematical proof
+that protocols behave correctly under all possible executions.
+
+Rules:
+- All protocols designated as "mandatory verification" in the
+  verification policies table (ADR-0022) MUST have TLA+ specifications
+  that pass the TLC model checker before implementation begins.
+- Correctness-critical algorithms (fencing token validation, checkpoint
+  integrity, state machine transitions) MUST have Dafny proofs with
+  verified `requires`/`ensures` contracts when targeting the JVM
+  control plane.
+- Verification artifacts (TLA+ modules, Dafny source files) MUST be
+  stored under `formal/` in the repository and treated as source code
+  (versioned, reviewed, CI-checked).
+- Each feature spec touching a verified protocol MUST include a
+  "Verification Impact" section documenting whether existing proofs
+  remain valid or require update.
+- The de minimis exception applies: changes that do not alter protocol
+  state transitions or algorithm invariants (e.g., logging, cosmetic
+  refactors) are exempt from re-verification.
+
 ## Architectural Constraints
 
 - **Agent Model**: Each agent (architect, product, designer, security
@@ -188,4 +226,4 @@ Compliance:
 - Complexity beyond what a principle permits MUST be justified in the
   plan's "Complexity Tracking" table.
 
-**Version**: 1.0.0 | **Ratified**: 2026-02-09 | **Last Amended**: 2026-02-09
+**Version**: 1.1.0 | **Ratified**: 2026-02-09 | **Last Amended**: 2026-02-14
