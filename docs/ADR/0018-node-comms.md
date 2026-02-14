@@ -55,10 +55,24 @@ The routing table is the authoritative record of active Uruks on a node. It is a
 
 If the node is at capacity (semaphore exhausted, per ADR-0013), the node returns `accepted: false` with a rejection reason.
 
-**Entry removal**: When a Uruk terminates (completed, failed, or cancelled):
+**Entry removal (executor Uruks)**: When an executor Uruk terminates (completed, failed, or cancelled):
 1. The Uruk's signal channel is closed.
 2. The routing table entry is removed atomically.
 3. Any subsequent messages for that `(project_id, task_id)` receive `DISPATCH_RESULT_TASK_NOT_FOUND`.
+
+**Entry update (organizer Uruks)**: When an organizer Uruk
+(ADR-0013) completes a task and receives a new `AssignTaskRequest`
+for a subsequent task, the routing table is updated rather than
+torn down:
+1. The old `(project_id, old_task_id)` entry is removed.
+2. A new `(project_id, new_task_id)` entry is created pointing to
+   the **same** signal channel handle (the organizer Uruk's
+   existing channel).
+3. The Uruk does not re-spawn; it remains active on the same Tokio
+   task.
+When an organizer Uruk is decommissioned (project unenrollment,
+graceful drain, or idle timeout), the entry is removed and the
+signal channel is closed, as with executor termination.
 
 **Concurrent access**: The hash map supports concurrent reads and writes. Entry creation and removal are atomic operations. Multiple gRPC handler threads can dispatch to different Uruks simultaneously without contention, as each dispatches to an independent signal channel (FR-008).
 

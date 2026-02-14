@@ -389,6 +389,30 @@ Control Plane (Scala/Pekko)
 | `uruk_execution.proto` | `orthanc.uruk.v1` | Extended | `GitStepResult` (field 7) on `StepCompletionReport` |
 | `uruk_observability.proto` | `orthanc.uruk.v1` | Extended | `EVENT_TYPE_GIT_OPERATION = 24` |
 
+## ADR Pre-Merge Checklist
+
+Before merging any new or modified ADR, verify the following:
+
+1. **Cross-reference validation**: All `[ADR-NNNN](NNNN-filename.md)`
+   links resolve to existing files. Run a link-check across all ADRs
+   in `docs/ADR/` to catch broken references.
+
+2. **Policy-table-vs-rule consistency**: Any table listing operations
+   or permissions (e.g., protection policy tables, capability grade
+   matrices) must align with the validation rules text in the same
+   ADR. If a table says an operation requires approval, the
+   corresponding validation rule must enforce it.
+
+3. **Supersession declaration**: If the new or modified ADR changes
+   runtime semantics previously defined in another ADR, add explicit
+   `**Supersedes** (partial): ADR-NNNN (topic — §Section)` and
+   `**Superseded by** (partial): ADR-NNNN (topic — §Section)`
+   metadata to both ADR headers, with section-level granularity.
+
+4. **Proto enum conflict check**: Any new proto enum values must not
+   collide with values claimed by other ADRs. Check the highest
+   claimed value in all dependent ADRs before assigning new numbers.
+
 ## Related Documents
 
 Detailed research backing these decisions is in

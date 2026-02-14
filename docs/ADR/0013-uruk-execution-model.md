@@ -8,7 +8,7 @@
 ADRs 0001 through 0012 establish the Orthanc control-plane
 architecture: a Scala/Pekko Cluster control plane
 ([ADR-0001](0001-hybrid-architecture.md)) coordinating Rust node
-agents ([ADR-0002](0002-rust-node-agents.md)), with capability
+agents ([ADR-0002](0002-primary-languages.md)), with capability
 grades ([ADR-0010](0010-agent-tiers.md)), agent roles
 ([ADR-0011](0011-agent-roles.md)), and dual-channel communication
 ([ADR-0012](0012-communication-channels.md)). What is missing is
@@ -33,13 +33,28 @@ the worker, the agent is the role.
 
 Uruks hold **no durable state**. All persistence -- task state,
 working memory, checkpoints, quota counters -- is centralized in the
-control plane's PostgreSQL database and object store. An Uruk is a
-pure execution engine: it receives a task assignment via gRPC
-(`AssignTaskRequest` in `uruk_task.proto`), executes capability
-steps, reports results, and exits. If the Uruk crashes, the control
-plane reassigns the task to a new Uruk on any available node, which
-resumes from the last persisted checkpoint. No node-local state is
-required for recovery.
+control plane's PostgreSQL database and object store.
+
+Uruks operate in one of two lifecycle modes determined by their
+capability grade (ADR-0010) and role (ADR-0011):
+
+- **Executor Uruks** (e.g., developer role) are task-scoped: an
+  executor receives a task assignment via gRPC
+  (`AssignTaskRequest` in `uruk_task.proto`), executes capability
+  steps, reports results, and **exits**. If the Uruk crashes, the
+  control plane reassigns the task to a new Uruk on any available
+  node, which resumes from the last persisted checkpoint.
+- **Organizer Uruks** (e.g., architect, analyst roles) are
+  long-lived: an organizer receives a task assignment, executes it,
+  and upon completion **remains active** to receive subsequent
+  assignments via the same signal channel. Organizer Uruks retain
+  their workspace and local clone state across task boundaries,
+  but task-specific working memory is still scoped to each
+  individual task and persisted in the control plane. If an
+  organizer Uruk crashes, its current task is redistributed to a
+  new Uruk following the same checkpoint-based recovery model.
+
+No node-local state is required for recovery in either mode.
 
 This design follows directly from ADR-0001's hybrid architecture:
 the Scala control plane owns all coordination and persistence; Rust
@@ -78,9 +93,10 @@ reaching the target concurrency.
 
 ### Channel-Driven Actor Pattern
 
-Each Uruk is implemented as a **long-lived Tokio task** using a
-channel-driven actor pattern, inspired by Alice Ryhl's "Actors with
-Tokio" approach. The core primitives are:
+Each Uruk is implemented as a **Tokio task** using a channel-driven
+actor pattern, inspired by Alice Ryhl's "Actors with Tokio" approach.
+Organizer Uruks are long-lived (persisting across task assignments);
+executor Uruks are task-scoped (exiting on task completion). The core primitives are:
 
 - **`tokio::spawn`** for each Uruk as an independent async task.
 - **`mpsc::Receiver<UrukSignal>`** as the Uruk's signal channel
@@ -100,7 +116,12 @@ Principle I.
 ### Uruk Lifecycle
 
 An Uruk's lifecycle maps directly to the task state machine
-(detailed in ADR-0014):
+(detailed in ADR-0014). The lifecycle has two modes depending on
+the Uruk's capability grade:
+
+#### Executor Lifecycle (task-scoped)
+
+Used by executor-grade roles (e.g., developer). One Uruk per task.
 
 1. **Spawn**: The node agent receives an `AssignTaskRequest` via
    gRPC. It acquires a `Semaphore` permit (see Concurrency
@@ -122,8 +143,35 @@ An Uruk's lifecycle maps directly to the task state machine
 
 4. **Complete/Fail/Cancel**: The Uruk reaches a terminal state,
    persists its final checkpoint, sends a completion/failure
-   message on the text channel (ADR-0012), and exits. The
+   message on the text channel (ADR-0012), and **exits**. The
    `Semaphore` permit is automatically released on task drop.
+
+#### Organizer Lifecycle (long-lived)
+
+Used by organizer-grade roles (e.g., architect, analyst). One Uruk
+handles multiple tasks sequentially.
+
+1. **Spawn**: Same as executor -- the node agent spawns the Uruk on
+   first `AssignTaskRequest`. The Uruk acquires a `Semaphore` permit
+   that it holds for the duration of its session (not per-task).
+
+2. **Execute**: Same as executor -- `select!` loop with capability
+   steps.
+
+3. **Suspend**: Same as executor -- cooperative yielding on async
+   operations.
+
+4. **Complete (task)**: The Uruk reaches a terminal state for the
+   current task, persists its final checkpoint, and sends a
+   completion/failure message on the text channel (ADR-0012).
+   Unlike executor Uruks, the organizer **does not exit**. It
+   transitions to an **idle** state, awaiting the next
+   `AssignTaskRequest` on its signal channel. The workspace and
+   local clone state are retained.
+
+5. **Decommission**: The organizer Uruk exits when explicitly
+   decommissioned (e.g., project unenrollment, graceful drain, or
+   idle timeout). The `Semaphore` permit is released on exit.
 
 ### The `select!` Execution Loop
 
@@ -268,6 +316,11 @@ completes or is dropped (including crash scenarios), because the
 permit is held as an owned `OwnedSemaphorePermit` within the
 Uruk's task future. This guarantees that a crashed Uruk cannot
 leak permits.
+
+**Lifetime difference by mode**: Executor Uruks release their
+permit when the task completes (exit). Organizer Uruks hold their
+permit for the full session lifetime (across multiple task
+assignments) and release it only on decommission or crash.
 
 **2. Memory ceiling**
 

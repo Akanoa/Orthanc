@@ -189,7 +189,12 @@ and signal channel (ADR-0013) as follows:
 This enum distinguishes why a task is in `TASK_STATUS_WAITING`
 without adding a new task state, following the design principle
 from ADR-0014: the 8-state machine covers all behavioral states;
-sub-reasons are metadata, not states.
+sub-reasons are metadata, not states. Note:
+`WAIT_REASON_UNSPECIFIED` is the default for WAITING causes not
+explicitly enumerated (e.g., AI provider response, internal
+timer). New values are added only when the control plane or
+human-facing surfaces need to distinguish the waiting cause for
+routing, display, or escalation purposes.
 
 **New `UrukSignal` variant**: `InteractionResponse { response }`.
 Delivered through the existing `mpsc::Receiver<UrukSignal>` channel
@@ -200,10 +205,12 @@ pipeline defined in ADR-0018 Section 1.
 **Crash recovery**: If a node crashes while a task is WAITING for
 human interaction, the control plane redistributes the task to a
 new Uruk with the last checkpoint (ADR-0014 redistribution flow).
-The pending InteractionRequest remains in PostgreSQL. When the
-human responds, the control plane delivers it to the new Uruk on
-the new node. No special handling is needed — the interaction
-request is control-plane-owned, not Uruk-owned.
+The pending InteractionRequest remains in PostgreSQL. During
+redistribution, the control plane rebinds the fencing tokens of
+all pending InteractionRequests to the new assignment's token
+(see Section 5, Fencing Token Rebinding). When the human responds,
+the control plane delivers it to the new Uruk on the new node.
+The interaction request is control-plane-owned, not Uruk-owned.
 
 ### Section 3: Authorization Policy and Routing
 
@@ -345,8 +352,11 @@ Response validation (3-step):
    interaction.fencing_token == task.current_fencing_token?
    → If NO: reject. Reason: "Task was reassigned; your response
      is no longer applicable." Mark request EXPIRED.
-     (Task was redistributed to a new node; the original Uruk's
-     fencing token is stale.)
+     (Task was redistributed but fencing token was not rebound —
+     this occurs only for interactions that were already resolved
+     or expired before redistribution. Pending interactions are
+     rebound during redistribution; see Fencing Token Rebinding
+     below.)
 
 2. Interaction status check:
    interaction.status ∈ {PENDING, ACKNOWLEDGED}?
@@ -367,6 +377,32 @@ If all three checks pass:
 - The Uruk's signal channel receives `UrukSignal::InteractionResponse`
 
 This satisfies FR-007 (fencing token validation before resume).
+
+#### Fencing Token Rebinding
+
+When the control plane redistributes a task (ADR-0014), the new
+`AssignTaskRequest` carries a new fencing token. To preserve
+pending human interactions across redistribution, the control
+plane rebinds fencing tokens:
+
+```
+Redistribution rebinding (control-plane-owned):
+
+1. Control plane assigns task to new Uruk with new fencing token F'.
+2. Update task.current_fencing_token ← F'.
+3. For each InteractionRequest associated with the task
+   WHERE status ∈ {PENDING, ACKNOWLEDGED}:
+     Update interaction.fencing_token ← F'.
+     Record InteractionAuditEntry:
+       action: "fencing_token_rebound"
+       details: { old_token: F, new_token: F' }
+4. Already-resolved or expired interactions are not rebound.
+```
+
+After rebinding, step 1 of the response validation (above) passes
+for rebound requests because `interaction.fencing_token` matches
+`task.current_fencing_token`. The human's pending response is
+delivered to the new Uruk without requiring re-approval.
 
 ### Section 6: Duplicate Response Prevention
 
@@ -577,12 +613,15 @@ prevents duplicate processing.
 ```
 1. Uruk receives directive via UrukSignal::Directive (existing)
 2. At next checkpoint boundary, Uruk pauses
-3. Uruk records WorkingMemoryEntry:
+3. Uruk checks applied_directives set (ADR-0018 Section 9):
+   if directive_id already applied → silently drop (idempotent replay)
+4. Uruk records WorkingMemoryEntry:
    entry_type: ENTRY_TYPE_STATUS_UPDATE
    payload: "Human intervention: <guidance excerpt>"
-4. Guidance is injected as a high-priority user message at the
+   Uruk adds directive_id to applied_directives set
+5. Guidance is injected as a high-priority user message at the
    end of the conversation history in the next prompt assembly
-5. Uruk resumes execution with corrective context
+6. Uruk resumes execution with corrective context
 ```
 
 The guidance is placed after all existing conversation history
@@ -646,11 +685,13 @@ This satisfies FR-012 (human intervention via corrective guidance).
   authorization policies and escalation chains. This is a one-time
   setup cost per project, but adds operational complexity.
 
-- **Fencing token expiry rejects valid-but-late responses**: If a
+- **Fencing token rebinding preserves pending responses**: When a
   task is redistributed while an interaction is pending, the
-  human's response is rejected (fencing token mismatch). The human
-  must be notified and may need to re-approve on the new request.
-  This is a consequence of the consistency guarantee.
+  control plane rebinds the interaction's fencing token to the new
+  assignment's token (Section 5, Fencing Token Rebinding). Valid
+  human responses are preserved across redistribution. Only
+  responses to interactions that were already resolved or expired
+  before redistribution are rejected.
 
 ### Affected Contracts
 

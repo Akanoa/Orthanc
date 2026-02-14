@@ -119,9 +119,9 @@ GitOperation {
 **Validation Rules:**
 - `agent_role` must have the corresponding git permission in its
   PermissionSet ([ADR-0011](0011-agent-roles.md)).
-- If `protected = true` and `operation = merge`, `human_approved`
-  must be `true`. The system blocks the operation until a human
-  approves.
+- If `protected = true` and `operation ∈ {merge, tag}`,
+  `human_approved` must be `true`. The system blocks the operation
+  until a human approves.
 - All operations are attributable: agent identity, role, and
   timestamp are recorded.
 

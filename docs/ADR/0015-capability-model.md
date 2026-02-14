@@ -2,6 +2,7 @@
 
 **Status**: Accepted
 **Date**: 2026-02-10
+**Superseded by** (partial): ADR-0019 (completion signaling — §ReAct Loop steps 2 and 6)
 
 ## Context
 
@@ -190,7 +191,9 @@ The execution loop:
    - Send prompt via the adapter trait (ADR-0009)
    - AI responds with either:
      (a) One or more tool_use calls, or
-     (b) A final text response (signaling completion)
+     (b) A text-only response (no tool calls). Note: text-only
+         responses do not signal task completion; see ADR-0019
+         for completion semantics via the `task_complete` tool.
 
 3. DISPATCH TOOL CALLS
    - For each tool_use in the AI response:
@@ -211,9 +214,10 @@ The execution loop:
      no step completion is reported.
 
 6. LOOP OR TERMINATE
-   - If the AI signaled completion (final text response): done
-   - If termination condition met (max steps, specific output
-     pattern, quota exhausted): done
+   - If the AI signaled completion via the `task_complete` tool
+     (ADR-0019): done
+   - If termination condition met (max steps, quota exhausted,
+     stuck loop detection): done
    - Otherwise: go to step 1 with updated working memory
 ```
 
@@ -231,9 +235,11 @@ constrains the execution envelope:
   whitelisted capabilities.
 
 - **Termination conditions**: Maximum number of steps, maximum
-  elapsed time, specific output patterns that signal completion
-  (e.g., "all tests pass"), or quota limits from the task tree
-  (ADR-0016).
+  elapsed time, or quota limits from the task tree (ADR-0016).
+  Specific output patterns may trigger guardrail actions (e.g.,
+  stuck loop detection) but do not constitute task completion.
+  Task completion is signaled exclusively via the `task_complete`
+  tool (ADR-0019).
 
 - **Resource limits**: Per-step timeout (`step_timeout_ms` in the
   Task entity), retry budget (`max_step_retries`), and the broader
