@@ -82,12 +82,13 @@ message WorkspaceConfig {
 }
 ```
 
-**Workspace lifecycle** is tied to the Uruk, not to individual tasks.
-Long-lived organizer Uruks (Architect) retain their workspace across
-tasks, updating the checked-out branch as assignments change.
-Executor Uruks have their workspace cleaned up when the Uruk is
-decommissioned — the entire filesystem is torn down along with the
-Uruk process (ADR-0013).
+**Workspace lifecycle** is tied to the Uruk, not to individual
+tasks. Organizer Uruks (Architect, Analyst) are long-lived per the
+dual-mode lifecycle defined in ADR-0013 and retain their workspace
+across task assignments, updating the checked-out branch as
+assignments change. Executor Uruks are task-scoped (ADR-0013) and
+have their workspace cleaned up when the Uruk exits — the entire
+filesystem is torn down along with the Uruk process.
 
 **Shallow clone deepening**: When an executor Uruk needs history
 (e.g., for rebase after divergence detection), the workspace
@@ -348,9 +349,10 @@ files. Shared read-only files (e.g., `package.json`,
 long as the organizer coordinates write access.
 
 **Per-task, not per-workspace**: FileScope is received with each
-task assignment. For long-lived Uruks (Architect) that handle
-multiple tasks sequentially, the scope updates with each new
-`AssignTaskRequest`. The previous scope is replaced, not merged.
+task assignment. For organizer Uruks (ADR-0013, long-lived mode)
+that handle multiple tasks sequentially, the scope updates with
+each new `AssignTaskRequest`. The previous scope is replaced, not
+merged.
 
 **Violation handling**: A scope violation produces a
 `CapabilityError::InvalidInput` with the list of out-of-scope
@@ -528,9 +530,10 @@ violations as a potential misconfiguration or security issue.
 
 ### §10 — Branch Management (`git_branch`)
 
-The `git_branch` capability is an organizer-grade built-in
-capability (ADR-0015) available to Architect agents for creating,
-listing, and managing feature branches (FR-006, FR-016).
+The `git_branch` capability is gated by the `create_branch`
+permission (ADR-0011), which is granted to Developer, Merge Master,
+and Architect roles. Any agent with this permission can create,
+list, and manage feature branches (FR-006, FR-016).
 
 **Branch creation**:
 
@@ -569,8 +572,9 @@ lifecycle, Architect agents can create annotated tags marking
 release points. Tag creation uses git CLI (`git tag -a <name>
 -m <message> && git push origin <name>`) and emits a
 `GitOperationEvent` with operation type `TAG`. Tags follow the
-project's versioning convention and are not subject to branch
-protection rules (they are metadata, not branch modifications).
+project's versioning convention. On protected branches, tag
+creation requires `human_approved = true` per the branch
+protection policy in ADR-0012.
 
 **Branch cleanup responsibilities**: The Architect owns branch
 lifecycle decisions. When all tasks on a feature branch are
@@ -746,6 +750,13 @@ If all retries are exhausted, the operation fails with a
 the local workspace — uncommitted work is not lost. The failure
 is reported to the control plane, which can reassign the task
 or notify the organizer.
+
+**Task reassignment and local state**: On task reassignment
+(redistribution per ADR-0014), uncommitted local git state is
+discarded. The new Uruk reconstructs its workspace from the
+remote repository state and the last checkpoint. At most one
+in-progress step of work is lost, consistent with the stateless
+recovery model in ADR-0014.
 
 **(c) Cancellation during commit**:
 

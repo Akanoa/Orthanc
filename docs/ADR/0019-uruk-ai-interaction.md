@@ -4,6 +4,7 @@
 **Date**: 2026-02-11
 **Feature**: 006-uruk-ai-interaction
 **Depends on**: ADR-0009 (AI Provider Integration), ADR-0011 (Agent Role Taxonomy), ADR-0013 (Uruk Execution Model), ADR-0014 (Task State and Working Memory), ADR-0015 (Capability Model), ADR-0016 (Task Tree and Quotas), ADR-0018 (Node-to-Control-Plane Communication)
+**Supersedes** (partial): ADR-0015 (completion signaling — §ReAct Loop steps 2 and 6)
 
 ## Context
 

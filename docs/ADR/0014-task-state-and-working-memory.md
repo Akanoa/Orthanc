@@ -31,8 +31,12 @@ decisions that shape this ADR:
 2. **Redistribution, not rewind**: Failed tasks are handed off from
    the last checkpoint to a new Uruk on any available node, not
    rewound on the same Uruk (FR-005). This requires that all
-   durable state live in the centralized control plane -- Uruks
-   are stateless between tasks.
+   durable state live in the centralized control plane. Executor
+   Uruks are stateless between tasks. Organizer Uruks (ADR-0013)
+   retain their workspace and local clone state across task
+   boundaries, but task-specific working memory is still scoped
+   to each individual task and persisted in the control plane per
+   this redistribution model.
 
 Without this architecture, Orthanc degrades to a fire-and-forget
 dispatcher: every node failure loses in-flight work, every AI
@@ -452,6 +456,16 @@ is below `max_retries`, it initiates redistribution:
 5. **Uruk resumes**: The new Uruk reconstructs its state from the
    resume payload and continues execution from
    `last_step_sequence + 1`. It does not replay completed steps.
+
+**Organizer Uruk redistribution**: When an organizer Uruk
+(ADR-0013) crashes, its current task follows the same
+checkpoint-based redistribution flow above. The new Uruk
+(potentially a new organizer instance on a different node)
+reconstructs its workspace from the remote repository state and
+resumes from the last checkpoint. Organizer-specific local state
+(workspace, local clone) is **not** transferred -- it is
+reconstructed. This is consistent with the stateless recovery
+model: all durable state lives in the control plane.
 
 **Corrupted checkpoint fallback**: If the last checkpoint fails
 CRC32 validation during assembly, the control plane falls back to
