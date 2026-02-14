@@ -38,5 +38,9 @@ Thumbs.db
 .env.*
 !.env.example
 
+# TLA+ / TLC
+**/states/
+*.toolbox/
+
 # Logs
 *.log
