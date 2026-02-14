@@ -59,6 +59,7 @@ reused. If a decision is reversed, the original ADR is marked
 | [0019](0019-uruk-ai-interaction.md) | Uruk–AI Agent Interaction | Accepted |
 | [0020](0020-human-workflow-interaction.md) | Human-Workflow Interaction | Accepted |
 | [0021](0021-agent-git-interaction.md) | Agent-Git Interaction | Accepted |
+| [0022](0022-formal-verification-tooling.md) | Formal Verification Tooling | Accepted |
 
 ## Agent Interaction Model
 
