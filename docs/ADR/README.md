@@ -58,6 +58,7 @@ reused. If a decision is reversed, the original ADR is marked
 | [0018](0018-node-comms.md) | Node-to-Control-Plane Communication | Accepted |
 | [0019](0019-uruk-ai-interaction.md) | Uruk–AI Agent Interaction | Accepted |
 | [0020](0020-human-workflow-interaction.md) | Human-Workflow Interaction | Accepted |
+| [0021](0021-agent-git-interaction.md) | Agent-Git Interaction | Accepted |
 
 ## Agent Interaction Model
 
@@ -332,6 +333,61 @@ Agent (Uruk)                   Control Plane                    Human
 | `interaction.proto` | `orthanc.interaction.v1` | New | `InteractionService` (4 RPCs), request/response messages, policy configuration, audit entries |
 | `uruk_task.proto` | `orthanc.uruk.v1` | Extended | `WaitReason` enum (new), `ENTRY_TYPE_HUMAN_DECISION = 10` |
 | `uruk_observability.proto` | `orthanc.uruk.v1` | Extended | `DIRECTIVE_HUMAN_INTERVENTION = 5`, `UrukEventType` values 20-23 |
+
+## Agent-Git Interaction
+
+ADR-0021 formalizes the git channel declared in ADR-0012. It defines
+how Uruks clone repositories, commit changes, handle divergence,
+merge branches, and manage credentials — all without exposing
+credential material to AI working memory.
+
+### Architecture
+
+```
+Control Plane (Scala/Pekko)
+       │
+       ├─ CredentialService ──────► Provision/Renew/Revoke credentials
+       ├─ MergeCoordinationService ► Serialize merges, authorization gates
+       │
+       │  Per-project gRPC channel (mTLS)
+       │
+       ▼
+  Node Agent (Rust)
+       │
+       ├─ Credential Broker (Unix socket per Uruk)
+       │     └─ GIT_ASKPASS helper → HTTPS tokens
+       │     └─ ssh-agent + memfd_create → SSH keys
+       │
+       ├─ GitWorkspace (per Uruk, per project)
+       │     └─ Shallow clone (executor) or full clone (organizer)
+       │     └─ Lazy provisioning on first git capability invocation
+       │
+       └─ Git Capabilities
+             ├─ git_read (executor) ── git2-rs local reads
+             ├─ git_commit (executor) ── git2-rs stage/commit + git CLI push
+             ├─ git_branch (organizer) ── git CLI branch/tag management
+             └─ git_merge (organizer) ── git CLI merge + control-plane lock
+```
+
+### Key Decisions
+
+| Topic | Decision | ADR Section |
+|-------|----------|-------------|
+| Workspace provisioning | `git clone` per Uruk (not worktrees) | §1 |
+| Git library | Hybrid: git2-rs (local) + git CLI (network) | §2 |
+| Divergence handling | Fetch + rebase; escalate on content conflicts | §4 |
+| Credential injection | GIT_ASKPASS + socket broker (HTTPS); ssh-agent + memfd_create (SSH) | §5 |
+| Merge serialization | Control-plane distributed lock per target branch | §8 |
+| Provider abstraction | Control-plane-only configuration; zero agent changes on provider switch | §13 |
+
+### Contracts
+
+| Proto File | Package | Type | Scope |
+|---|---|---|---|
+| `git_operations.proto` | `orthanc.git.v1` | New | `CredentialService` (3 RPCs), `MergeCoordinationService` (2 RPCs), workspace/event/policy messages |
+| `uruk_task.proto` | `orthanc.uruk.v1` | Extended | `WorkspaceConfig` (field 20) on `AssignTaskRequest` |
+| `uruk_execution.proto` | `orthanc.uruk.v1` | Extended | `GitStepResult` (field 7) on `StepCompletionReport` |
+| `uruk_observability.proto` | `orthanc.uruk.v1` | Extended | `EVENT_TYPE_GIT_OPERATION = 24` |
 
 ## Related Documents
 

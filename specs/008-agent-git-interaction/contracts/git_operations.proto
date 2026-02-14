@@ -1,0 +1,427 @@
+// =============================================================
+// Agent-Git Interaction — Git Operations Contract
+// Feature: 008-agent-git-interaction
+// Package: orthanc.git.v1
+//
+// IMPORTANT: This file is a DOCUMENTATION-ONLY artifact during the
+// design phase. The standalone messages (CredentialService,
+// MergeCoordinationService, enums, events) ARE compilable as
+// orthanc.git.v1. However, the extension comments ("Add to existing
+// AssignTaskRequest...") describe backward-compatible field additions
+// to canonical protos in proto/orthanc/uruk/v1/ — those fields will
+// be added directly to the canonical files during implementation.
+//
+// During promotion (T029), this file is copied to
+// proto/orthanc/git/v1/git_operations.proto as a compilable proto.
+//
+// Defines the git capability service contract for agent-repository
+// interaction. Git operations execute on the node agent side;
+// the control plane manages policies, audit, and merge coordination.
+//
+// See: ADR-0021 (Agent-Git Interaction)
+// See: ADR-0015 (Capability Model — git_commit, git_read built-ins)
+// See: ADR-0012 (Dual-Channel — git channel formalization)
+// See: ADR-0020 (Human-Workflow Interaction — merge authorization)
+// =============================================================
+
+syntax = "proto3";
+package orthanc.git.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// =============================================================
+// Enums
+// =============================================================
+
+// Type of git operation performed by an agent.
+enum GitOperationType {
+  GIT_OPERATION_TYPE_UNSPECIFIED = 0;
+  GIT_OPERATION_TYPE_COMMIT = 1;
+  GIT_OPERATION_TYPE_BRANCH_CREATE = 2;
+  GIT_OPERATION_TYPE_BRANCH_DELETE = 3;
+  GIT_OPERATION_TYPE_MERGE = 4;
+  GIT_OPERATION_TYPE_READ = 5;
+  GIT_OPERATION_TYPE_REBASE = 6;
+  GIT_OPERATION_TYPE_FETCH = 7;
+  GIT_OPERATION_TYPE_TAG = 8;
+}
+
+// Outcome of a git operation.
+enum GitOperationOutcome {
+  GIT_OPERATION_OUTCOME_UNSPECIFIED = 0;
+  GIT_OPERATION_OUTCOME_SUCCESS = 1;
+  GIT_OPERATION_OUTCOME_FAILED = 2;
+  GIT_OPERATION_OUTCOME_CONFLICT_ESCALATED = 3;
+  GIT_OPERATION_OUTCOME_AUTHORIZATION_PENDING = 4;
+}
+
+// Merge strategy for branch merges.
+// Configured per-project in BranchPolicy.
+enum MergeStrategy {
+  MERGE_STRATEGY_UNSPECIFIED = 0;
+  MERGE_STRATEGY_FAST_FORWARD = 1; // ff-only; fails if not possible
+  MERGE_STRATEGY_MERGE_COMMIT = 2; // Always create a merge commit
+  MERGE_STRATEGY_SQUASH = 3; // Squash all commits into one
+}
+
+// Lifecycle of a workspace on the node.
+enum WorkspaceState {
+  WORKSPACE_STATE_UNSPECIFIED = 0;
+  WORKSPACE_STATE_UNPROVISIONED = 1; // Uruk spawned, no workspace yet
+  WORKSPACE_STATE_CLONING = 2; // Clone in progress
+  WORKSPACE_STATE_READY = 3; // Workspace available for operations
+  WORKSPACE_STATE_DEEPENING = 4; // Shallow clone being deepened
+  WORKSPACE_STATE_FAILED = 5; // Clone/deepen failed
+  WORKSPACE_STATE_DECOMMISSIONED = 6; // Uruk decommissioned, cleaned up
+}
+
+// State of a merge request.
+enum MergeRequestState {
+  MERGE_REQUEST_STATE_UNSPECIFIED = 0;
+  MERGE_REQUEST_STATE_PENDING_CHECKS = 1;
+  MERGE_REQUEST_STATE_CHECKS_FAILED = 2;
+  MERGE_REQUEST_STATE_PENDING_AUTHORIZATION = 3;
+  MERGE_REQUEST_STATE_AUTHORIZED = 4;
+  MERGE_REQUEST_STATE_MERGING = 5;
+  MERGE_REQUEST_STATE_COMPLETED = 6;
+  MERGE_REQUEST_STATE_FAILED = 7;
+  MERGE_REQUEST_STATE_CANCELLED = 8;
+}
+
+// Authorization status for protected branch merges.
+enum AuthorizationStatus {
+  AUTHORIZATION_STATUS_UNSPECIFIED = 0;
+  AUTHORIZATION_STATUS_NOT_REQUIRED = 1;
+  AUTHORIZATION_STATUS_PENDING = 2;
+  AUTHORIZATION_STATUS_APPROVED = 3;
+  AUTHORIZATION_STATUS_REJECTED = 4;
+}
+
+// Branch lifecycle policy after merge.
+enum BranchLifecycle {
+  BRANCH_LIFECYCLE_UNSPECIFIED = 0;
+  BRANCH_LIFECYCLE_DELETE_AFTER_MERGE = 1;
+  BRANCH_LIFECYCLE_ARCHIVE_AFTER_MERGE = 2;
+  BRANCH_LIFECYCLE_RETAIN = 3;
+}
+
+// =============================================================
+// Git Capability Service — Node Agent Side
+// Direction: Uruk (via capability) → Node Agent → Remote Git
+// =============================================================
+
+// GitCapabilityService defines the local contract for git operations
+// executed by a Uruk's capabilities on the node agent. These are
+// NOT remote RPCs — they represent the capability interface that
+// the git_commit, git_read, git_branch, and git_merge capabilities
+// invoke locally on the node agent.
+//
+// For observability reporting to the control plane, git operations
+// produce GitOperationEvent messages sent via the existing
+// ObservabilityService (uruk_observability.proto).
+
+// ----- Workspace Provisioning -----
+
+// Workspace configuration delivered as part of task assignment.
+// Add to existing AssignTaskRequest (orthanc.uruk.v1):
+//   WorkspaceConfig workspace_config = 20;
+// (Fields 17 used by 005-node-comms, 18-19 by 006-uruk-ai-interaction)
+message WorkspaceConfig {
+  // Remote repository URL (credential-free; credentials injected
+  // separately via ProvisionCredentials).
+  string repository_url = 1;
+
+  // Branch to check out after clone.
+  string branch = 2;
+
+  // Specific commit to check out. If empty, checks out branch HEAD.
+  string commit_ref = 3;
+
+  // Clone depth. 0 = full clone.
+  // Default: 1 for executor-grade Uruks, 0 for organizer-grade.
+  // See: clarification Q1 (shallow clone strategy).
+  uint32 clone_depth = 4;
+
+  // File scope defining writable paths for this task.
+  FileScope file_scope = 5;
+}
+
+// File scope: glob patterns defining which files the agent may modify.
+// Write operations outside the scope are rejected (FR-003).
+message FileScope {
+  // Glob patterns of writable paths (e.g., "src/auth/**", "tests/auth/**").
+  // At least one pattern required for write operations.
+  repeated string allowed_paths = 1;
+
+  // Explicit deny overrides. Takes precedence over allowed_paths.
+  // Optional; used for shared files that need organizer coordination.
+  repeated string denied_paths = 2;
+}
+
+// ----- Credential Provisioning -----
+
+// CredentialService handles secure delivery of git credentials
+// from control plane to node agent.
+// Direction: Control Plane → Node Agent
+// Transport: Existing mTLS-authenticated gRPC channel (ADR-0017/0018).
+//
+// IMPORTANT: Credentials are delivered via this dedicated RPC,
+// NOT embedded in AssignTaskRequest, to prevent credential material
+// from appearing in task logs, checkpoints, or working memory (FR-012, SC-005).
+service CredentialService {
+  // Provision git credentials for a Uruk before task assignment.
+  // Called BEFORE AssignTask. Node agent stores credentials in-memory
+  // only (never persisted to disk).
+  // See: research R-002 (GIT_ASKPASS + socket broker pattern).
+  rpc ProvisionCredentials(ProvisionCredentialsRequest) returns (ProvisionCredentialsResponse);
+
+  // Renew expiring credentials. Called proactively by node agent
+  // when credential approaches expiry (80% lifetime), or reactively
+  // on auth failure.
+  rpc RenewCredentials(RenewCredentialsRequest) returns (RenewCredentialsResponse);
+
+  // Revoke credentials when Uruk is decommissioned or task cancelled.
+  // Node agent zeroizes credential memory and removes broker socket.
+  rpc RevokeCredentials(RevokeCredentialsRequest) returns (RevokeCredentialsResponse);
+}
+
+message ProvisionCredentialsRequest {
+  string uruk_id = 1;
+  string task_id = 2;
+  // Fencing token to prevent stale credential delivery after
+  // task reassignment (see ADR-0020 fencing tokens).
+  uint64 fencing_token = 3;
+
+  oneof credential {
+    GitHttpsCredential https = 4;
+    GitSshCredential ssh = 5;
+  }
+}
+
+message GitHttpsCredential {
+  // Personal access token, OAuth token, or installation token.
+  string token = 1;
+  // Username for HTTPS auth. Often "x-access-token" for GitHub Apps.
+  string username = 2;
+  // When the token expires. Null = no expiry.
+  google.protobuf.Timestamp expires_at = 3;
+}
+
+message GitSshCredential {
+  // SSH private key material (PEM-encoded).
+  // Loaded into per-Uruk ssh-agent via memfd_create; never written to disk.
+  bytes private_key_pem = 1;
+  // Optional passphrase for encrypted keys.
+  string passphrase = 2;
+  // When the key/certificate expires. Null = no expiry.
+  google.protobuf.Timestamp expires_at = 3;
+}
+
+message ProvisionCredentialsResponse {
+  bool accepted = 1;
+  string error = 2;
+}
+
+message RenewCredentialsRequest {
+  string uruk_id = 1;
+  string task_id = 2;
+  uint64 fencing_token = 3;
+}
+
+message RenewCredentialsResponse {
+  bool renewed = 1;
+  oneof credential {
+    GitHttpsCredential https = 2;
+    GitSshCredential ssh = 3;
+  }
+  string error = 4;
+}
+
+message RevokeCredentialsRequest {
+  string uruk_id = 1;
+}
+
+message RevokeCredentialsResponse {
+  bool revoked = 1;
+}
+
+// ----- Git Operation Events (Observability) -----
+
+// GitOperationEvent is emitted for every git operation and sent to
+// the control plane via the existing ObservabilityService.
+// Satisfies: FR-010, SC-003.
+//
+// Add to existing UrukEventType enum (orthanc.uruk.v1.uruk_observability):
+//   EVENT_TYPE_GIT_OPERATION = 24;
+// (Values 15-19 used by 006-uruk-ai-interaction, 20-23 by 007-human-workflow-interaction)
+// The event payload is a serialized GitOperationEvent.
+message GitOperationEvent {
+  string operation_id = 1;
+  GitOperationType operation_type = 2;
+  string uruk_id = 3;
+  string agent_role = 4;
+  string task_id = 5;
+  string correlation_id = 6;
+  string branch = 7;
+  string project_id = 8;
+  GitOperationOutcome outcome = 9;
+  google.protobuf.Timestamp started_at = 10;
+  google.protobuf.Timestamp completed_at = 11;
+  string error_message = 12;
+
+  // Operation-specific details.
+  oneof details {
+    CommitDetails commit = 13;
+    BranchCreateDetails branch_create = 14;
+    BranchDeleteDetails branch_delete = 15;
+    MergeDetails merge = 16;
+    ReadDetails read = 17;
+    RebaseDetails rebase = 18;
+  }
+}
+
+message CommitDetails {
+  string commit_sha = 1;
+  string parent_sha = 2;
+  // Structured commit message containing task_id, correlation_id,
+  // and agent_role (FR-002).
+  string message = 3;
+  repeated string modified_files = 4;
+  // Whether a fetch+rebase was performed before push (FR-004).
+  bool was_rebased = 5;
+}
+
+message BranchCreateDetails {
+  string branch_name = 1;
+  string base_branch = 2;
+  string base_commit = 3;
+}
+
+message BranchDeleteDetails {
+  string branch_name = 1;
+  string final_commit = 2;
+  // Branch the deleted branch was merged into (if applicable).
+  string merged_into = 3;
+}
+
+message MergeDetails {
+  string source_branch = 1;
+  string target_branch = 2;
+  MergeStrategy merge_strategy = 3;
+  // Resulting merge commit SHA. Empty for fast-forward merges.
+  string merge_commit_sha = 4;
+  // ADR-0020 interaction ID for protected branch merges.
+  string authorization_id = 5;
+}
+
+message ReadDetails {
+  // Git ref used for the read (branch name, commit SHA, or tag).
+  string ref = 1;
+  repeated string file_paths = 2;
+}
+
+message RebaseDetails {
+  uint32 rebased_commits = 1;
+  string onto_sha = 2;
+  // Files with conflicts if the rebase failed and was escalated.
+  repeated string conflict_files = 3;
+}
+
+// ----- Step Completion Extension -----
+
+// Add to existing StepCompletionReport (orthanc.uruk.v1.uruk_execution):
+//   GitStepResult git_result = 7;
+// (Field 6 used by 006-uruk-ai-interaction ConversationTurnReport)
+//
+// Links commit SHAs to task step completion (FR-015).
+message GitStepResult {
+  // Commit SHA produced by this step (if any).
+  string commit_sha = 1;
+  // Files modified in this step's commit.
+  repeated string modified_files = 2;
+  // Branch the commit was pushed to.
+  string branch = 3;
+}
+
+// ----- Merge Coordination (Control Plane) -----
+
+// MergeCoordinationService handles merge request lifecycle on the
+// control plane side. Serializes merges to the same target branch
+// to prevent race conditions (Edge Case #6).
+// Direction: Node Agent (Merge Master Uruk) → Control Plane
+service MergeCoordinationService {
+  // Request to merge a source branch into a target.
+  // Control plane validates pre-checks, acquires target branch lock,
+  // and triggers authorization gate for protected branches.
+  rpc RequestMerge(MergeRequest) returns (MergeRequestResponse);
+
+  // Report merge completion or failure back to control plane.
+  // Releases the target branch lock.
+  rpc ReportMergeResult(MergeResultReport) returns (MergeResultAck);
+}
+
+message MergeRequest {
+  string merge_request_id = 1;
+  string project_id = 2;
+  string source_branch = 3;
+  string target_branch = 4;
+  MergeStrategy merge_strategy = 5;
+  string requestor_uruk_id = 6;
+  string task_id = 7;
+  string correlation_id = 8;
+  MergePreChecks pre_checks = 9;
+}
+
+message MergePreChecks {
+  bool all_tasks_complete = 1;
+  bool no_conflicts = 2;
+  bool branch_up_to_date = 3;
+  repeated string incomplete_task_ids = 4;
+  repeated string conflict_files = 5;
+}
+
+message MergeRequestResponse {
+  MergeRequestState state = 1;
+  // If PENDING_AUTHORIZATION, the interaction ID for the ADR-0020 gate.
+  string interaction_id = 2;
+  // If MERGING, the merge lock has been acquired and the node agent
+  // should proceed with the git merge operation.
+  string error = 3;
+}
+
+message MergeResultReport {
+  string merge_request_id = 1;
+  bool success = 2;
+  // Merge commit SHA on success.
+  string merge_commit_sha = 3;
+  string error_message = 4;
+  // Files with conflicts if merge failed.
+  repeated string conflict_files = 5;
+}
+
+message MergeResultAck {
+  bool acknowledged = 1;
+}
+
+// ----- Branch Policy (Control Plane Configuration) -----
+
+// BranchPolicy is project-level configuration managed by the control
+// plane. Delivered to agents as part of task context.
+// Not a gRPC service — stored in PostgreSQL, read during task assignment.
+message BranchPolicy {
+  string project_id = 1;
+  // Branch naming pattern. E.g., "feat/{task_id}-{description}".
+  string naming_convention = 2;
+  // Branch patterns requiring human approval for merges.
+  // Supports glob patterns (e.g., "main", "release/*").
+  repeated string protected_branches = 3;
+  // Default merge strategy for non-protected branch merges.
+  MergeStrategy default_merge_strategy = 4;
+  // Merge strategy for protected branch merges.
+  MergeStrategy protected_merge_strategy = 5;
+  // What happens to feature branches after merge.
+  BranchLifecycle branch_lifecycle = 6;
+  // Maximum commit payload size in bytes. 0 = no limit.
+  // Commits exceeding this are rejected (LFS boundary).
+  uint64 max_commit_size_bytes = 7;
+}

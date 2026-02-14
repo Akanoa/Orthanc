@@ -96,6 +96,16 @@ An agent needs to read files from the repository to understand the current state
 - What happens when an agent's rebase during conflict resolution results in a merge conflict that cannot be auto-resolved? The conflict is escalated to the parent organizer, and the agent's task is suspended until the conflict is resolved.
 - What happens when two Merge Master agents attempt to merge different feature branches into the same target simultaneously? The system must serialize merge operations to the same target branch to prevent race conditions.
 
+## Clarifications
+
+### Session 2026-02-14
+
+- Q: How should each agent's GitWorkspace be provisioned on the node? → A: Full clone per task (`git clone` + `git checkout <commit>`). Executor Uruks (Developer) use shallow clone (`--depth 1`) by default and deepen lazily on demand (e.g., when rebase is needed). Architect/Merge Master roles use full clone (needs history for merges, branch management, conflict resolution). Rationale: Uruks are distributed across nodes and don't share filesystems, ruling out worktrees and shared directories.
+- Q: What is the default divergence handling strategy for concurrent same-branch commits? → A: Fetch + rebase. Agent pulls latest remote state, rebases local commits on top, then pushes. Escalation to organizer only occurs on actual content conflicts that rebase cannot auto-resolve.
+- Q: What is the primary deliverable of this feature branch? → A: ADR (e.g., ADR-0021) capturing key architecture decisions, plus this spec as the detailed requirements reference. Follows the established project pattern (ADR-0012, 0015, 0020).
+- Q: What should be explicitly out of scope? → A: CI/CD pipeline triggering is out of scope (deferred to a future platform-integration task covering GitHub/GitLab interactions). Git-LFS handling is in scope conceptually but will be specified in a separate ADR. Workspace disk quota/cleanup remains in scope as it directly affects agent operations.
+- Q: When should a GitWorkspace be cleaned up after task completion? → A: Cleanup is role-dependent and tied to the Uruk lifecycle, not individual tasks. Long-lived roles (Architect) retain their workspace across tasks to avoid redundant re-cloning when reviewing work from other agents. Short-lived executor Uruks (Developer) with scoped, delimited tasks have their workspace cleaned up when the Uruk is decommissioned — the entire filesystem is torn down along with the Uruk.
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
@@ -103,7 +113,7 @@ An agent needs to read files from the repository to understand the current state
 - **FR-001**: The system MUST provide a git commit capability that stages specified files, creates a commit with a structured message, and pushes to the task's assigned branch.
 - **FR-002**: The system MUST include the task ID, correlation ID, and agent role in every commit message, enabling full traceability between tasks and repository changes.
 - **FR-003**: The system MUST scope write operations (commit, branch creation) to the agent's assigned branch and file paths, preventing agents from writing outside their designated workspace.
-- **FR-004**: The system MUST detect when a branch has diverged before a commit and handle the divergence (rebase, conflict detection, or escalation to organizer).
+- **FR-004**: The system MUST detect when a branch has diverged before a commit and handle the divergence by fetching the latest remote state, rebasing local commits on top, and retrying the push. If rebase encounters content conflicts that cannot be auto-resolved, the system MUST escalate to the parent organizer. For shallow clones, the system deepens history as needed before rebasing.
 - **FR-005**: The system MUST provide a git read capability that returns file contents at a specified git ref (branch HEAD, commit SHA, or tag) with snapshot-consistent reads.
 - **FR-006**: The system MUST provide a branch creation capability that creates feature branches from a specified base, following the project's naming convention.
 - **FR-007**: The system MUST provide a merge capability that merges a source branch into a target branch following the project's configured merge strategy (fast-forward, merge commit, or squash).
@@ -119,7 +129,7 @@ An agent needs to read files from the repository to understand the current state
 
 ### Key Entities
 
-- **GitWorkspace**: A scoped git working directory assigned to a Uruk for a specific task. Contains the repository clone (or worktree), the assigned branch, the file scope (allowed paths for writes), and the injected credentials. The workspace is isolated per-task to prevent cross-task interference.
+- **GitWorkspace**: A scoped git working directory assigned to a Uruk. Provisioned via `git clone` (shallow `--depth 1` for executor roles, full clone for Architect/Merge Master) followed by `git checkout <commit>`. Contains the repository clone, the assigned branch, and the injected credentials. The file scope (allowed write paths) is received per-task via `WorkspaceConfig` at task assignment and enforced at commit time — it is not a persistent workspace field. Shallow clones are deepened lazily (`git fetch --deepen` / `--unshallow`) when operations require history (e.g., rebase on divergence). Workspace lifecycle is tied to the Uruk, not individual tasks: long-lived roles (Architect) retain the workspace across tasks; executor Uruks have their workspace cleaned up at decommissioning along with the entire filesystem.
 - **GitOperation**: A structured record of a git action performed by an agent, containing the operation type (commit, branch, merge, tag), the agent identity, the branch, the correlation ID, and operation-specific details (commit SHA, merge strategy used, etc.). Persisted in the observability stream for audit and traceability.
 - **BranchPolicy**: Per-project configuration defining branch naming conventions, protection rules (which branches require human approval for merges), merge strategy preferences, and branch lifecycle rules (auto-delete after merge, retention period).
 - **FileScope**: A set of file path patterns (globs) defining which files an agent is allowed to modify on its assigned branch. Assigned at task creation by the organizer agent. Write operations outside the scope are rejected.
@@ -136,6 +146,22 @@ An agent needs to read files from the repository to understand the current state
 - **SC-005**: Git credential material never appears in agent working memory, task logs, or prompt context.
 - **SC-006**: Merge conflicts between concurrent agents are detected before corrupting branch state, and escalated to the appropriate organizer within one escalation cycle.
 - **SC-007**: The git capability interface abstracts the hosting provider such that switching providers requires zero changes to agent logic or task definitions.
+
+## Out of Scope
+
+- **CI/CD pipeline triggering** — deferred to a future platform-integration feature covering Orthanc interactions with GitHub, GitLab, and other external platforms.
+- **Git-LFS detailed handling** — acknowledged as relevant but will be specified in a separate dedicated ADR. The current spec limits LFS to rejecting oversized commits with a clear error (see Edge Cases).
+
+## Security Considerations
+
+This feature introduces git credential material (SSH keys, HTTPS tokens) into the node agent environment and grants agents write access to shared repositories. The following threat vectors are addressed:
+
+- **Credential leakage to AI working memory**: Credentials are held in the node agent's `CredentialProvider` (ADR-0015), never serialized to working memory, checkpoints, or task logs. Delivery uses a dedicated `ProvisionCredentials` RPC separate from `AssignTaskRequest` (FR-012, SC-005).
+- **Credential leakage to child processes**: The `GIT_ASKPASS` + Unix socket broker pattern ensures tokens are only delivered to git processes on demand. Environment variables inherited by `shell_exec` child processes do not contain credential material.
+- **Unauthorized branch writes**: FileScope enforcement (FR-003) prevents agents from writing outside their designated paths. Branch protection rules (FR-008) reject direct commits to protected branches. Policy violations are logged in the observability stream.
+- **Merge race conditions**: Concurrent merges to the same target branch are serialized via a control-plane distributed lock, preventing corrupted branch state (Edge Case #6).
+- **Credential persistence on disk**: SSH keys are loaded via `memfd_create` (anonymous in-memory file descriptor) and never written to the filesystem. HTTPS tokens exist only in the credential broker's memory and are zeroized on revocation (`secrecy` crate with `Zeroize` on drop).
+- **Transport security**: All credential delivery and git operation reporting uses the existing mTLS-authenticated gRPC channel (ADR-0017/0018). No new unauthenticated surfaces are introduced.
 
 ## Assumptions
 
