@@ -25,7 +25,11 @@ TLC is the TLA+ model checker. It ships as a single JAR file.
 **Quick method** — run the provided script from the repository root:
 
 ```bash
+# Bash (Linux, macOS, Git Bash on Windows)
 ./docs/verification/download-tla2tools.sh
+
+# PowerShell (Windows)
+.\docs\verification\download-tla2tools.ps1
 ```
 
 The script downloads `tla2tools.jar`, places it in
