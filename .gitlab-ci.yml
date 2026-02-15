@@ -142,21 +142,13 @@ tlc:human-interaction-buggy:
 
 .dafny-compile-base:
   stage: verify
-  image: eclipse-temurin:21-jdk-alpine
+  image: xtrm0/dafny:4.11.0
   variables:
     DAFNY_DIR: docs/verification/dafny/src
-    DAFNY_VERSION: "4.11.0"
-    DAFNY_URL: https://github.com/dafny-lang/dafny/releases/download/v4.11.0/dafny-4.11.0-x64-ubuntu-22.04.zip
   before_script:
-    - apk add --no-cache curl unzip
-    - |
-      echo "Downloading Dafny ${DAFNY_VERSION}..."
-      curl -fSL -o /tmp/dafny.zip "$DAFNY_URL"
-      unzip -q -o /tmp/dafny.zip -d /opt
-      rm /tmp/dafny.zip
-      export PATH="/opt/dafny:$PATH"
-      dafny --version
-    - java -version
+    - apt-get update -qq && apt-get install -y -qq default-jdk > /dev/null 2>&1
+    - dafny --version
+    - javac -version
   rules:
     - changes:
         - docs/verification/dafny/**/*
@@ -197,8 +189,11 @@ dafny:verify-buggy:
 dafny:compile-java:
   extends: .dafny-compile-base
   script:
-    - export PATH="/opt/dafny:$PATH"
     - |
+      DAFNY_BIN_DIR=$(dirname "$(which dafny)")
+      RUNTIME_JAR="$DAFNY_BIN_DIR/DafnyRuntime.jar"
+      echo "Dafny binary dir: $DAFNY_BIN_DIR"
+      echo "Runtime JAR: $RUNTIME_JAR"
       echo "Translating and compiling verified Dafny modules to Java..."
       for f in "$DAFNY_DIR"/*.dfy; do
         case "$(basename "$f")" in
@@ -209,8 +204,8 @@ dafny:compile-java:
         dafny translate java "$f" --output:"/tmp/$MODULE"
         echo "--- Compiling $MODULE ---"
         cd "/tmp/${MODULE}-java"
-        javac -cp /opt/dafny/DafnyRuntime.jar *.java _System/*.java 2>/dev/null || \
-          javac -cp /opt/dafny/DafnyRuntime.jar _System/*.java
+        javac -cp "$RUNTIME_JAR" *.java _System/*.java 2>/dev/null || \
+          javac -cp "$RUNTIME_JAR" _System/*.java
         echo "OK: $MODULE compiled successfully"
         cd -
       done
