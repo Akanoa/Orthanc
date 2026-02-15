@@ -337,9 +337,101 @@ The generated `.class` files can be used as a standard JVM library.
    - [Dafny Reference Manual](https://dafny.org/dafny/DafnyRef/DafnyRef)
    - [rise4fun Dafny tutorial](https://rise4fun.com/Dafny/tutorial/Guide)
 
-4. **Orthanc algorithm verification**: The next step is to verify
-   fencing token validation (the first mandatory Dafny target per
-   ADR-0022). See the verification policies table in ADR-0022.
+4. **Orthanc algorithm verification**: See the verified modules below
+   for fencing tokens, task lifecycle, and checkpoint recovery.
+
+---
+
+## Verified Modules
+
+The following Dafny modules verify critical Orthanc algorithms as
+mandated or recommended by ADR-0022.
+
+### Fencing Token Validation (Mandatory per ADR-0022)
+
+Proves monotonic token generation and the WriteExclusion invariant:
+a stale token can never produce a successful write.
+
+```bash
+# Verify correct module
+dafny verify docs/verification/dafny/src/FencingToken.dfy
+
+# Verify buggy variant detects weakened guard
+dafny verify docs/verification/dafny/src/FencingTokenBuggy.dfy
+# Expected: 1 error (postcondition violation)
+
+# Compile and run
+dafny translate java docs/verification/dafny/src/FencingToken.dfy \
+  --output:out/FencingToken
+cd out/FencingToken-java/
+javac -cp "$DAFNY_RUNTIME" *.java _System/*.java
+java -cp ".:$DAFNY_RUNTIME" FencingToken
+```
+
+Expected output:
+```
+Token 1: 1
+Token 2: 2
+Token 3: 3
+ValidateWrite(3, 3) = true (expected: true)
+ValidateWrite(1, 3) = false (expected: false)
+ValidateWrite(2, 3) = false (expected: false)
+```
+
+### Task Lifecycle State Machine (Recommended per ADR-0022)
+
+Proves that only the 13 legal transitions from ADR-0014 are accepted,
+terminal states are absorbing, and redistribution requires retries
+remaining.
+
+```bash
+# Verify correct module
+dafny verify docs/verification/dafny/src/TaskLifecycle.dfy
+
+# Verify buggy variant detects missing retry guard
+dafny verify docs/verification/dafny/src/TaskLifecycleBuggy.dfy
+# Expected: 1 error (postcondition violation)
+
+# Compile and run
+dafny translate java docs/verification/dafny/src/TaskLifecycle.dfy \
+  --output:out/TaskLifecycle
+cd out/TaskLifecycle-java/
+javac -cp "$DAFNY_RUNTIME" *.java _System/*.java
+java -cp ".:$DAFNY_RUNTIME" TaskLifecycle
+```
+
+### Checkpoint Recovery Algorithm (Recommended per ADR-0022)
+
+Proves that LastValidStep correctly finds the highest step among valid
+(non-corrupted) entries, falls back to 0 when all entries are corrupted,
+and never returns a corrupted entry.
+
+```bash
+# Verify correct module
+dafny verify docs/verification/dafny/src/CheckpointRecovery.dfy
+
+# Verify buggy variant detects ignored validity flag
+dafny verify docs/verification/dafny/src/CheckpointRecoveryBuggy.dfy
+# Expected: 1 error (postcondition violation)
+
+# Compile and run
+dafny translate java docs/verification/dafny/src/CheckpointRecovery.dfy \
+  --output:out/CheckpointRecovery
+cd out/CheckpointRecovery-java/
+javac -cp "$DAFNY_RUNTIME" *.java _System/*.java
+java -cp ".:$DAFNY_RUNTIME" CheckpointRecovery
+```
+
+Expected output:
+```
+Empty log: LastValidStep = 0 (expected: 0)
+All valid [1,2,3]: LastValidStep = 3 (expected: 3)
+Last corrupted [1,2,3*]: LastValidStep = 2 (expected: 2)
+All corrupted [1*,2*,3*]: LastValidStep = 0 (expected: 0)
+Mixed [1,2*,3,4*,5*]: LastValidStep = 3 (expected: 3)
+Single valid [42]: LastValidStep = 42 (expected: 42)
+Single corrupted [42*]: LastValidStep = 0 (expected: 0)
+```
 
 ## Dafny Troubleshooting
 
