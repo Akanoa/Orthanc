@@ -30,6 +30,10 @@ lazy val root = (project in file("."))
     ),
     buildInfoPackage := "com.orthanc.controlplane",
 
+    // Fork the JVM for `sbt run` so that Ctrl+C triggers a clean SIGTERM
+    // instead of sbt interrupting its own background thread
+    run / fork := true,
+
     libraryDependencies ++= Seq(
       // Pekko
       "org.apache.pekko" %% "pekko-actor-typed" % PekkoVersion,
