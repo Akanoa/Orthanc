@@ -91,7 +91,7 @@ The architecture is documented in detail in three documents:
 - **[Agent Model and Collaboration](docs/architecture/01-agent-model.md)** -- role taxonomy, capability tiers, task lifecycle, human-workflow interaction, and git integration.
 - **[Design Philosophy](docs/architecture/02-design-philosophy.md)** -- the six constitutional principles that govern every design decision.
 
-For detailed rationale behind individual decisions, including the full technology decision table, see the [Architecture Decision Records](docs/ADR/).
+For the full technology decision table and detailed rationale behind individual decisions, see the [architecture documentation](docs/architecture/) and the [Architecture Decision Records](docs/ADR/).
 
 ## Technology Stack
 
