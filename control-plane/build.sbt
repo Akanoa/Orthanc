@@ -26,7 +26,7 @@ lazy val root = (project in file("."))
       version,
       scalaVersion,
       sbtVersion,
-      BuildInfoKey.action("buildTimestamp") { java.time.Instant.now().toString }
+      "gitCommitHash" -> scala.sys.process.Process("git rev-parse --short HEAD").!!.trim
     ),
     buildInfoPackage := "com.orthanc.controlplane",
 

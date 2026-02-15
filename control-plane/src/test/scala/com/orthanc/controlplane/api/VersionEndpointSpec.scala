@@ -18,7 +18,7 @@ class VersionEndpointSpec extends AnyWordSpec with Matchers with ScalatestRouteT
         val obj = json.asObject.getOrElse(fail("Expected JSON object"))
 
         obj("version").flatMap(_.asString) shouldBe defined
-        obj("buildTimestamp").flatMap(_.asString) shouldBe defined
+        obj("gitCommitHash").flatMap(_.asString) shouldBe defined
         obj("scalaVersion").flatMap(_.asString) shouldBe defined
         obj("sbtVersion").flatMap(_.asString) shouldBe defined
         obj("jvmVersion").flatMap(_.asString) shouldBe defined
@@ -33,13 +33,13 @@ class VersionEndpointSpec extends AnyWordSpec with Matchers with ScalatestRouteT
       }
     }
 
-    "include a non-empty build timestamp" in {
+    "include a non-empty git commit hash" in {
       Get("/version") ~> versionEndpoint.route ~> check {
         val json = parse(responseAs[String]).getOrElse(fail("Invalid JSON"))
         val obj = json.asObject.getOrElse(fail("Expected JSON object"))
-        val ts = obj("buildTimestamp").flatMap(_.asString)
-        ts shouldBe defined
-        ts.get should not be empty
+        val hash = obj("gitCommitHash").flatMap(_.asString)
+        hash shouldBe defined
+        hash.get should not be empty
       }
     }
 

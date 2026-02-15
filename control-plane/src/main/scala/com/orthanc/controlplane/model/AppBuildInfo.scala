@@ -6,7 +6,7 @@ import sttp.tapir.Schema
 
 final case class AppBuildInfo(
   version: String,
-  buildTimestamp: String,
+  gitCommitHash: String,
   scalaVersion: String,
   sbtVersion: String,
   jvmVersion: String
@@ -19,7 +19,7 @@ object AppBuildInfo:
 
   def current: AppBuildInfo = AppBuildInfo(
     version = com.orthanc.controlplane.BuildInfo.version,
-    buildTimestamp = com.orthanc.controlplane.BuildInfo.buildTimestamp,
+    gitCommitHash = com.orthanc.controlplane.BuildInfo.gitCommitHash,
     scalaVersion = com.orthanc.controlplane.BuildInfo.scalaVersion,
     sbtVersion = com.orthanc.controlplane.BuildInfo.sbtVersion,
     jvmVersion = System.getProperty("java.version")

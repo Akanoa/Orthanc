@@ -59,7 +59,7 @@ ORTHANC_HTTP_HOST=127.0.0.1 ORTHANC_HTTP_PORT=9090 sbt run
 | Endpoint | Description |
 |----------|-------------|
 | `GET /health` | Service health check (status, service name, version) |
-| `GET /version` | Build and version metadata (version, build timestamp, Scala/JVM versions) |
+| `GET /version` | Build and version metadata (version, git commit hash, Scala/JVM versions) |
 | `GET /docs` | Interactive Swagger UI with OpenAPI documentation |
 
 ### Build a distributable package
