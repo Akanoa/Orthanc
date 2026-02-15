@@ -33,6 +33,7 @@ lazy val root = (project in file("."))
     // Fork the JVM for `sbt run` so that Ctrl+C triggers a clean SIGTERM
     // instead of sbt interrupting its own background thread
     run / fork := true,
+    run / javaOptions += "--sun-misc-unsafe-memory-access=allow",
 
     libraryDependencies ++= Seq(
       // Pekko
