@@ -206,6 +206,12 @@ dafny:compile-java:
         cd "/tmp/${MODULE}-java"
         javac -cp "$RUNTIME_JAR" *.java _System/*.java 2>/dev/null || \
           javac -cp "$RUNTIME_JAR" _System/*.java
+        CLASS_COUNT=$(find . -name '*.class' | wc -l)
+        echo "Produced $CLASS_COUNT .class file(s)"
+        if [ "$CLASS_COUNT" -eq 0 ]; then
+          echo "ERROR: javac produced no .class files for $MODULE"
+          exit 1
+        fi
         echo "OK: $MODULE compiled successfully"
         cd -
       done
