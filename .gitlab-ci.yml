@@ -92,3 +92,35 @@ tlc:checkpoint-recovery-buggy:
         echo "OK: TLC correctly detected the violation in the buggy spec."
         exit 0
       fi
+
+# --- Human Interaction Workflow (ADR-0020) ------------------------------
+
+tlc:human-interaction-liveness:
+  extends: .tlc-base
+  script:
+    - cd "$TLA_DIR"
+    - java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC
+      -deadlock -config HumanInteraction.cfg HumanInteraction
+
+tlc:human-interaction-safety:
+  extends: .tlc-base
+  script:
+    - cd "$TLA_DIR"
+    - java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC
+      -deadlock -config HumanInteraction_safety.cfg HumanInteraction
+
+tlc:human-interaction-buggy:
+  extends: .tlc-base
+  script:
+    - cd "$TLA_DIR"
+    - |
+      echo "Running TLC on buggy human interaction -- expecting a violation..."
+      if java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC \
+           -deadlock -config HumanInteractionBuggy.cfg HumanInteractionBuggy; then
+        echo "ERROR: TLC found no violation in the buggy spec!"
+        echo "The mutation test is ineffective -- the bug should be detected."
+        exit 1
+      else
+        echo "OK: TLC correctly detected the violation in the buggy spec."
+        exit 0
+      fi
