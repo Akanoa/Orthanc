@@ -45,7 +45,21 @@ tlc:task-lifecycle-safety-full:
     - java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC
       -deadlock -config TaskLifecycle_safety_full.cfg TaskLifecycle
 
-# --- Buggy spec: TLC must find a violation (exit != 0) ------------------
+tlc:checkpoint-recovery-liveness:
+  extends: .tlc-base
+  script:
+    - cd "$TLA_DIR"
+    - java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC
+      -deadlock -config CheckpointRecovery.cfg CheckpointRecovery
+
+tlc:checkpoint-recovery-safety:
+  extends: .tlc-base
+  script:
+    - cd "$TLA_DIR"
+    - java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC
+      -deadlock -config CheckpointRecovery_safety.cfg CheckpointRecovery
+
+# --- Buggy specs: TLC must find a violation (exit != 0) -----------------
 
 tlc:task-lifecycle-buggy:
   extends: .tlc-base
@@ -55,6 +69,22 @@ tlc:task-lifecycle-buggy:
       echo "Running TLC on buggy spec -- expecting a violation..."
       if java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC \
            -deadlock -config TaskLifecycleBuggy.cfg TaskLifecycleBuggy; then
+        echo "ERROR: TLC found no violation in the buggy spec!"
+        echo "The mutation test is ineffective -- the bug should be detected."
+        exit 1
+      else
+        echo "OK: TLC correctly detected the violation in the buggy spec."
+        exit 0
+      fi
+
+tlc:checkpoint-recovery-buggy:
+  extends: .tlc-base
+  script:
+    - cd "$TLA_DIR"
+    - |
+      echo "Running TLC on buggy checkpoint recovery -- expecting a violation..."
+      if java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC \
+           -deadlock -config CheckpointRecoveryBuggy.cfg CheckpointRecoveryBuggy; then
         echo "ERROR: TLC found no violation in the buggy spec!"
         echo "The mutation test is ineffective -- the bug should be detected."
         exit 1
