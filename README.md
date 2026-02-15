@@ -2,7 +2,7 @@
 
 **A distributed orchestrator for AI agents.**
 
-![Status: Pre-Alpha / Design Phase](https://img.shields.io/badge/status-pre--alpha%20%2F%20design%20phase-orange)
+![Status: Pre-Alpha](https://img.shields.io/badge/status-pre--alpha-orange)
 ![License: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue)
 
 ---
@@ -15,17 +15,59 @@ The system is designed as a distributed orchestrator: a central control plane co
 
 ## Current Status
 
-**Orthanc is in the design and specification phase.** There is no implementation code yet.
+Orthanc has moved from pure design into **active implementation**. The architecture is stable (22 ratified ADRs) and the first runnable component is live.
 
-What exists today:
+### What's running
 
-- **22 ratified Architecture Decision Records (ADRs)** covering the complete system design -- from hybrid architecture and language choices to agent models, task lifecycle, human interaction patterns, and formal verification strategy.
+- **Control Plane REST API** (`control-plane/`) -- a Scala 3 / Pekko HTTP + Tapir service exposing health, version, and OpenAPI documentation endpoints. See [Getting Started](#getting-started) below.
+
+### What's designed
+
+- **22 Architecture Decision Records** covering the complete system design -- from hybrid architecture and language choices to agent models, task lifecycle, human interaction patterns, and formal verification strategy. See [docs/ADR/](docs/ADR/).
 - **Protobuf contract definitions** for all cross-language boundaries (control plane to node agent communication).
 - **Architecture documentation** synthesizing the ADRs into a coherent narrative.
-- **Formal verification setup** with TLA+ tooling and sample specifications.
-- **Feature specifications** for 12 completed design cycles following the speckit workflow.
+- **19 feature specifications** following the speckit workflow.
 
-Implementation will follow the existing design artifacts. The architecture is stable and ready for coding.
+### What's verified
+
+- **TLA+ model checking** -- safety and liveness properties for task lifecycle, checkpoint recovery, and human interaction protocols.
+- **Dafny proofs** -- algorithmic correctness for fencing tokens, task lifecycle transitions, and checkpoint recovery.
+- **CI pipeline** runs all TLA+ and Dafny verification as merge gates, plus sbt tests for the control plane.
+
+## Getting Started
+
+### Prerequisites
+
+- JDK 21+ (e.g. [Eclipse Temurin](https://adoptium.net/))
+- [sbt](https://www.scala-sbt.org/) 1.10+
+
+### Run the control plane
+
+```bash
+cd control-plane
+sbt run
+```
+
+The server starts on `http://localhost:8080` by default. Override with environment variables:
+
+```bash
+ORTHANC_HTTP_HOST=127.0.0.1 ORTHANC_HTTP_PORT=9090 sbt run
+```
+
+### Available endpoints
+
+| Endpoint | Description |
+|----------|-------------|
+| `GET /health` | Service health check (status, service name, version) |
+| `GET /version` | Build and version metadata (version, build timestamp, Scala/JVM versions) |
+| `GET /docs` | Interactive Swagger UI with OpenAPI documentation |
+
+### Run the tests
+
+```bash
+cd control-plane
+sbt test
+```
 
 ## Key Concepts
 
@@ -35,7 +77,7 @@ Implementation will follow the existing design artifacts. The architecture is st
 
 **Capability Tiers.** Agents operate at one of two tiers: *Executors* handle single tasks autonomously; *Organizers* can decompose work and delegate subtasks to other agents, forming task trees.
 
-**Control Plane.** The central coordination layer (Scala 3.5+ / JVM 21) that manages user accounts, project definitions, task scheduling, node health, and the external REST API.
+**Control Plane.** The central coordination layer (Scala 3 / JVM 21) that manages user accounts, project definitions, task scheduling, node health, and the external REST API.
 
 **Node Agents.** Lightweight worker processes (Rust) that run on compute nodes and execute tasks by communicating with AI providers. A node agent compiles to a single static binary with zero runtime dependencies.
 
@@ -49,73 +91,60 @@ The architecture is documented in detail in three documents:
 - **[Agent Model and Collaboration](docs/architecture/01-agent-model.md)** -- role taxonomy, capability tiers, task lifecycle, human-workflow interaction, and git integration.
 - **[Design Philosophy](docs/architecture/02-design-philosophy.md)** -- the six constitutional principles that govern every design decision.
 
-For detailed rationale behind individual decisions, see the [Architecture Decision Records](docs/ADR/).
+For the full technology decision table and detailed rationale behind individual decisions, see the [architecture documentation](docs/architecture/) and the [Architecture Decision Records](docs/ADR/).
 
-## Technology Decisions
+## Technology Stack
 
-| Domain | Decision | ADR |
-|--------|----------|-----|
-| Architecture | Hybrid: Scala control plane + Rust node agents | [ADR-0001](docs/ADR/0001-hybrid-architecture.md) |
-| Languages | Scala 3.5+ / JVM 21 + Rust stable | [ADR-0002](docs/ADR/0002-primary-languages.md) |
-| IDL / RPC | Protobuf / gRPC | [ADR-0003](docs/ADR/0003-cross-language-idl.md) |
-| Web framework | Pekko HTTP + Tapir | [ADR-0004](docs/ADR/0004-control-plane-web-framework.md) |
-| Storage | ScalikeJDBC + PostgreSQL + Flyway | [ADR-0005](docs/ADR/0005-persistent-storage.md) |
-| Transport | Pekko gRPC + Pekko Cluster Remoting | [ADR-0006](docs/ADR/0006-inter-node-transport.md) |
-| Authentication | Passkey / WebAuthn (Yubico) | [ADR-0007](docs/ADR/0007-authentication.md) |
-| AI integration | Custom adapter trait (sttp / reqwest) | [ADR-0009](docs/ADR/0009-ai-provider-integration.md) |
-| Agent tiers | Executor / Organizer capability grades | [ADR-0010](docs/ADR/0010-agent-tiers.md) |
-| Agent roles | Architect, Developer, Merge Master, etc. | [ADR-0011](docs/ADR/0011-agent-roles.md) |
-| Communication | Dual-channel: text + git | [ADR-0012](docs/ADR/0012-communication-channels.md) |
-| Execution model | Tokio-based channel-driven actors (Uruk) | [ADR-0013](docs/ADR/0013-uruk-execution-model.md) |
-| Task state | 8-state machine with step-based checkpointing | [ADR-0014](docs/ADR/0014-task-state-and-working-memory.md) |
-| Capabilities | Pluggable trait system with ReAct loop | [ADR-0015](docs/ADR/0015-capability-model.md) |
-| Task trees | Parent-child decomposition with quota enforcement | [ADR-0016](docs/ADR/0016-task-tree-and-quotas.md) |
-| Node enrollment | Token-based enrollment with mTLS credentials | [ADR-0017](docs/ADR/0017-node-enrollment.md) |
-| Node comms | Routing table + dispatch pipeline | [ADR-0018](docs/ADR/0018-node-comms.md) |
-| AI interaction | Prompt assembly + ReAct conversation + summarization | [ADR-0019](docs/ADR/0019-uruk-ai-interaction.md) |
-| Human workflow | Authorization, clarification, review, intervention | [ADR-0020](docs/ADR/0020-human-workflow-interaction.md) |
-| Git interaction | Workspace provisioning + credential injection + merge coordination | [ADR-0021](docs/ADR/0021-agent-git-interaction.md) |
-| Formal verification | TLA+ (model checking) + Dafny (algorithmic proofs) | [ADR-0022](docs/ADR/0022-formal-verification-tooling.md) |
+| Component | Technology |
+|-----------|-----------|
+| Control plane | Scala 3.3 LTS / JVM 21, Pekko HTTP + Tapir, PostgreSQL |
+| Node agents | Rust (stable), Tokio, tonic/prost (gRPC) |
+| IDL / RPC | Protobuf / gRPC |
+| Authentication | Passkey / WebAuthn (Yubico java-webauthn-server) |
+| Formal verification | TLA+ (model checking), Dafny (algorithmic proofs) |
+| CI | GitLab CI -- sbt tests, TLC model checking, Dafny verification |
 
 ## Repository Structure
 
 ```
 orthanc/
+├── control-plane/              # Scala control-plane service
+│   ├── build.sbt               # sbt build definition
+│   ├── project/                # sbt project config and plugins
+│   └── src/
+│       ├── main/
+│       │   ├── resources/      # application.conf, logback.xml
+│       │   └── scala/          # Application source code
+│       │       └── com/orthanc/controlplane/
+│       │           ├── Main.scala
+│       │           ├── api/    # Tapir endpoint definitions and routing
+│       │           ├── config/ # HOCON configuration loading
+│       │           └── model/  # Domain models (health, build info, errors)
+│       └── test/               # ScalaTest specs
 ├── docs/
 │   ├── ADR/                    # 22 Architecture Decision Records
 │   ├── architecture/           # High-level architecture documentation
-│   │   ├── 00-overview.md      # System architecture overview
-│   │   ├── 01-agent-model.md   # Agent model and collaboration
-│   │   └── 02-design-philosophy.md  # Design principles
-│   ├── RFC/                    # Request for Comments (proposals under review)
+│   ├── RFC/                    # Proposals under review
 │   ├── meta-analyze/           # Cross-ADR consistency analysis
-│   └── verification/           # TLA+ tooling and sample specifications
-├── proto/
-│   └── orthanc/                # Protobuf contract definitions
-│       ├── enrollment/v1/      # Node enrollment protocol
-│       ├── git/v1/             # Git operations protocol
-│       ├── interaction/v1/     # Human interaction protocol
-│       ├── node/v1/            # Node routing protocol
-│       └── uruk/v1/            # Task execution and observability
-├── specs/                      # Feature specifications (speckit workflow)
-│   ├── 001-tech-stack-exploration/
-│   ├── 002-agent-roles-communication/
-│   ├── ...                     # 12 completed feature specs
-│   └── 013-project-skeleton/   # This feature
+│   └── verification/           # TLA+ and Dafny specifications
+│       ├── tlaplus/            # TLA+ specs and model configs
+│       └── dafny/              # Dafny verified modules
+├── proto/orthanc/              # Protobuf contract definitions
+├── specs/                      # 19 feature specifications (speckit workflow)
+├── .gitlab-ci.yml              # CI pipeline (tests + verification)
 ├── CLAUDE.md                   # AI agent development guidelines
 ├── LICENSE                     # BSD 3-Clause
-└── README.md                   # This file
+└── README.md
 ```
 
 ## Contributing
 
-Orthanc is in the design phase. Contributions are welcome in the form of:
+Contributions are welcome:
 
 - **Design feedback**: Review the [ADRs](docs/ADR/) and [architecture docs](docs/architecture/) and open issues for questions or concerns.
 - **Specification review**: Browse the [feature specs](specs/) and provide feedback on scope, requirements, or edge cases.
+- **Code contributions**: The control plane is open for contributions. Run `sbt test` before submitting.
 - **RFC proposals**: Submit new RFCs for undecided areas (e.g., frontend framework -- see `docs/RFC/`).
-
-Once implementation begins, a `CONTRIBUTING.md` with setup instructions, coding standards, and PR workflow will be added.
 
 ## License
 

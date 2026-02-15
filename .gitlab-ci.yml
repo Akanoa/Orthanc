@@ -1,5 +1,38 @@
 stages:
+  - test
   - verify
+
+# ---------------------------------------------------------------------------
+# Scala control-plane (sbt test)
+# ---------------------------------------------------------------------------
+
+sbt:test:
+  stage: test
+  image: eclipse-temurin:21-jdk-alpine
+  variables:
+    SBT_VERSION: "1.10.7"
+  cache:
+    key: sbt-ivy-cache
+    paths:
+      - control-plane/.ivy2
+      - control-plane/.sbt
+      - control-plane/target
+      - control-plane/project/target
+  before_script:
+    - apk add --no-cache bash curl
+    - |
+      if ! command -v sbt >/dev/null 2>&1; then
+        echo "Installing sbt ${SBT_VERSION}..."
+        curl -fSL "https://github.com/sbt/sbt/releases/download/v${SBT_VERSION}/sbt-${SBT_VERSION}.tgz" | tar xz -C /usr/local
+        ln -s /usr/local/sbt/bin/sbt /usr/local/bin/sbt
+      fi
+    - sbt --version
+  script:
+    - cd control-plane
+    - sbt test
+  rules:
+    - changes:
+        - control-plane/**/*
 
 # ---------------------------------------------------------------------------
 # TLA+ model checking (TLC)

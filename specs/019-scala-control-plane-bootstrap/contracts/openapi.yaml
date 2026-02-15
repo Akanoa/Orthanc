@@ -1,0 +1,148 @@
+openapi: "3.1.0"
+info:
+  title: Orthanc Control-Plane API
+  version: 0.1.0
+  description: >
+    REST API for the Orthanc control-plane. This bootstrap includes
+    health check and version endpoints only.
+
+servers:
+  - url: http://localhost:8080
+    description: Local development
+
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Health check
+      description: >
+        Returns the current health status of the control-plane service.
+        Used by operators, monitoring tools, and load balancers.
+      tags:
+        - Operations
+      responses:
+        "200":
+          description: Service health status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceHealth"
+              examples:
+                healthy:
+                  summary: Healthy service
+                  value:
+                    status: healthy
+                    serviceName: orthanc-control-plane
+                    version: 0.1.0
+                starting:
+                  summary: Service still starting
+                  value:
+                    status: starting
+                    serviceName: orthanc-control-plane
+                    version: 0.1.0
+
+  /version:
+    get:
+      operationId: getVersion
+      summary: Build and version information
+      description: >
+        Returns metadata about the running build including version,
+        build timestamp, and runtime versions.
+      tags:
+        - Operations
+      responses:
+        "200":
+          description: Build information
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BuildInfo"
+              example:
+                version: 0.1.0
+                buildTimestamp: "2026-02-15T12:00:00Z"
+                scalaVersion: 3.3.7
+                sbtVersion: 1.12.3
+                jvmVersion: "21.0.6"
+
+components:
+  schemas:
+    HealthStatus:
+      type: string
+      enum:
+        - healthy
+        - degraded
+        - starting
+      description: >
+        The health status of the service.
+        - healthy: all subsystems operational
+        - degraded: one or more subsystems unhealthy
+        - starting: service is initializing
+
+    ServiceHealth:
+      type: object
+      required:
+        - status
+        - serviceName
+        - version
+      properties:
+        status:
+          $ref: "#/components/schemas/HealthStatus"
+        serviceName:
+          type: string
+          description: Canonical service name
+          example: orthanc-control-plane
+        version:
+          type: string
+          description: Application version
+          example: 0.1.0
+
+    BuildInfo:
+      type: object
+      required:
+        - version
+        - buildTimestamp
+        - scalaVersion
+        - sbtVersion
+        - jvmVersion
+      properties:
+        version:
+          type: string
+          description: Semantic version from build definition
+          example: 0.1.0
+        buildTimestamp:
+          type: string
+          format: date-time
+          description: ISO 8601 build timestamp
+          example: "2026-02-15T12:00:00Z"
+        scalaVersion:
+          type: string
+          description: Scala compiler version
+          example: "3.3.7"
+        sbtVersion:
+          type: string
+          description: sbt build tool version
+          example: "1.12.3"
+        jvmVersion:
+          type: string
+          description: JVM runtime version (detected at startup)
+          example: "21.0.6"
+
+    ErrorResponse:
+      type: object
+      required:
+        - status
+        - error
+        - message
+      properties:
+        status:
+          type: integer
+          description: HTTP status code
+          example: 404
+        error:
+          type: string
+          description: Error category
+          example: Not Found
+        message:
+          type: string
+          description: Human-readable error description
+          example: The requested resource was not found
