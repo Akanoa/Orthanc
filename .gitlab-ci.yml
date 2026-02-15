@@ -174,15 +174,18 @@ dafny:verify-buggy:
   extends: .dafny-verify-base
   script:
     - |
-      echo "Running Dafny on buggy module -- expecting a contract violation..."
-      if dafny verify "$DAFNY_DIR/MonotonicCounterBuggy.dfy"; then
-        echo "ERROR: Dafny found no violation in the buggy module!"
-        echo "The mutation test is ineffective -- the bug should be detected."
-        exit 1
-      else
-        echo "OK: Dafny correctly detected the contract violation in the buggy module."
-        exit 0
-      fi
+      echo "Verifying all buggy Dafny modules (expecting contract violations)..."
+      for f in "$DAFNY_DIR"/*Buggy*.dfy; do
+        MODULE=$(basename "$f")
+        echo "--- Verifying $MODULE (expecting failure) ---"
+        if dafny verify "$f"; then
+          echo "ERROR: Dafny found no violation in $MODULE!"
+          echo "The mutation test is ineffective -- the bug should be detected."
+          exit 1
+        else
+          echo "OK: Dafny correctly detected the contract violation in $MODULE."
+        fi
+      done
 
 # --- Java compilation: translate + compile verified modules -------------
 
