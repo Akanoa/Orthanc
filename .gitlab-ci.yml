@@ -1,0 +1,71 @@
+stages:
+  - verify
+
+# ---------------------------------------------------------------------------
+# TLA+ model checking (TLC)
+# All jobs run in parallel. ADR-0022 mandates TLC as a merge gate for
+# safety-critical protocols.
+# ---------------------------------------------------------------------------
+
+.tlc-base:
+  stage: verify
+  image: eclipse-temurin:21-jdk-alpine
+  variables:
+    TLA_DIR: docs/verification/tlaplus
+    TLA2TOOLS_URL: https://github.com/tlaplus/tlaplus/releases/latest/download/tla2tools.jar
+  cache:
+    key: tla2tools
+    paths:
+      - docs/verification/tlaplus/tla2tools.jar
+  before_script:
+    - apk add --no-cache curl
+    - |
+      if [ ! -f "$TLA_DIR/tla2tools.jar" ]; then
+        echo "Downloading tla2tools.jar..."
+        curl -fSL -o "$TLA_DIR/tla2tools.jar" "$TLA2TOOLS_URL"
+      fi
+    - java -version
+  rules:
+    - changes:
+        - docs/verification/tlaplus/**/*
+
+# --- Correct specs: TLC must exit 0 (no violations) --------------------
+
+tlc:token-ring:
+  extends: .tlc-base
+  script:
+    - cd "$TLA_DIR"
+    - java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC
+        -config TokenRing.cfg TokenRing
+
+tlc:task-lifecycle-liveness:
+  extends: .tlc-base
+  script:
+    - cd "$TLA_DIR"
+    - java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC
+        -deadlock -config TaskLifecycle.cfg TaskLifecycle
+
+tlc:task-lifecycle-safety-full:
+  extends: .tlc-base
+  script:
+    - cd "$TLA_DIR"
+    - java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC
+        -deadlock -config TaskLifecycle_safety_full.cfg TaskLifecycle
+
+# --- Buggy spec: TLC must find a violation (exit != 0) ------------------
+
+tlc:task-lifecycle-buggy:
+  extends: .tlc-base
+  script:
+    - cd "$TLA_DIR"
+    - |
+      echo "Running TLC on buggy spec -- expecting a violation..."
+      if java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC \
+           -deadlock -config TaskLifecycleBuggy.cfg TaskLifecycleBuggy; then
+        echo "ERROR: TLC found no violation in the buggy spec!"
+        echo "The mutation test is ineffective -- the bug should be detected."
+        exit 1
+      else
+        echo "OK: TLC correctly detected the violation in the buggy spec."
+        exit 0
+      fi
