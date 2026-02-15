@@ -62,6 +62,19 @@ ORTHANC_HTTP_HOST=127.0.0.1 ORTHANC_HTTP_PORT=9090 sbt run
 | `GET /version` | Build and version metadata (version, build timestamp, Scala/JVM versions) |
 | `GET /docs` | Interactive Swagger UI with OpenAPI documentation |
 
+### Build a distributable package
+
+```bash
+cd control-plane
+sbt stage
+```
+
+This produces a self-contained distribution in `control-plane/target/universal/stage/` with launch scripts in `bin/`. You can then run the packaged binary directly:
+
+```bash
+./target/universal/stage/bin/orthanc-control-plane
+```
+
 ### Run the tests
 
 ```bash
