@@ -212,6 +212,8 @@ dafny:compile-java:
           echo "ERROR: javac produced no .class files for $MODULE"
           exit 1
         fi
-        echo "OK: $MODULE compiled successfully"
+        echo "--- Running $MODULE ---"
+        java -cp ".:$RUNTIME_JAR" "$MODULE"
+        echo "OK: $MODULE compiled and executed successfully"
         cd -
       done

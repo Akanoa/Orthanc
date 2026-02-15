@@ -5,7 +5,7 @@
 //            increasing values are the core invariant of fencing token
 //            validation (the first mandatory Dafny target per ADR-0022).
 //
-// Contracts verified:
+// Contracts verified (+ Main exercising all methods):
 //   - constructor:  ensures value == 0
 //   - Increment:    requires amount > 0
 //                   ensures value == old(value) + amount
@@ -15,6 +15,16 @@
 //                   loop invariant value == old(value) + i
 //                   loop invariant i <= steps
 //                   decreases steps - i                 (termination)
+
+method Main()
+{
+  var c := new MonotonicCounter();
+  print "Initial value: ", c.value, "\n";
+  c.Increment(5);
+  print "After Increment(5): ", c.value, "\n";
+  c.IncrementBy(3);
+  print "After IncrementBy(3): ", c.value, "\n";
+}
 
 class MonotonicCounter {
   var value: nat
