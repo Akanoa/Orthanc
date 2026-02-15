@@ -5,7 +5,11 @@
       "mcp__acp__Edit",
       "mcp__acp__Write",
       "WebFetch(domain:gitlab.com)",
-      "WebFetch(domain:github.com)"
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:spdx.org)",
+      "WebFetch(domain:dafny.org)",
+      "WebFetch(domain:hub.docker.com)",
+      "WebFetch(domain:api.github.com)"
     ]
   }
 }

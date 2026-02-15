@@ -124,3 +124,96 @@ tlc:human-interaction-buggy:
         echo "OK: TLC correctly detected the violation in the buggy spec."
         exit 0
       fi
+
+# ---------------------------------------------------------------------------
+# Dafny verification (Z3 SMT solver)
+# ADR-0022 mandates Dafny for algorithmic correctness verification.
+# Two images: Dafny image for verification, JDK image for Java compilation.
+# ---------------------------------------------------------------------------
+
+.dafny-verify-base:
+  stage: verify
+  image: xtrm0/dafny:4.11.0
+  variables:
+    DAFNY_DIR: docs/verification/dafny/src
+  rules:
+    - changes:
+        - docs/verification/dafny/**/*
+
+.dafny-compile-base:
+  stage: verify
+  image: xtrm0/dafny:4.11.0
+  variables:
+    DAFNY_DIR: docs/verification/dafny/src
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq default-jdk > /dev/null 2>&1
+    - dafny --version
+    - javac -version
+  rules:
+    - changes:
+        - docs/verification/dafny/**/*
+
+# --- Correct modules: Dafny must exit 0 (all contracts satisfied) -------
+
+dafny:verify:
+  extends: .dafny-verify-base
+  script:
+    - |
+      echo "Verifying all non-buggy Dafny modules..."
+      for f in "$DAFNY_DIR"/*.dfy; do
+        case "$(basename "$f")" in
+          *Buggy*) echo "Skipping buggy variant: $f"; continue ;;
+        esac
+        echo "--- Verifying $f ---"
+        dafny verify "$f"
+      done
+
+# --- Buggy module: Dafny must detect contract violation (exit != 0) -----
+
+dafny:verify-buggy:
+  extends: .dafny-verify-base
+  script:
+    - |
+      echo "Running Dafny on buggy module -- expecting a contract violation..."
+      if dafny verify "$DAFNY_DIR/MonotonicCounterBuggy.dfy"; then
+        echo "ERROR: Dafny found no violation in the buggy module!"
+        echo "The mutation test is ineffective -- the bug should be detected."
+        exit 1
+      else
+        echo "OK: Dafny correctly detected the contract violation in the buggy module."
+        exit 0
+      fi
+
+# --- Java compilation: translate + compile verified modules -------------
+
+dafny:compile-java:
+  extends: .dafny-compile-base
+  script:
+    - |
+      DAFNY_BIN_DIR=$(dirname "$(which dafny)")
+      RUNTIME_JAR="$DAFNY_BIN_DIR/DafnyRuntime.jar"
+      echo "Dafny binary dir: $DAFNY_BIN_DIR"
+      echo "Runtime JAR: $RUNTIME_JAR"
+      echo "Translating and compiling verified Dafny modules to Java..."
+      for f in "$DAFNY_DIR"/*.dfy; do
+        case "$(basename "$f")" in
+          *Buggy*) echo "Skipping buggy variant: $f"; continue ;;
+        esac
+        MODULE=$(basename "$f" .dfy)
+        echo "--- Translating $MODULE ---"
+        dafny translate java "$f" --output:"/tmp/$MODULE"
+        echo "--- Compiling $MODULE ---"
+        cd "/tmp/${MODULE}-java"
+        javac -cp "$RUNTIME_JAR" *.java _System/*.java 2>/dev/null || \
+          javac -cp "$RUNTIME_JAR" _System/*.java
+        CLASS_COUNT=$(find . -name '*.class' | wc -l)
+        echo "Produced $CLASS_COUNT .class file(s)"
+        if [ "$CLASS_COUNT" -eq 0 ]; then
+          echo "ERROR: javac produced no .class files for $MODULE"
+          exit 1
+        fi
+        echo "--- Running $MODULE ---"
+        java -cp ".:$RUNTIME_JAR" "$MODULE"
+        echo "OK: $MODULE compiled and executed successfully"
+        cd -
+      done
