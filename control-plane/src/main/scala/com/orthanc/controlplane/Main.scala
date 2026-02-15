@@ -1,13 +1,16 @@
 package com.orthanc.controlplane
 
+import org.apache.pekko.actor.CoordinatedShutdown
 import org.apache.pekko.actor.typed.ActorSystem
 import org.apache.pekko.actor.typed.scaladsl.Behaviors
 import org.apache.pekko.http.scaladsl.Http
 import com.orthanc.controlplane.api.{ApiRoutes, HealthEndpoint, VersionEndpoint}
 import com.orthanc.controlplane.config.AppConfig
+import com.orthanc.controlplane.model.HealthStatus
 import com.typesafe.scalalogging.LazyLogging
 
-import scala.concurrent.{Await, ExecutionContext}
+import java.util.concurrent.atomic.AtomicReference
+import scala.concurrent.{Await, ExecutionContext, Future}
 import scala.concurrent.duration.Duration
 import scala.util.{Failure, Success}
 
@@ -18,8 +21,9 @@ object Main extends LazyLogging:
     given ExecutionContext = system.executionContext
 
     val config = AppConfig.load(system.settings.config)
+    val healthStatus = new AtomicReference[HealthStatus](HealthStatus.Healthy)
 
-    val healthEndpoint = HealthEndpoint()
+    val healthEndpoint = HealthEndpoint(healthStatus)
     val versionEndpoint = VersionEndpoint()
 
     val allEndpoints = List(healthEndpoint.endpoint, versionEndpoint.endpoint)
@@ -34,12 +38,19 @@ object Main extends LazyLogging:
           val address = binding.localAddress
           logger.info(s"Orthanc control-plane started on http://${address.getHostString}:${address.getPort}")
 
-          sys.addShutdownHook {
+          val classicSystem = system.classicSystem
+
+          // Register HTTP server with CoordinatedShutdown for graceful drain
+          binding.addToCoordinatedShutdown(config.shutdownTimeout)(classicSystem)
+
+          // Set health status to ShuttingDown before unbinding
+          CoordinatedShutdown(classicSystem).addTask(
+            CoordinatedShutdown.PhaseBeforeServiceUnbind,
+            "health-status-shutting-down"
+          ) { () =>
             logger.info("Shutting down Orthanc control-plane...")
-            binding.unbind().onComplete { _ =>
-              system.terminate()
-              logger.info("Orthanc control-plane stopped.")
-            }
+            healthStatus.set(HealthStatus.ShuttingDown)
+            Future.successful(org.apache.pekko.Done)
           }
 
         case Failure(ex) =>
