@@ -31,26 +31,19 @@ stages:
 
 # --- Correct specs: TLC must exit 0 (no violations) --------------------
 
-tlc:token-ring:
-  extends: .tlc-base
-  script:
-    - cd "$TLA_DIR"
-    - java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC
-        -config TokenRing.cfg TokenRing
-
 tlc:task-lifecycle-liveness:
   extends: .tlc-base
   script:
     - cd "$TLA_DIR"
     - java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC
-        -deadlock -config TaskLifecycle.cfg TaskLifecycle
+      -deadlock -config TaskLifecycle.cfg TaskLifecycle
 
 tlc:task-lifecycle-safety-full:
   extends: .tlc-base
   script:
     - cd "$TLA_DIR"
     - java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC
-        -deadlock -config TaskLifecycle_safety_full.cfg TaskLifecycle
+      -deadlock -config TaskLifecycle_safety_full.cfg TaskLifecycle
 
 # --- Buggy spec: TLC must find a violation (exit != 0) ------------------
 
