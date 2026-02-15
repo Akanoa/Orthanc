@@ -181,6 +181,212 @@ the next steps:
    Orthanc's task lifecycle state machine (ADR-0014) in TLA+. See
    ADR-0022 for the verification policies and target protocols.
 
+---
+
+# Dafny Verification
+
+Dafny is a verification-aware programming language. It uses the Z3 SMT
+solver to prove that code satisfies its contracts (`requires`/`ensures`)
+at compile time. Verified Dafny code compiles to Java (or other targets)
+with mathematical guarantees that the contracts hold for all inputs.
+
+**Time estimate**: Under 2 hours to complete all steps.
+
+## Prerequisites
+
+- **For verification only**: No additional prerequisites beyond Dafny
+  itself. The Z3 solver is bundled with the Dafny release.
+- **For Java compilation**: Java 21+ is required (`java --version`).
+  This is the same JVM already needed for TLC above.
+
+## Step 1: Download Dafny
+
+**Quick method** -- run the provided script from the repository root:
+
+```bash
+# Bash (Linux, macOS, Git Bash on Windows)
+./docs/verification/download-dafny.sh
+
+# PowerShell (Windows)
+.\docs\verification\download-dafny.ps1
+```
+
+The script downloads Dafny 4.11.0, extracts it to
+`docs/verification/dafny/dafny/`, and verifies `dafny --version` works.
+Add the extracted directory to your PATH:
+
+```bash
+export PATH="$(pwd)/docs/verification/dafny/dafny:$PATH"
+```
+
+**Manual method**:
+
+1. Go to the [Dafny releases page](https://github.com/dafny-lang/dafny/releases/tag/v4.11.0)
+2. Download the archive for your platform (e.g., `dafny-4.11.0-x64-ubuntu-22.04.zip`)
+3. Extract to `docs/verification/dafny/dafny/`
+4. Verify: `dafny --version` (should output `4.11.0`)
+
+**Docker alternative** (no local installation):
+
+```bash
+# Windows users: prefix with MSYS_NO_PATHCONV=1
+docker run --rm -v "$(pwd)/docs/verification/dafny/src:/work" \
+  xtrm0/dafny:4.11.0 dafny verify /work/MonotonicCounter.dfy
+```
+
+## Step 2: Verify the Correct Module
+
+The sample module implements a **monotonic counter** -- a counter
+that can only increase, never decrease. This is directly relevant to
+fencing tokens in Orthanc (monotonically increasing values that prevent
+split-brain scenarios).
+
+```bash
+dafny verify docs/verification/dafny/src/MonotonicCounter.dfy
+```
+
+### Expected Output (Pass)
+
+```
+Dafny program verifier finished with 5 verified, 0 errors
+```
+
+**What this means**: The Z3 solver proved that all contracts hold for
+every possible input:
+
+- `constructor()`: The counter starts at zero (`ensures value == 0`)
+- `Increment(amount)`: Adding a positive amount produces a strictly
+  larger value (`ensures value > old(value)`)
+- `IncrementBy(steps)`: Incrementing by N steps via a loop produces
+  the same result as adding N directly, and the loop terminates
+
+### Key Dafny Concepts in This Module
+
+| Concept | Keyword | Purpose |
+|---------|---------|---------|
+| Precondition | `requires` | What must be true before a method runs |
+| Postcondition | `ensures` | What the method guarantees after it runs |
+| Loop invariant | `invariant` | What remains true on every loop iteration |
+| Termination | `decreases` | Proves the loop eventually finishes |
+
+## Step 3: Verify the Buggy Variant
+
+The buggy variant has an intentional defect: the `Increment` method's
+precondition is weakened from `amount > 0` to `amount >= 0`, but the
+postcondition still claims `value > old(value)` (strict monotonicity).
+When `amount == 0`, the value stays the same, violating strict
+monotonicity.
+
+```bash
+dafny verify docs/verification/dafny/src/MonotonicCounterBuggy.dfy
+```
+
+### Expected Output (Contract Violation)
+
+```
+MonotonicCounterBuggy.dfy(38,2): Error: a postcondition could not be proved on this return path
+MonotonicCounterBuggy.dfy(37,18): Related location: this is the postcondition that could not be proved
+
+Dafny program verifier finished with 4 verified, 1 error
+```
+
+**How to read the error**: The verifier found that the postcondition
+`ensures value > old(value)` on line 37 cannot be proved because the
+precondition `requires amount >= 0` allows `amount == 0`, which makes
+`value == old(value)` (not strictly greater). The fix is to restore
+`requires amount > 0`.
+
+## Step 4: Translate to Java and Compile
+
+Dafny code can be translated to Java source and then compiled to
+bytecode. This is a two-step process because the Dafny verifier does
+not include a JDK.
+
+### Translate to Java source
+
+```bash
+dafny translate java docs/verification/dafny/src/MonotonicCounter.dfy \
+  --output:out/MonotonicCounter
+```
+
+This produces `out/MonotonicCounter-java/` containing generated `.java`
+files and a `DafnyRuntime.jar` reference.
+
+### Compile with javac
+
+```bash
+# Find DafnyRuntime.jar in your Dafny installation
+DAFNY_RUNTIME="docs/verification/dafny/dafny/DafnyRuntime.jar"
+
+cd out/MonotonicCounter-java/
+javac -cp "$DAFNY_RUNTIME" *.java _System/*.java
+```
+
+The generated `.class` files can be used as a standard JVM library.
+
+## Step 5: What's Next?
+
+1. **Read the source**: Open `MonotonicCounter.dfy` to see the full
+   contract annotations and loop invariant.
+
+2. **Experiment**: Try changing a contract -- weaken a precondition or
+   strengthen a postcondition -- and see how the verifier responds.
+
+3. **Learn more**:
+   - [dafny.org](https://dafny.org) -- Official documentation
+   - [Dafny Reference Manual](https://dafny.org/dafny/DafnyRef/DafnyRef)
+   - [rise4fun Dafny tutorial](https://rise4fun.com/Dafny/tutorial/Guide)
+
+4. **Orthanc algorithm verification**: The next step is to verify
+   fencing token validation (the first mandatory Dafny target per
+   ADR-0022). See the verification policies table in ADR-0022.
+
+## Dafny Troubleshooting
+
+### Z3 solver times out
+
+If verification hangs or reports a timeout, the Z3 solver cannot find a
+proof. Common fixes:
+
+- **Add ghost code**: Helper lemmas that break complex proofs into
+  smaller steps the solver can handle.
+- **Add `assert` statements**: Intermediate assertions guide the solver
+  through the proof.
+- **Restructure the proof**: Split large methods into smaller ones with
+  their own contracts.
+- **Add `{:vcs_split_on_every_assert}` attribute**: Forces the solver
+  to check assertions independently.
+
+### Dafny verifier works but Java compilation fails
+
+This should not happen by design -- Dafny's type system is sound, so
+verified code always produces valid Java source. If compilation fails:
+
+- Ensure `DafnyRuntime.jar` is on the classpath
+- Ensure Java 21+ is installed
+- Check that the `dafny translate java` step completed without errors
+
+### Version mismatch
+
+The Dafny version is pinned to 4.11.0. To upgrade:
+
+1. Update the version in `docs/verification/download-dafny.sh` and
+   `docs/verification/download-dafny.ps1`
+2. Update the Docker image tag in `.gitlab-ci.yml`
+3. Re-run verification on all modules to confirm compatibility
+4. Commit all changes together
+
+### Windows: Docker path mangling
+
+On Windows with Git Bash / MSYS, Docker volume mount paths like `/work`
+get rewritten. Prefix Docker commands with:
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd)/docs/verification/dafny/src:/work" ...
+```
+
+---
+
 ## Troubleshooting
 
 ### TLC reports "OutOfMemoryError"

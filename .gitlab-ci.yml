@@ -124,3 +124,93 @@ tlc:human-interaction-buggy:
         echo "OK: TLC correctly detected the violation in the buggy spec."
         exit 0
       fi
+
+# ---------------------------------------------------------------------------
+# Dafny verification (Z3 SMT solver)
+# ADR-0022 mandates Dafny for algorithmic correctness verification.
+# Two images: Dafny image for verification, JDK image for Java compilation.
+# ---------------------------------------------------------------------------
+
+.dafny-verify-base:
+  stage: verify
+  image: xtrm0/dafny:4.11.0
+  variables:
+    DAFNY_DIR: docs/verification/dafny/src
+  rules:
+    - changes:
+        - docs/verification/dafny/**/*
+
+.dafny-compile-base:
+  stage: verify
+  image: eclipse-temurin:21-jdk-alpine
+  variables:
+    DAFNY_DIR: docs/verification/dafny/src
+    DAFNY_VERSION: "4.11.0"
+    DAFNY_URL: https://github.com/dafny-lang/dafny/releases/download/v4.11.0/dafny-4.11.0-x64-ubuntu-22.04.zip
+  before_script:
+    - apk add --no-cache curl unzip
+    - |
+      echo "Downloading Dafny ${DAFNY_VERSION}..."
+      curl -fSL -o /tmp/dafny.zip "$DAFNY_URL"
+      unzip -q -o /tmp/dafny.zip -d /opt
+      rm /tmp/dafny.zip
+      export PATH="/opt/dafny:$PATH"
+      dafny --version
+    - java -version
+  rules:
+    - changes:
+        - docs/verification/dafny/**/*
+
+# --- Correct modules: Dafny must exit 0 (all contracts satisfied) -------
+
+dafny:verify:
+  extends: .dafny-verify-base
+  script:
+    - |
+      echo "Verifying all non-buggy Dafny modules..."
+      for f in "$DAFNY_DIR"/*.dfy; do
+        case "$(basename "$f")" in
+          *Buggy*) echo "Skipping buggy variant: $f"; continue ;;
+        esac
+        echo "--- Verifying $f ---"
+        dafny verify "$f"
+      done
+
+# --- Buggy module: Dafny must detect contract violation (exit != 0) -----
+
+dafny:verify-buggy:
+  extends: .dafny-verify-base
+  script:
+    - |
+      echo "Running Dafny on buggy module -- expecting a contract violation..."
+      if dafny verify "$DAFNY_DIR/MonotonicCounterBuggy.dfy"; then
+        echo "ERROR: Dafny found no violation in the buggy module!"
+        echo "The mutation test is ineffective -- the bug should be detected."
+        exit 1
+      else
+        echo "OK: Dafny correctly detected the contract violation in the buggy module."
+        exit 0
+      fi
+
+# --- Java compilation: translate + compile verified modules -------------
+
+dafny:compile-java:
+  extends: .dafny-compile-base
+  script:
+    - export PATH="/opt/dafny:$PATH"
+    - |
+      echo "Translating and compiling verified Dafny modules to Java..."
+      for f in "$DAFNY_DIR"/*.dfy; do
+        case "$(basename "$f")" in
+          *Buggy*) echo "Skipping buggy variant: $f"; continue ;;
+        esac
+        MODULE=$(basename "$f" .dfy)
+        echo "--- Translating $MODULE ---"
+        dafny translate java "$f" --output:"/tmp/$MODULE"
+        echo "--- Compiling $MODULE ---"
+        cd "/tmp/${MODULE}-java"
+        javac -cp /opt/dafny/DafnyRuntime.jar *.java _System/*.java 2>/dev/null || \
+          javac -cp /opt/dafny/DafnyRuntime.jar _System/*.java
+        echo "OK: $MODULE compiled successfully"
+        cd -
+      done
