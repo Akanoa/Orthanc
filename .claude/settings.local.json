@@ -9,7 +9,14 @@
       "WebFetch(domain:spdx.org)",
       "WebFetch(domain:dafny.org)",
       "WebFetch(domain:hub.docker.com)",
-      "WebFetch(domain:api.github.com)"
+      "WebFetch(domain:api.github.com)",
+      "WebFetch(domain:tapir.softwaremill.com)",
+      "WebFetch(domain:mvnrepository.com)",
+      "WebFetch(domain:central.sonatype.com)",
+      "WebFetch(domain:pekko.apache.org)",
+      "WebFetch(domain:docs.scala-lang.org)",
+      "WebFetch(domain:dotty.epfl.ch)",
+      "WebFetch(domain:nightly.scala-lang.org)"
     ]
   }
 }
