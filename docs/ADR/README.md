@@ -61,6 +61,32 @@ reused. If a decision is reversed, the original ADR is marked
 | [0021](0021-agent-git-interaction.md) | Agent-Git Interaction | Accepted |
 | [0022](0022-formal-verification-tooling.md) | Formal Verification Tooling | Accepted |
 
+## Technology Decisions
+
+| Domain | Decision | ADR |
+|--------|----------|-----|
+| Architecture | Hybrid: Scala control plane + Rust node agents | [ADR-0001](0001-hybrid-architecture.md) |
+| Languages | Scala 3.5+ / JVM 21 + Rust stable | [ADR-0002](0002-primary-languages.md) |
+| IDL / RPC | Protobuf / gRPC | [ADR-0003](0003-cross-language-idl.md) |
+| Web framework | Pekko HTTP + Tapir | [ADR-0004](0004-control-plane-web-framework.md) |
+| Storage | ScalikeJDBC + PostgreSQL + Flyway | [ADR-0005](0005-persistent-storage.md) |
+| Transport | Pekko gRPC + Pekko Cluster Remoting | [ADR-0006](0006-inter-node-transport.md) |
+| Authentication | Passkey / WebAuthn (Yubico) | [ADR-0007](0007-authentication.md) |
+| AI integration | Custom adapter trait (sttp / reqwest) | [ADR-0009](0009-ai-provider-integration.md) |
+| Agent tiers | Executor / Organizer capability grades | [ADR-0010](0010-agent-tiers.md) |
+| Agent roles | Architect, Developer, Merge Master, etc. | [ADR-0011](0011-agent-roles.md) |
+| Communication | Dual-channel: text + git | [ADR-0012](0012-communication-channels.md) |
+| Execution model | Tokio-based channel-driven actors (Uruk) | [ADR-0013](0013-uruk-execution-model.md) |
+| Task state | 8-state machine with step-based checkpointing | [ADR-0014](0014-task-state-and-working-memory.md) |
+| Capabilities | Pluggable trait system with ReAct loop | [ADR-0015](0015-capability-model.md) |
+| Task trees | Parent-child decomposition with quota enforcement | [ADR-0016](0016-task-tree-and-quotas.md) |
+| Node enrollment | Token-based enrollment with mTLS credentials | [ADR-0017](0017-node-enrollment.md) |
+| Node comms | Routing table + dispatch pipeline | [ADR-0018](0018-node-comms.md) |
+| AI interaction | Prompt assembly + ReAct conversation + summarization | [ADR-0019](0019-uruk-ai-interaction.md) |
+| Human workflow | Authorization, clarification, review, intervention | [ADR-0020](0020-human-workflow-interaction.md) |
+| Git interaction | Workspace provisioning + credential injection + merge coordination | [ADR-0021](0021-agent-git-interaction.md) |
+| Formal verification | TLA+ (model checking) + Dafny (algorithmic proofs) | [ADR-0022](0022-formal-verification-tooling.md) |
+
 ## Agent Interaction Model
 
 ADRs 0010-0012 define Orthanc's agent architecture. This section
