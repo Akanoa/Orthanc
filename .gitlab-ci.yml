@@ -68,7 +68,7 @@ e2e:webauthn:
       paths:
         - e2e/node_modules
   before_script:
-    - apt-get update -qq && apt-get install -y -qq curl git nodejs npm > /dev/null 2>&1
+    - apt-get update -qq && apt-get install -y -qq curl git nodejs npm postgresql-client > /dev/null 2>&1
     # Install sbt
     - |
       if ! command -v sbt >/dev/null 2>&1; then
@@ -78,6 +78,20 @@ e2e:webauthn:
     # Install Playwright + Chromium
     - cd e2e && npm install && npx playwright install --with-deps chromium && cd ..
   script:
+    # Wait for PostgreSQL to be ready
+    - |
+      echo "Waiting for PostgreSQL..."
+      for i in $(seq 1 30); do
+        if pg_isready -h postgres -p 5432 -U orthanc > /dev/null 2>&1; then
+          echo "PostgreSQL is ready (after ${i}s)"
+          break
+        fi
+        if [ "$i" -eq 30 ]; then
+          echo "ERROR: PostgreSQL did not start within 30s"
+          exit 1
+        fi
+        sleep 1
+      done
     # Build and start the control-plane in background
     - cd control-plane && sbt run &
     - cd ..
