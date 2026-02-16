@@ -1,7 +1,9 @@
-val PekkoVersion     = "1.1.3"
-val PekkoHttpVersion = "1.1.0"
-val TapirVersion     = "1.11.11"
-val LogbackVersion   = "1.5.16"
+val PekkoVersion        = "1.1.3"
+val PekkoHttpVersion    = "1.1.0"
+val TapirVersion        = "1.11.11"
+val LogbackVersion      = "1.5.16"
+val ScalikeJdbcVersion  = "4.3.2"
+val FlywayVersion       = "11.3.0"
 
 lazy val root = (project in file("."))
   .enablePlugins(BuildInfoPlugin, JavaAppPackaging)
@@ -48,6 +50,16 @@ lazy val root = (project in file("."))
       "com.softwaremill.sttp.tapir" %% "tapir-pekko-http-server"  % TapirVersion,
       "com.softwaremill.sttp.tapir" %% "tapir-json-circe"         % TapirVersion,
       "com.softwaremill.sttp.tapir" %% "tapir-swagger-ui-bundle"  % TapirVersion,
+
+      // WebAuthn
+      "com.yubico" % "webauthn-server-core" % "2.8.1",
+
+      // Database
+      "org.scalikejdbc" %% "scalikejdbc"        % ScalikeJdbcVersion,
+      "org.scalikejdbc" %% "scalikejdbc-config"  % ScalikeJdbcVersion,
+      "org.postgresql"   % "postgresql"          % "42.7.5",
+      "org.flywaydb"     % "flyway-core"         % FlywayVersion,
+      "org.flywaydb"     % "flyway-database-postgresql" % FlywayVersion,
 
       // Logging
       "ch.qos.logback"              % "logback-classic" % LogbackVersion,

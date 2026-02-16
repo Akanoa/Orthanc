@@ -1,0 +1,316 @@
+openapi: 3.1.0
+info:
+  title: Orthanc WebAuthn PoC API
+  version: 0.1.0
+  description: |
+    WebAuthn/FIDO2 registration and authentication ceremonies for the
+    feasibility proof. Single `identities` table, no tenant modeling.
+    Throwaway PoC — will be replaced by a production identity system.
+
+servers:
+  - url: http://localhost:8080
+    description: Local development
+
+paths:
+  # ─── Registration Ceremony ─────────────────────────────────────────────
+  /webauthn/register/begin:
+    post:
+      operationId: beginRegistration
+      summary: Start a new passkey registration ceremony
+      description: |
+        Generates a WebAuthn PublicKeyCredentialCreationOptions object.
+        Each registration creates a new identity row (one passkey = one identity).
+      tags: [WebAuthn]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BeginRegistrationRequest"
+      responses:
+        "200":
+          description: Registration options for the browser
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BeginRegistrationResponse"
+        "500":
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /webauthn/register/finish:
+    post:
+      operationId: finishRegistration
+      summary: Complete a passkey registration ceremony
+      description: |
+        Validates the authenticator response, inserts a new identity row,
+        and returns a session cookie.
+      tags: [WebAuthn]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FinishRegistrationRequest"
+      responses:
+        "200":
+          description: Registration successful, session created
+          headers:
+            Set-Cookie:
+              description: Session cookie (HttpOnly, Secure, SameSite=Strict)
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegistrationSuccessResponse"
+        "400":
+          description: Invalid ceremony response or expired challenge
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  # ─── Authentication Ceremony ───────────────────────────────────────────
+  /webauthn/authenticate/begin:
+    post:
+      operationId: beginAuthentication
+      summary: Start a passkey authentication ceremony
+      description: |
+        Generates a WebAuthn AssertionRequest for the browser to present
+        to the authenticator.
+      tags: [WebAuthn]
+      responses:
+        "200":
+          description: Authentication options for the browser
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BeginAuthenticationResponse"
+        "500":
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /webauthn/authenticate/finish:
+    post:
+      operationId: finishAuthentication
+      summary: Complete a passkey authentication ceremony
+      description: |
+        Validates the authenticator assertion and creates a session.
+        Returns a session cookie on success.
+      tags: [WebAuthn]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FinishAuthenticationRequest"
+      responses:
+        "200":
+          description: Authentication successful, session created
+          headers:
+            Set-Cookie:
+              description: Session cookie (HttpOnly, Secure, SameSite=Strict)
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthenticationSuccessResponse"
+        "400":
+          description: Invalid assertion or expired challenge
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unrecognized credential
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  # ─── Session Management ────────────────────────────────────────────────
+  /session:
+    get:
+      operationId: getSession
+      summary: Get current session info
+      description: Returns the authenticated identity ID, or 401 if not authenticated.
+      tags: [Session]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Current session info
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionInfo"
+        "401":
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /session/logout:
+    post:
+      operationId: logout
+      summary: Invalidate the current session
+      description: Deletes the session server-side and clears the session cookie.
+      tags: [Session]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Session invalidated
+          headers:
+            Set-Cookie:
+              description: Cleared session cookie
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogoutResponse"
+        "401":
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: session
+
+  schemas:
+    # ─── Registration ──────────────────────────────────────────────────
+    BeginRegistrationRequest:
+      type: object
+      description: Optional display name override. If omitted, auto-generated.
+      properties:
+        displayName:
+          type: string
+          maxLength: 255
+          description: Human-readable name for this identity
+
+    BeginRegistrationResponse:
+      type: object
+      required: [challengeId, publicKeyCredentialCreationOptions]
+      properties:
+        challengeId:
+          type: string
+          description: Server-side challenge correlation ID (pass back in finish)
+        publicKeyCredentialCreationOptions:
+          type: object
+          description: WebAuthn PublicKeyCredentialCreationOptions (JSON from Yubico lib)
+
+    FinishRegistrationRequest:
+      type: object
+      required: [challengeId, credential]
+      properties:
+        challengeId:
+          type: string
+          description: Challenge ID from begin response
+        credential:
+          type: object
+          description: PublicKeyCredential JSON from navigator.credentials.create()
+
+    RegistrationSuccessResponse:
+      type: object
+      required: [identityId, displayName]
+      properties:
+        identityId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+
+    # ─── Authentication ────────────────────────────────────────────────
+    BeginAuthenticationResponse:
+      type: object
+      required: [challengeId, publicKeyCredentialRequestOptions]
+      properties:
+        challengeId:
+          type: string
+          description: Server-side challenge correlation ID
+        publicKeyCredentialRequestOptions:
+          type: object
+          description: WebAuthn AssertionRequest (JSON from Yubico lib)
+
+    FinishAuthenticationRequest:
+      type: object
+      required: [challengeId, credential]
+      properties:
+        challengeId:
+          type: string
+          description: Challenge ID from begin response
+        credential:
+          type: object
+          description: PublicKeyCredential JSON from navigator.credentials.get()
+
+    AuthenticationSuccessResponse:
+      type: object
+      required: [identityId, displayName]
+      properties:
+        identityId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+
+    # ─── Session ───────────────────────────────────────────────────────
+    SessionInfo:
+      type: object
+      required: [identityId, displayName, expiresAt]
+      properties:
+        identityId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+
+    LogoutResponse:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+          example: "Session invalidated"
+
+    # ─── Common ────────────────────────────────────────────────────────
+    ErrorResponse:
+      type: object
+      required: [status, error, message]
+      properties:
+        status:
+          type: integer
+        error:
+          type: string
+        message:
+          type: string

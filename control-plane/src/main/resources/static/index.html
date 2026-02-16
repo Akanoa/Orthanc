@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Orthanc WebAuthn PoC</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 600px; margin: 40px auto; padding: 0 20px; }
+    button { padding: 10px 20px; margin: 5px; font-size: 16px; cursor: pointer; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    #status { margin: 20px 0; padding: 15px; border-radius: 8px; background: #f0f0f0; }
+    #error { color: #c00; margin: 10px 0; white-space: pre-wrap; }
+    #success { color: #060; margin: 10px 0; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <h1>Orthanc WebAuthn PoC</h1>
+
+  <div id="no-webauthn" class="hidden" style="color: #c00; font-weight: bold;">
+    Your browser does not support WebAuthn. Please use a modern browser (Chrome, Firefox, Safari, Edge).
+  </div>
+
+  <div id="controls">
+    <div id="logged-out">
+      <button id="registerBtn" onclick="register()">Register</button>
+      <button id="signinBtn" onclick="authenticate()">Sign in</button>
+    </div>
+    <div id="logged-in" class="hidden">
+      <button id="signoutBtn" onclick="signout()">Sign out</button>
+    </div>
+  </div>
+
+  <div id="status">Not authenticated</div>
+  <div id="error"></div>
+  <div id="success"></div>
+
+  <script>
+    // Check WebAuthn support
+    if (!window.PublicKeyCredential) {
+      document.getElementById('no-webauthn').classList.remove('hidden');
+      document.getElementById('controls').classList.add('hidden');
+    }
+
+    function showError(msg) {
+      document.getElementById('error').textContent = msg;
+      document.getElementById('success').textContent = '';
+    }
+
+    function showSuccess(msg) {
+      document.getElementById('success').textContent = msg;
+      document.getElementById('error').textContent = '';
+    }
+
+    function clearMessages() {
+      document.getElementById('error').textContent = '';
+      document.getElementById('success').textContent = '';
+    }
+
+    function updateUI(session) {
+      if (session) {
+        document.getElementById('status').textContent =
+          'Authenticated as: ' + session.identityId + '\nDisplay name: ' + session.displayName +
+          '\nExpires: ' + session.expiresAt;
+        document.getElementById('logged-out').classList.add('hidden');
+        document.getElementById('logged-in').classList.remove('hidden');
+      } else {
+        document.getElementById('status').textContent = 'Not authenticated';
+        document.getElementById('logged-out').classList.remove('hidden');
+        document.getElementById('logged-in').classList.add('hidden');
+      }
+    }
+
+    async function checkSession() {
+      try {
+        const res = await fetch('/session');
+        if (res.ok) {
+          updateUI(await res.json());
+        } else {
+          updateUI(null);
+        }
+      } catch (e) {
+        updateUI(null);
+      }
+    }
+
+    // --- Base64URL helpers ---
+    function base64urlToBytes(base64url) {
+      const base64 = base64url.replace(/-/g, '+').replace(/_/g, '/');
+      const pad = base64.length % 4 === 0 ? '' : '='.repeat(4 - (base64.length % 4));
+      const binary = atob(base64 + pad);
+      return Uint8Array.from(binary, c => c.charCodeAt(0));
+    }
+
+    function bytesToBase64url(bytes) {
+      const binary = String.fromCharCode(...new Uint8Array(bytes));
+      return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
+    // --- Registration ---
+    async function register() {
+      clearMessages();
+      try {
+        // Step 1: Begin registration
+        const beginRes = await fetch('/webauthn/register/begin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({})
+        });
+        if (!beginRes.ok) {
+          const err = await beginRes.json();
+          showError('Begin registration failed: ' + err.message);
+          return;
+        }
+        const beginData = await beginRes.json();
+        const options = beginData.publicKeyCredentialCreationOptions;
+
+        // Decode binary fields from base64url
+        options.challenge = base64urlToBytes(options.challenge);
+        options.user.id = base64urlToBytes(options.user.id);
+        if (options.excludeCredentials) {
+          options.excludeCredentials = options.excludeCredentials.map(c => ({
+            ...c, id: base64urlToBytes(c.id)
+          }));
+        }
+
+        // Step 2: Create credential via browser API
+        const credential = await navigator.credentials.create({ publicKey: options });
+
+        // Step 3: Finish registration
+        const credentialData = {
+          id: credential.id,
+          rawId: bytesToBase64url(credential.rawId),
+          type: credential.type,
+          response: {
+            attestationObject: bytesToBase64url(credential.response.attestationObject),
+            clientDataJSON: bytesToBase64url(credential.response.clientDataJSON)
+          },
+          clientExtensionResults: credential.getClientExtensionResults()
+        };
+
+        const finishRes = await fetch('/webauthn/register/finish', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            challengeId: beginData.challengeId,
+            credential: credentialData
+          })
+        });
+        if (!finishRes.ok) {
+          const err = await finishRes.json();
+          showError('Finish registration failed: ' + err.message);
+          return;
+        }
+        const result = await finishRes.json();
+        showSuccess('Registered! Identity: ' + result.identityId);
+        checkSession();
+      } catch (e) {
+        showError('Registration error: ' + e.message);
+      }
+    }
+
+    // --- Authentication ---
+    async function authenticate() {
+      clearMessages();
+      try {
+        // Step 1: Begin authentication
+        const beginRes = await fetch('/webauthn/authenticate/begin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' }
+        });
+        if (!beginRes.ok) {
+          const err = await beginRes.json();
+          showError('Begin authentication failed: ' + err.message);
+          return;
+        }
+        const beginData = await beginRes.json();
+        const options = beginData.publicKeyCredentialRequestOptions;
+
+        // Decode binary fields from base64url
+        options.challenge = base64urlToBytes(options.challenge);
+        if (options.allowCredentials) {
+          options.allowCredentials = options.allowCredentials.map(c => ({
+            ...c, id: base64urlToBytes(c.id)
+          }));
+        }
+
+        // Step 2: Get assertion via browser API
+        const assertion = await navigator.credentials.get({ publicKey: options });
+
+        // Step 3: Finish authentication
+        const assertionData = {
+          id: assertion.id,
+          rawId: bytesToBase64url(assertion.rawId),
+          type: assertion.type,
+          response: {
+            authenticatorData: bytesToBase64url(assertion.response.authenticatorData),
+            clientDataJSON: bytesToBase64url(assertion.response.clientDataJSON),
+            signature: bytesToBase64url(assertion.response.signature),
+            userHandle: assertion.response.userHandle
+              ? bytesToBase64url(assertion.response.userHandle)
+              : null
+          },
+          clientExtensionResults: assertion.getClientExtensionResults()
+        };
+
+        const finishRes = await fetch('/webauthn/authenticate/finish', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            challengeId: beginData.challengeId,
+            credential: assertionData
+          })
+        });
+        if (!finishRes.ok) {
+          const err = await finishRes.json();
+          showError('Authentication failed: ' + err.message);
+          return;
+        }
+        const result = await finishRes.json();
+        showSuccess('Authenticated! Identity: ' + result.identityId);
+        checkSession();
+      } catch (e) {
+        showError('Authentication error: ' + e.message);
+      }
+    }
+
+    // --- Sign out ---
+    async function signout() {
+      clearMessages();
+      try {
+        await fetch('/session/logout', { method: 'POST' });
+        showSuccess('Signed out');
+        checkSession();
+      } catch (e) {
+        showError('Sign out error: ' + e.message);
+      }
+    }
+
+    // Check session on page load
+    checkSession();
+  </script>
+</body>
+</html>
