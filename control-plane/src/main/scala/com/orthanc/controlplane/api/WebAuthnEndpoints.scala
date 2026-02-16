@@ -125,7 +125,7 @@ class WebAuthnEndpoints(
                 ErrorResponse(
                   500,
                   "Internal Server Error",
-                  "Failed to start registration ceremony"
+                  s"Failed to start registration ceremony: ${ex.getClass.getSimpleName}: ${ex.getMessage}"
                 )
               )
         }
@@ -185,7 +185,7 @@ class WebAuthnEndpoints(
                 ErrorResponse(
                   500,
                   "Internal Server Error",
-                  "Failed to complete registration ceremony"
+                  s"Failed to complete registration ceremony: ${ex.getClass.getSimpleName}: ${ex.getMessage}"
                 )
               )
         }
@@ -219,7 +219,7 @@ class WebAuthnEndpoints(
                 ErrorResponse(
                   500,
                   "Internal Server Error",
-                  "Failed to start authentication ceremony"
+                  s"Failed to start authentication ceremony: ${ex.getClass.getSimpleName}: ${ex.getMessage}"
                 )
               )
         }
@@ -268,7 +268,7 @@ class WebAuthnEndpoints(
                 ErrorResponse(
                   500,
                   "Internal Server Error",
-                  "Failed to complete authentication ceremony"
+                  s"Failed to complete authentication ceremony: ${ex.getClass.getSimpleName}: ${ex.getMessage}"
                 )
               )
         }
