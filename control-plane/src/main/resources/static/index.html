@@ -95,9 +95,7 @@
                 if (session) {
                     document.getElementById("status").textContent =
                         "Authenticated as: " +
-                        session.identityId +
-                        "\nDisplay name: " +
-                        session.displayName +
+                        session.accountId +
                         "\nExpires: " +
                         session.expiresAt;
                     document
@@ -219,7 +217,7 @@
                         return;
                     }
                     const result = await finishRes.json();
-                    showSuccess("Registered! Identity: " + result.identityId);
+                    showSuccess("Registered! Account: " + result.accountId);
                     checkSession();
                 } catch (e) {
                     showError("Registration error: " + e.message);
@@ -309,9 +307,7 @@
                         return;
                     }
                     const result = await finishRes.json();
-                    showSuccess(
-                        "Authenticated! Identity: " + result.identityId,
-                    );
+                    showSuccess("Authenticated! Account: " + result.accountId);
                     checkSession();
                 } catch (e) {
                     showError("Authentication error: " + e.message);
