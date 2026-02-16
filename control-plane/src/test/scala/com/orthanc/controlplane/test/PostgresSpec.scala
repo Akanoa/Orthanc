@@ -59,6 +59,18 @@ trait PostgresSpec
 
     ConnectionPool.singleton(jdbcUrl, dbUser, dbPassword)
 
+    val flyway = Flyway
+      .configure()
+      .dataSource(jdbcUrl, dbUser, dbPassword)
+      .locations("classpath:db/migration")
+      .cleanDisabled(false)
+      .load()
+
+    // Clean the database first to ensure a fresh state.
+    // Multiple test suites share the same DB and run in unpredictable order,
+    // so we must wipe everything (including stale flyway_schema_history) before migrating.
+    flyway.clean()
+
     // Create ADR-0017 base tables if needed (before Flyway, so V007 can ALTER them)
     if createEnrollmentBaseTables then
       DB.autoCommit { implicit session =>
@@ -82,11 +94,6 @@ trait PostgresSpec
           .apply()
       }
 
-    val flyway = Flyway
-      .configure()
-      .dataSource(jdbcUrl, dbUser, dbPassword)
-      .locations("classpath:db/migration")
-      .load()
     flyway.migrate()
 
   override def beforeEach(): Unit =
