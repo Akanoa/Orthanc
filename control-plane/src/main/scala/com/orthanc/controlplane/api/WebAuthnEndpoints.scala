@@ -21,12 +21,6 @@ import scala.concurrent.{ExecutionContext, Future}
 
 // --- Request / Response models ---
 
-final case class BeginRegistrationRequest(displayName: Option[String])
-object BeginRegistrationRequest:
-  given Encoder[BeginRegistrationRequest] = deriveEncoder
-  given Decoder[BeginRegistrationRequest] = deriveDecoder
-  given Schema[BeginRegistrationRequest] = Schema.derived
-
 final case class BeginRegistrationResponse(
     challengeId: String,
     publicKeyCredentialCreationOptions: Json
@@ -45,10 +39,7 @@ object FinishRegistrationRequest:
   given Decoder[FinishRegistrationRequest] = deriveDecoder
   given Schema[FinishRegistrationRequest] = Schema.derived
 
-final case class RegistrationSuccessResponse(
-    identityId: UUID,
-    displayName: String
-)
+final case class RegistrationSuccessResponse(accountId: UUID)
 object RegistrationSuccessResponse:
   given Encoder[RegistrationSuccessResponse] = deriveEncoder
   given Decoder[RegistrationSuccessResponse] = deriveDecoder
@@ -72,10 +63,7 @@ object FinishAuthenticationRequest:
   given Decoder[FinishAuthenticationRequest] = deriveDecoder
   given Schema[FinishAuthenticationRequest] = Schema.derived
 
-final case class AuthenticationSuccessResponse(
-    identityId: UUID,
-    displayName: String
-)
+final case class AuthenticationSuccessResponse(accountId: UUID)
 object AuthenticationSuccessResponse:
   given Encoder[AuthenticationSuccessResponse] = deriveEncoder
   given Decoder[AuthenticationSuccessResponse] = deriveDecoder
@@ -97,12 +85,10 @@ class WebAuthnEndpoints(
 
   // --- Begin Registration ---
 
-  val beginRegistrationEndpoint: PublicEndpoint[Option[
-    BeginRegistrationRequest
-  ], ErrorResponse, BeginRegistrationResponse, Any] =
+  val beginRegistrationEndpoint
+      : PublicEndpoint[Unit, ErrorResponse, BeginRegistrationResponse, Any] =
     endpoint.post
       .in("webauthn" / "register" / "begin")
-      .in(jsonBody[Option[BeginRegistrationRequest]])
       .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[BeginRegistrationResponse])
       .summary("Start a new passkey registration ceremony")
@@ -110,12 +96,11 @@ class WebAuthnEndpoints(
 
   val beginRegistrationRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      beginRegistrationEndpoint.serverLogic { maybeReq =>
+      beginRegistrationEndpoint.serverLogic { _ =>
         Future {
           try
-            val displayName = maybeReq.flatMap(_.displayName)
             val (challengeId, optionsJson) =
-              webAuthnService.beginRegistration(displayName)
+              webAuthnService.beginRegistration()
             val optionsJsonParsed = parseJson(optionsJson).getOrElse(Json.Null)
             Right(BeginRegistrationResponse(challengeId, optionsJsonParsed))
           catch
@@ -155,23 +140,14 @@ class WebAuthnEndpoints(
         Future {
           try
             val credentialJson = req.credential.noSpaces
-            val identityId = webAuthnService.finishRegistration(
+            val accountId = webAuthnService.finishRegistration(
               req.challengeId,
               credentialJson
             )
-            val displayName = {
-              import scalikejdbc.*
-              DB.readOnly { implicit session =>
-                sql"SELECT display_name FROM identities WHERE id = ${identityId.toString}::uuid"
-                  .map(_.string("display_name"))
-                  .single
-                  .apply()
-              }.getOrElse("Orthanc User")
-            }
-            val token = sessionManager.create(identityId, displayName)
+            val token = sessionManager.create(accountId)
             Right(
               (
-                RegistrationSuccessResponse(identityId, displayName),
+                RegistrationSuccessResponse(accountId),
                 sessionCookie(token)
               )
             )
@@ -249,12 +225,12 @@ class WebAuthnEndpoints(
         Future {
           try
             val credentialJson = req.credential.noSpaces
-            val (identityId, displayName) = webAuthnService
+            val accountId = webAuthnService
               .finishAuthentication(req.challengeId, credentialJson)
-            val token = sessionManager.create(identityId, displayName)
+            val token = sessionManager.create(accountId)
             Right(
               (
-                AuthenticationSuccessResponse(identityId, displayName),
+                AuthenticationSuccessResponse(accountId),
                 sessionCookie(token)
               )
             )

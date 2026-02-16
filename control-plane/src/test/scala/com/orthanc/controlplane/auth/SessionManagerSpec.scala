@@ -11,14 +11,13 @@ class SessionManagerSpec extends AnyWordSpec with Matchers:
     "create a session and validate it" in {
       val manager = SessionManager()
       val id = UUID.randomUUID()
-      val token = manager.create(id, "Test User")
+      val token = manager.create(id)
 
       token should not be empty
 
       val session = manager.validate(token)
       session shouldBe defined
-      session.get.identityId shouldBe id
-      session.get.displayName shouldBe "Test User"
+      session.get.accountId shouldBe id
     }
 
     "return None for unknown token" in {
@@ -28,7 +27,7 @@ class SessionManagerSpec extends AnyWordSpec with Matchers:
 
     "invalidate a session" in {
       val manager = SessionManager()
-      val token = manager.create(UUID.randomUUID(), "Test User")
+      val token = manager.create(UUID.randomUUID())
 
       manager.invalidate(token) shouldBe true
       manager.validate(token) shouldBe None
@@ -42,7 +41,7 @@ class SessionManagerSpec extends AnyWordSpec with Matchers:
     "cleanup expired sessions" in {
       val manager = SessionManager()
       // Create a session — it won't be expired (24h TTL), so cleanup should remove 0
-      manager.create(UUID.randomUUID(), "Test User")
+      manager.create(UUID.randomUUID())
       manager.cleanupExpired() shouldBe 0
     }
   }

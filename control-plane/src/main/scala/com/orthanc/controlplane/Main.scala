@@ -6,17 +6,41 @@ import org.apache.pekko.actor.typed.scaladsl.Behaviors
 import org.apache.pekko.http.scaladsl.Http
 import org.apache.pekko.http.scaladsl.server.Directives.*
 import com.orthanc.controlplane.api.{
+  AccountEndpoints,
   ApiRoutes,
+  AuditEndpoints,
   HealthEndpoint,
+  InvitationEndpoints,
+  EnrollmentEndpoints,
+  MembershipEndpoints,
+  ProjectEndpoints,
   SessionEndpoints,
+  TenantEndpoints,
   VersionEndpoint,
   WebAuthnEndpoints
 }
 import com.orthanc.controlplane.auth.{
+  AuthorizationService,
   ChallengeStore,
-  IdentityRepository,
   SessionManager,
+  WebAuthnCredentialStore,
   WebAuthnService
+}
+import com.orthanc.controlplane.repository.{
+  AccountRepository,
+  AuditRepository,
+  CredentialRepository,
+  InvitationRepository,
+  MembershipRepository,
+  ProjectRepository,
+  TenantRepository
+}
+import com.orthanc.controlplane.service.{
+  AccountService,
+  EnrollmentScopeService,
+  MembershipService,
+  ProjectService,
+  TenantService
 }
 import com.orthanc.controlplane.config.AppConfig
 import com.orthanc.controlplane.model.HealthStatus
@@ -64,26 +88,104 @@ object Main extends LazyLogging:
 
     val healthStatus = new AtomicReference[HealthStatus](HealthStatus.Healthy)
 
+    // Repositories
+    val accountRepository = AccountRepository()
+    val credentialRepository = CredentialRepository()
+    val tenantRepository = TenantRepository()
+    val membershipRepository = MembershipRepository()
+    val invitationRepository = InvitationRepository()
+    val projectRepository = ProjectRepository()
+    val auditRepository = AuditRepository()
+
     // Auth infrastructure
-    val identityRepository = IdentityRepository()
+    val credentialStore = WebAuthnCredentialStore()
     val sessionManager = SessionManager()
     val challengeStore = ChallengeStore()
+    val authorizationService = AuthorizationService()
     val webAuthnService =
-      WebAuthnService(config.webauthn, identityRepository, challengeStore)
+      WebAuthnService(
+        config.webauthn,
+        credentialStore,
+        challengeStore,
+        accountRepository,
+        credentialRepository
+      )
 
+    // Services
+    val accountService =
+      AccountService(
+        accountRepository,
+        credentialRepository,
+        membershipRepository,
+        auditRepository
+      )
+    val tenantService =
+      TenantService(
+        tenantRepository,
+        membershipRepository,
+        projectRepository,
+        auditRepository
+      )
+    val membershipService =
+      MembershipService(
+        accountRepository,
+        membershipRepository,
+        invitationRepository,
+        auditRepository
+      )
+    val projectService =
+      ProjectService(projectRepository, membershipRepository, auditRepository)
+    val enrollmentScopeService = EnrollmentScopeService(auditRepository)
+
+    // Endpoints
     val healthEndpoint = HealthEndpoint(healthStatus)
     val versionEndpoint = VersionEndpoint()
     val webAuthnEndpoints = WebAuthnEndpoints(webAuthnService, sessionManager)
     val sessionEndpoints = SessionEndpoints(sessionManager)
+    val accountEndpoints =
+      AccountEndpoints(accountService, webAuthnService, sessionManager)
+    val tenantEndpoints =
+      TenantEndpoints(tenantService, sessionManager, authorizationService)
+    val invitationEndpoints =
+      InvitationEndpoints(
+        membershipService,
+        sessionManager,
+        authorizationService
+      )
+    val membershipEndpoints =
+      MembershipEndpoints(
+        membershipService,
+        sessionManager,
+        authorizationService
+      )
+    val projectEndpoints =
+      ProjectEndpoints(projectService, sessionManager, authorizationService)
+    val enrollmentEndpoints =
+      EnrollmentEndpoints(
+        enrollmentScopeService,
+        projectService,
+        sessionManager,
+        authorizationService
+      )
+    val auditEndpoints =
+      AuditEndpoints(auditRepository, sessionManager, authorizationService)
 
     val allEndpoints = List(
       healthEndpoint.endpoint,
       versionEndpoint.endpoint
     ) ++ webAuthnEndpoints.endpoints ++ sessionEndpoints.endpoints
+      ++ accountEndpoints.endpoints ++ tenantEndpoints.endpoints
+      ++ invitationEndpoints.endpoints ++ membershipEndpoints.endpoints
+      ++ projectEndpoints.endpoints ++ enrollmentEndpoints.endpoints
+      ++ auditEndpoints.endpoints
     val allRoutes = List(
       healthEndpoint.route,
       versionEndpoint.route
     ) ++ webAuthnEndpoints.routes ++ sessionEndpoints.routes
+      ++ accountEndpoints.routes ++ tenantEndpoints.routes
+      ++ invitationEndpoints.routes ++ membershipEndpoints.routes
+      ++ projectEndpoints.routes ++ enrollmentEndpoints.routes
+      ++ auditEndpoints.routes
 
     // Static file serving for the PoC HTML page
     val staticRoute = pathEndOrSingleSlash {
