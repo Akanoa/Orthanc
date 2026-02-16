@@ -79,7 +79,7 @@ e2e:webauthn:
     - cd e2e && npm install && npx playwright install --with-deps chromium && cd ..
   script:
     # Compile first (heavy work) while PostgreSQL service stays idle
-    - cd control-plane && sbt compile && cd ..
+    - (cd control-plane && sbt compile)
     # Wait for PostgreSQL to be ready
     - |
       echo "Waiting for PostgreSQL..."
@@ -95,8 +95,7 @@ e2e:webauthn:
         sleep 1
       done
     # Start the pre-compiled control-plane in background
-    - cd control-plane && sbt run &
-    - cd ..
+    - (cd control-plane && sbt run) &
     # Wait for the app to be ready (up to 120s)
     - |
       echo "Waiting for control-plane to start..."
@@ -112,7 +111,7 @@ e2e:webauthn:
         sleep 1
       done
     # Run e2e tests
-    - cd e2e && npx playwright test
+    - (cd e2e && npx playwright test)
   after_script:
     - kill $(jobs -p) 2>/dev/null || true
   artifacts:
