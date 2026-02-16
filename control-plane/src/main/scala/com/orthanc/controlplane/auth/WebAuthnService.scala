@@ -77,15 +77,16 @@ class WebAuthnService(
         .build()
     )
 
-    val optionsJson = options.toCredentialsCreateJson()
+    val browserJson = options.toCredentialsCreateJson()
+    val serverJson = options.toJson()
     val challengeId = challengeStore.store(
       challenge = options.getChallenge,
       userHandle = Some(userHandle),
-      requestJson = optionsJson
+      requestJson = serverJson
     )
 
     logger.debug("Registration ceremony started, challengeId={}", challengeId)
-    (challengeId, optionsJson)
+    (challengeId, browserJson)
 
   def finishRegistration(challengeId: String, credentialJson: String): UUID =
     val challengeData = challengeStore
