@@ -164,15 +164,14 @@ class TenantService(
         .getOrElse(0)
     catch case _: java.sql.SQLException => 0
 
-  /** Delete all dependent records that reference a tenant via FK. Called before
-    * tenant deletion after all guard checks have passed.
+  /** Delete dependent records that reference a tenant via FK. Called before
+    * tenant deletion after all guard checks have passed. Note:
+    * audit_entries.tenant_id uses ON DELETE SET NULL (V010) so audit entries
+    * are preserved with tenant_id nulled out.
     */
   private def deleteTenantDependencies(tenantId: UUID)(using
       DBSession
   ): Unit =
-    // Order matters: delete children before parents
-    sql"DELETE FROM audit_entries WHERE tenant_id = ${tenantId.toString}::uuid".update
-      .apply()
     sql"DELETE FROM invitations WHERE tenant_id = ${tenantId.toString}::uuid".update
       .apply()
     sql"DELETE FROM tenant_memberships WHERE tenant_id = ${tenantId.toString}::uuid".update
