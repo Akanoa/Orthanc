@@ -130,17 +130,20 @@ class TenantService(
                 s"Cannot delete tenant: $enrolledNodeCount enrolled node(s) exist. Decommission nodes first."
               )
             else
-              // Audit must be written before tenant deletion (FK constraint)
+              // Clean up all FK-referencing records before deleting tenant
+              deleteDecommissionedNodesForTenant(tenantId)
+              deleteTenantDependencies(tenantId)
+              tenantRepository.delete(tenantId)
+
+              // Audit with tenant_id = None since tenant no longer exists
               auditRepository.insert(
                 actorId = accountId,
-                tenantId = Some(tenantId),
+                tenantId = None,
                 action = AuditAction.TenantDeleted.value,
                 resourceType = ResourceType.Tenant.value,
-                resourceId = tenantId
+                resourceId = tenantId,
+                details = Some(s"""{"deleted_tenant_id":"$tenantId"}""")
               )
-              // Clean up decommissioned node registrations before deleting tenant
-              deleteDecommissionedNodesForTenant(tenantId)
-              tenantRepository.delete(tenantId)
               Right(())
     }
 
@@ -160,6 +163,20 @@ class TenantService(
         .apply()
         .getOrElse(0)
     catch case _: java.sql.SQLException => 0
+
+  /** Delete all dependent records that reference a tenant via FK. Called before
+    * tenant deletion after all guard checks have passed.
+    */
+  private def deleteTenantDependencies(tenantId: UUID)(using
+      DBSession
+  ): Unit =
+    // Order matters: delete children before parents
+    sql"DELETE FROM audit_entries WHERE tenant_id = ${tenantId.toString}::uuid".update
+      .apply()
+    sql"DELETE FROM invitations WHERE tenant_id = ${tenantId.toString}::uuid".update
+      .apply()
+    sql"DELETE FROM tenant_memberships WHERE tenant_id = ${tenantId.toString}::uuid".update
+      .apply()
 
   /** Delete decommissioned node registrations for a tenant so the tenant can be
     * deleted without FK violations. Safe no-op if the table doesn't exist.
