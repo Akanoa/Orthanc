@@ -8,5 +8,6 @@ final case class Tenant(
     name: String,
     createdBy: UUID,
     createdAt: Instant,
-    updatedAt: Instant
+    updatedAt: Instant,
+    deletedAt: Option[Instant] = None
 )

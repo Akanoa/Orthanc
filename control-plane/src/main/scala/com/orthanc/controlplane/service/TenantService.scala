@@ -130,19 +130,13 @@ class TenantService(
                 s"Cannot delete tenant: $enrolledNodeCount enrolled node(s) exist. Decommission nodes first."
               )
             else
-              // Clean up all FK-referencing records before deleting tenant
-              deleteDecommissionedNodesForTenant(tenantId)
-              deleteTenantDependencies(tenantId)
-              tenantRepository.delete(tenantId)
-
-              // Audit with tenant_id = None since tenant no longer exists
+              tenantRepository.softDelete(tenantId)
               auditRepository.insert(
                 actorId = accountId,
-                tenantId = None,
+                tenantId = Some(tenantId),
                 action = AuditAction.TenantDeleted.value,
                 resourceType = ResourceType.Tenant.value,
-                resourceId = tenantId,
-                details = Some(s"""{"deleted_tenant_id":"$tenantId"}""")
+                resourceId = tenantId
               )
               Right(())
     }
@@ -163,29 +157,3 @@ class TenantService(
         .apply()
         .getOrElse(0)
     catch case _: java.sql.SQLException => 0
-
-  /** Delete dependent records that reference a tenant via FK. Called before
-    * tenant deletion after all guard checks have passed. Note:
-    * audit_entries.tenant_id uses ON DELETE SET NULL (V010) so audit entries
-    * are preserved with tenant_id nulled out.
-    */
-  private def deleteTenantDependencies(tenantId: UUID)(using
-      DBSession
-  ): Unit =
-    sql"DELETE FROM invitations WHERE tenant_id = ${tenantId.toString}::uuid".update
-      .apply()
-    sql"DELETE FROM tenant_memberships WHERE tenant_id = ${tenantId.toString}::uuid".update
-      .apply()
-
-  /** Delete decommissioned node registrations for a tenant so the tenant can be
-    * deleted without FK violations. Safe no-op if the table doesn't exist.
-    */
-  private def deleteDecommissionedNodesForTenant(tenantId: UUID)(using
-      DBSession
-  ): Unit =
-    try
-      sql"""DELETE FROM node_registrations
-            WHERE tenant_id = ${tenantId.toString}::uuid
-              AND status = 'DECOMMISSIONED'""".update
-        .apply()
-    catch case _: java.sql.SQLException => ()
