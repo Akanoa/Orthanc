@@ -1,26 +1,23 @@
 <!--
   Sync Impact Report
   ==================
-  Version change: 1.0.0 → 1.1.0 (MINOR — new principle added)
-  Modified principles: None
-  Added sections:
-    - Principle VI: Formal Verification (new)
+  Version change: 1.1.0 → 1.1.1 (PATCH — strengthened testing discipline)
+  Modified sections:
+    - Development Workflow > Testing discipline: changed from "expected"
+      to MANDATORY for unit tests, integration tests, and contract tests.
+      Added requirement for explicit test tasks in implementation plans.
+      Added requirement that test sources MUST compile and pass before merge.
+  Added sections: None
   Removed sections: None
   Templates requiring updates:
-    - .specify/templates/plan-template.md ✅ no changes needed
-      (Constitution Check section dynamically reads principles at plan time;
-       Principle VI will be picked up automatically)
-    - .specify/templates/spec-template.md ✅ no changes needed (generic)
-    - .specify/templates/tasks-template.md ✅ no changes needed (generic)
-    - .specify/templates/checklist-template.md ✅ no changes needed (generic)
-    - .specify/templates/constitution-template.md ✅ no changes needed
-      (template uses generic placeholders)
+    - .specify/templates/tasks-template.md: should include test task
+      placeholders (non-blocking, existing tasks can add them manually)
+    - All other templates: no changes needed
   Retroactive compliance notes:
-    - docs/ADR/0022-formal-verification-tooling.md: Constitution Compliance
-      table references Principles I–V only. ADR-0022 trivially satisfies
-      Principle VI (it establishes the formal verification practice).
-      No retroactive update required; future ADRs MUST include Principle VI.
-  Follow-up TODOs: None
+    - Feature 023-account-tenancy-rbac: missing test coverage for new
+      services, models, and endpoints. Test suite to be added.
+  Follow-up TODOs:
+    - Add comprehensive test suite for 023-account-tenancy-rbac
 -->
 
 # Orthanc Constitution
@@ -195,10 +192,14 @@ Rules:
 - **Incremental delivery**: Features are scoped to deliver a working
   increment. If a feature cannot be completed in a single spec cycle,
   it MUST be split.
-- **Testing discipline**: Tests accompany implementation. Contract
-  tests are mandatory for all cross-boundary interactions. Unit tests
-  are expected for non-trivial logic. Integration tests are required
-  when a feature spans multiple components.
+- **Testing discipline**: Every feature MUST include automated tests
+  that verify its behavior. No feature may be considered complete
+  without passing tests. Unit tests are MANDATORY for all business
+  logic (services, models, authorization). Integration tests are
+  MANDATORY when a feature spans multiple components or touches
+  database state. Contract tests are MANDATORY for all cross-boundary
+  interactions. The implementation task list MUST include explicit
+  test tasks. Test sources MUST compile and pass before merge.
 - **Code review**: All changes MUST be reviewed before merging to main.
   Reviews MUST verify compliance with this constitution.
 - **Commit hygiene**: Commits MUST be atomic and descriptive. One
@@ -226,4 +227,4 @@ Compliance:
 - Complexity beyond what a principle permits MUST be justified in the
   plan's "Complexity Tracking" table.
 
-**Version**: 1.1.0 | **Ratified**: 2026-02-09 | **Last Amended**: 2026-02-14
+**Version**: 1.1.1 | **Ratified**: 2026-02-09 | **Last Amended**: 2026-02-16

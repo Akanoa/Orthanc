@@ -10,8 +10,15 @@ stages:
 sbt:test:
   stage: test
   image: eclipse-temurin:21-jdk-alpine
+  services:
+    - name: docker:27-dind
+      alias: docker
   variables:
     SBT_VERSION: "1.10.7"
+    DOCKER_HOST: "tcp://docker:2375"
+    DOCKER_TLS_CERTDIR: ""
+    FF_NETWORK_PER_BUILD: "true"
+    TESTCONTAINERS_RYUK_DISABLED: "true"
   cache:
     key: sbt-ivy-cache
     paths:
@@ -20,7 +27,7 @@ sbt:test:
       - control-plane/target
       - control-plane/project/target
   before_script:
-    - apk add --no-cache bash curl git
+    - apk add --no-cache bash curl git docker-cli
     - |
       if ! command -v sbt >/dev/null 2>&1; then
         echo "Installing sbt ${SBT_VERSION}..."

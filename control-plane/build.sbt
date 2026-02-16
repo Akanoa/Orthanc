@@ -83,7 +83,9 @@ lazy val root = (project in file("."))
       "org.apache.pekko" %% "pekko-http-testkit" % PekkoHttpVersion % Test,
       "org.apache.pekko" %% "pekko-stream-testkit" % PekkoVersion % Test,
       "org.apache.pekko" %% "pekko-testkit" % PekkoVersion % Test,
-      "org.scalatest" %% "scalatest" % "3.2.19" % Test
+      "org.scalatest" %% "scalatest" % "3.2.19" % Test,
+      "com.dimafeng" %% "testcontainers-scala-scalatest" % "0.41.4" % Test,
+      "com.dimafeng" %% "testcontainers-scala-postgresql" % "0.41.4" % Test
     ),
 
     // ScalaPB proto codegen — generate Scala case classes from .proto files
