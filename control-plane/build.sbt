@@ -38,6 +38,9 @@ lazy val root = (project in file("."))
     ),
     buildInfoPackage := "com.orthanc.controlplane",
 
+    // Integration tests share a single PostgreSQL database — run sequentially
+    Test / parallelExecution := false,
+
     // Fork the JVM for `sbt run` so that Ctrl+C triggers a clean SIGTERM
     // instead of sbt interrupting its own background thread
     run / fork := true,
