@@ -1,5 +1,6 @@
 stages:
   - test
+  - e2e
   - verify
 
 # ---------------------------------------------------------------------------
@@ -33,6 +34,96 @@ sbt:test:
   rules:
     - changes:
         - control-plane/**/*
+
+# ---------------------------------------------------------------------------
+# E2E: WebAuthn passkey round-trip (Playwright + virtual authenticator)
+# ---------------------------------------------------------------------------
+
+e2e:webauthn:
+  stage: e2e
+  image: eclipse-temurin:21-jdk-noble
+  services:
+    - name: postgres:16-alpine
+      alias: postgres
+  variables:
+    SBT_VERSION: "1.10.7"
+    FF_NETWORK_PER_BUILD: "true"
+    POSTGRES_DB: orthanc
+    POSTGRES_USER: orthanc
+    POSTGRES_PASSWORD: orthanc
+    POSTGRESQL_ADDON_HOST: postgres
+    POSTGRESQL_ADDON_PORT: "5432"
+    POSTGRESQL_ADDON_DB: orthanc
+    POSTGRESQL_ADDON_USER: orthanc
+    POSTGRESQL_ADDON_PASSWORD: orthanc
+    ORTHANC_WEBAUTHN_RP_ID: localhost
+  cache:
+    - key: sbt-ivy-cache
+      paths:
+        - control-plane/.ivy2
+        - control-plane/.sbt
+        - control-plane/target
+        - control-plane/project/target
+    - key: e2e-node-modules
+      paths:
+        - e2e/node_modules
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq curl git nodejs npm postgresql-client > /dev/null 2>&1
+    # Install sbt
+    - |
+      if ! command -v sbt >/dev/null 2>&1; then
+        curl -fSL "https://github.com/sbt/sbt/releases/download/v${SBT_VERSION}/sbt-${SBT_VERSION}.tgz" | tar xz -C /usr/local
+        ln -s /usr/local/sbt/bin/sbt /usr/local/bin/sbt
+      fi
+    # Install Playwright + Chromium
+    - cd e2e && npm install && npx playwright install --with-deps chromium && cd ..
+  script:
+    # Compile first (heavy work) while PostgreSQL service stays idle
+    - (cd control-plane && sbt compile)
+    # Wait for PostgreSQL to be ready
+    - |
+      echo "Waiting for PostgreSQL..."
+      for i in $(seq 1 60); do
+        if pg_isready -h postgres -p 5432 -U orthanc > /dev/null 2>&1; then
+          echo "PostgreSQL is ready (after ${i}s)"
+          break
+        fi
+        if [ "$i" -eq 60 ]; then
+          echo "ERROR: PostgreSQL did not start within 60s"
+          exit 1
+        fi
+        sleep 1
+      done
+    # Start the pre-compiled control-plane in background
+    - (cd control-plane && sbt run) &
+    # Wait for the app to be ready (up to 120s)
+    - |
+      echo "Waiting for control-plane to start..."
+      for i in $(seq 1 120); do
+        if curl -sf http://localhost:8080/health > /dev/null 2>&1; then
+          echo "Control-plane is ready (after ${i}s)"
+          break
+        fi
+        if [ "$i" -eq 120 ]; then
+          echo "ERROR: Control-plane did not start within 120s"
+          exit 1
+        fi
+        sleep 1
+      done
+    # Run e2e tests
+    - (cd e2e && npx playwright test)
+  after_script:
+    - kill $(jobs -p) 2>/dev/null || true
+  artifacts:
+    when: on_failure
+    paths:
+      - e2e/test-results/
+      - e2e/playwright-report/
+    expire_in: 7 days
+  rules:
+    - changes:
+        - control-plane/**/*
+        - e2e/**/*
 
 # ---------------------------------------------------------------------------
 # TLA+ model checking (TLC)

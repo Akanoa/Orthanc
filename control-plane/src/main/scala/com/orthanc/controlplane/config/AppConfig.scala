@@ -3,10 +3,29 @@ package com.orthanc.controlplane.config
 import com.typesafe.config.Config
 import scala.concurrent.duration.{DurationLong, FiniteDuration}
 
+final case class DbConfig(
+    host: String,
+    port: Int,
+    name: String,
+    user: String,
+    password: String
+):
+  def jdbcUrl: String = s"jdbc:postgresql://$host:$port/$name"
+
+final case class WebAuthnConfig(
+    rpId: String,
+    rpName: String
+):
+  def origin: String =
+    if rpId == "localhost" then "http://localhost:8080"
+    else s"https://$rpId"
+
 final case class AppConfig(
-  httpHost: String,
-  httpPort: Int,
-  shutdownTimeout: FiniteDuration
+    httpHost: String,
+    httpPort: Int,
+    shutdownTimeout: FiniteDuration,
+    db: DbConfig,
+    webauthn: WebAuthnConfig
 )
 
 object AppConfig:
@@ -15,5 +34,16 @@ object AppConfig:
     AppConfig(
       httpHost = orthanc.getString("http.host"),
       httpPort = orthanc.getInt("http.port"),
-      shutdownTimeout = orthanc.getDuration("shutdown.timeout").toMillis.millis
+      shutdownTimeout = orthanc.getDuration("shutdown.timeout").toMillis.millis,
+      db = DbConfig(
+        host = orthanc.getString("db.host"),
+        port = orthanc.getInt("db.port"),
+        name = orthanc.getString("db.name"),
+        user = orthanc.getString("db.user"),
+        password = orthanc.getString("db.password")
+      ),
+      webauthn = WebAuthnConfig(
+        rpId = orthanc.getString("webauthn.rp-id"),
+        rpName = orthanc.getString("webauthn.rp-name")
+      )
     )
