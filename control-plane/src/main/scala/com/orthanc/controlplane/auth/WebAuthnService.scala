@@ -1,6 +1,11 @@
 package com.orthanc.controlplane.auth
 
 import com.orthanc.controlplane.config.WebAuthnConfig
+import com.orthanc.controlplane.model.{Account, Credential}
+import com.orthanc.controlplane.repository.{
+  AccountRepository,
+  CredentialRepository as CredRepo
+}
 import com.typesafe.scalalogging.LazyLogging
 import com.yubico.webauthn.{
   AssertionRequest,
@@ -18,16 +23,18 @@ import com.yubico.webauthn.data.{
   UserIdentity,
   UserVerificationRequirement
 }
+import scalikejdbc.*
 
 import java.security.SecureRandom
 import java.time.Instant
-import java.time.format.DateTimeFormatter
 import java.util.UUID
 
 class WebAuthnService(
     config: WebAuthnConfig,
-    identityRepository: IdentityRepository,
-    challengeStore: ChallengeStore
+    credentialStore: WebAuthnCredentialStore,
+    challengeStore: ChallengeStore,
+    accountRepository: AccountRepository,
+    credentialRepository: CredRepo
 ) extends LazyLogging:
 
   private val random = new SecureRandom()
@@ -41,25 +48,26 @@ class WebAuthnService(
   private val rp = RelyingParty
     .builder()
     .identity(rpIdentity)
-    .credentialRepository(identityRepository)
+    .credentialRepository(credentialStore)
     .origins(java.util.Set.of(config.origin))
     .build()
 
-  // --- Registration ---
+  // --- First-Time Registration (creates new Account + first Credential) ---
 
-  def beginRegistration(displayName: Option[String]): (String, String) =
+  def beginRegistration(): (String, String) =
     val userHandleBytes = new Array[Byte](64)
     random.nextBytes(userHandleBytes)
     val userHandle = new ByteArray(userHandleBytes)
 
-    val name = displayName.getOrElse(
-      s"Orthanc User ${DateTimeFormatter.ISO_INSTANT.format(Instant.now())}"
-    )
+    // Use a temporary placeholder for the Yubico UserIdentity name.
+    // Account UUID is assigned at finishRegistration; for beginRegistration
+    // we use a temporary ID since the account doesn't exist yet.
+    val tempId = UUID.randomUUID().toString
 
     val userIdentity = UserIdentity
       .builder()
-      .name(name)
-      .displayName(name)
+      .name(tempId)
+      .displayName(tempId)
       .id(userHandle)
       .build()
 
@@ -96,7 +104,6 @@ class WebAuthnService(
     val pkc = com.yubico.webauthn.data.PublicKeyCredential
       .parseRegistrationResponseJson(credentialJson)
 
-    // Reconstruct the creation options from stored JSON to validate against
     val creationOptions =
       com.yubico.webauthn.data.PublicKeyCredentialCreationOptions
         .fromJson(challengeData.requestJson)
@@ -109,24 +116,137 @@ class WebAuthnService(
         .build()
     )
 
-    val identityId = UUID.randomUUID()
     val userHandle = challengeData.userHandle
       .getOrElse(
         throw CeremonyException("Missing user handle in challenge data")
       )
 
-    identityRepository.insert(
-      id = identityId,
-      credentialId = result.getKeyId.getId,
-      publicKeyCose = result.getPublicKeyCose,
-      signCount = result.getSignatureCount,
-      userHandle = userHandle,
-      displayName = creationOptions.getUser.getDisplayName,
-      isDiscoverable = result.isDiscoverable.orElse(true)
+    val now = Instant.now()
+    val accountId = UUID.randomUUID()
+    val credentialId = UUID.randomUUID()
+
+    DB.localTx { implicit session =>
+      val account = Account(
+        id = accountId,
+        userHandle = userHandle.getBytes,
+        isActive = true,
+        createdAt = now,
+        updatedAt = now
+      )
+      accountRepository.insert(account)
+
+      val credential = Credential(
+        id = credentialId,
+        accountId = accountId,
+        credentialId = result.getKeyId.getId.getBytes,
+        publicKeyCose = result.getPublicKeyCose.getBytes,
+        signCount = result.getSignatureCount,
+        nickname = None,
+        isDiscoverable = result.isDiscoverable.orElse(true),
+        createdAt = now,
+        lastUsedAt = None
+      )
+      credentialRepository.insert(credential)
+    }
+
+    logger.info("Account registered: {}", accountId)
+    accountId
+
+  // --- Add Credential (authenticated user adding another passkey, FR-002) ---
+
+  def beginAddCredential(accountId: UUID): (String, String) =
+    val account = DB
+      .readOnly { implicit session =>
+        accountRepository.findById(accountId)
+      }
+      .getOrElse(throw CeremonyException("Account not found"))
+
+    val userHandle = new ByteArray(account.userHandle)
+
+    val userIdentity = UserIdentity
+      .builder()
+      .name(accountId.toString)
+      .displayName(accountId.toString)
+      .id(userHandle)
+      .build()
+
+    val options = rp.startRegistration(
+      StartRegistrationOptions
+        .builder()
+        .user(userIdentity)
+        .authenticatorSelection(
+          AuthenticatorSelectionCriteria
+            .builder()
+            .residentKey(ResidentKeyRequirement.PREFERRED)
+            .userVerification(UserVerificationRequirement.PREFERRED)
+            .build()
+        )
+        .build()
     )
 
-    logger.info("Identity registered: {}", identityId)
-    identityId
+    val browserJson = options.toCredentialsCreateJson()
+    val serverJson = options.toJson()
+    val challengeId = challengeStore.store(
+      challenge = options.getChallenge,
+      userHandle = Some(userHandle),
+      requestJson = serverJson
+    )
+
+    logger.debug(
+      "Add-credential ceremony started for account {}, challengeId={}",
+      accountId,
+      challengeId
+    )
+    (challengeId, browserJson)
+
+  def finishAddCredential(
+      accountId: UUID,
+      challengeId: String,
+      credentialJson: String
+  ): UUID =
+    val challengeData = challengeStore
+      .consume(challengeId)
+      .getOrElse(throw CeremonyException("Challenge expired or not found"))
+
+    val pkc = com.yubico.webauthn.data.PublicKeyCredential
+      .parseRegistrationResponseJson(credentialJson)
+
+    val creationOptions =
+      com.yubico.webauthn.data.PublicKeyCredentialCreationOptions
+        .fromJson(challengeData.requestJson)
+
+    val result = rp.finishRegistration(
+      FinishRegistrationOptions
+        .builder()
+        .request(creationOptions)
+        .response(pkc)
+        .build()
+    )
+
+    val now = Instant.now()
+    val credentialId = UUID.randomUUID()
+
+    DB.localTx { implicit session =>
+      val credential = Credential(
+        id = credentialId,
+        accountId = accountId,
+        credentialId = result.getKeyId.getId.getBytes,
+        publicKeyCose = result.getPublicKeyCose.getBytes,
+        signCount = result.getSignatureCount,
+        nickname = None,
+        isDiscoverable = result.isDiscoverable.orElse(true),
+        createdAt = now,
+        lastUsedAt = None
+      )
+      credentialRepository.insert(credential)
+    }
+
+    logger.info(
+      "Credential added to account {}: {}",
+      accountId,
+      credentialId
+    )
+    credentialId
 
   // --- Authentication ---
 
@@ -148,11 +268,11 @@ class WebAuthnService(
     logger.debug("Authentication ceremony started, challengeId={}", challengeId)
     (challengeId, optionsJson)
 
-  /** Returns (identityId, displayName) on successful authentication. */
+  /** Returns accountId on successful authentication. */
   def finishAuthentication(
       challengeId: String,
       credentialJson: String
-  ): (UUID, String) =
+  ): UUID =
     val challengeData = challengeStore
       .consume(challengeId)
       .getOrElse(throw CeremonyException("Challenge expired or not found"))
@@ -174,31 +294,24 @@ class WebAuthnService(
       throw CeremonyException("Authentication failed: assertion not verified")
 
     // Update sign count for cloning detection
-    identityRepository.updateSignCount(
+    credentialStore.updateSignCount(
       result.getCredential.getCredentialId,
       result.getSignatureCount
     )
 
-    // Look up the identity ID and display name from the DB
+    // Look up the account by user handle
     val userHandle = result.getCredential.getUserHandle
-    val (identityId, displayName) = findIdentityByUserHandle(userHandle)
+    val accountId = findAccountByUserHandle(userHandle)
 
-    logger.info("Identity authenticated: {}", identityId)
-    (identityId, displayName)
+    logger.info("Account authenticated: {}", accountId)
+    accountId
 
-  /** Get display name for a user handle. */
-  def getDisplayName(userHandle: ByteArray): String =
-    identityRepository.findDisplayName(userHandle).getOrElse("Unknown")
-
-  private def findIdentityByUserHandle(userHandle: ByteArray): (UUID, String) =
-    import scalikejdbc.*
+  private def findAccountByUserHandle(userHandle: ByteArray): UUID =
     DB.readOnly { implicit session =>
-      sql"SELECT id, display_name FROM identities WHERE user_handle = ${userHandle.getBytes}"
-        .map(rs =>
-          (UUID.fromString(rs.string("id")), rs.string("display_name"))
-        )
+      sql"SELECT id FROM accounts WHERE user_handle = ${userHandle.getBytes}"
+        .map(rs => UUID.fromString(rs.string("id")))
         .single
         .apply()
-    }.getOrElse(throw CeremonyException("Identity not found for user handle"))
+    }.getOrElse(throw CeremonyException("Account not found for user handle"))
 
 case class CeremonyException(message: String) extends RuntimeException(message)

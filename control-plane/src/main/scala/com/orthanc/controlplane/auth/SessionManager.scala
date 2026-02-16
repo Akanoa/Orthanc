@@ -10,8 +10,7 @@ import java.util.concurrent.ConcurrentHashMap
 import scala.jdk.CollectionConverters.*
 
 final case class SessionData(
-    identityId: UUID,
-    displayName: String,
+    accountId: UUID,
     createdAt: Instant,
     expiresAt: Instant
 )
@@ -21,7 +20,7 @@ class SessionManager extends LazyLogging:
   private val random = new SecureRandom()
   private val SessionDurationHours = 24L
 
-  def create(identityId: UUID, displayName: String): String =
+  def create(accountId: UUID): String =
     val tokenBytes = new Array[Byte](32) // 256 bits
     random.nextBytes(tokenBytes)
     val token = Base64.getUrlEncoder.withoutPadding().encodeToString(tokenBytes)
@@ -29,13 +28,12 @@ class SessionManager extends LazyLogging:
     sessions.put(
       token,
       SessionData(
-        identityId = identityId,
-        displayName = displayName,
+        accountId = accountId,
         createdAt = now,
         expiresAt = now.plus(SessionDurationHours, ChronoUnit.HOURS)
       )
     )
-    logger.debug("Session created for identity {}", identityId)
+    logger.debug("Session created for account {}", accountId)
     token
 
   def validate(token: String): Option[SessionData] =

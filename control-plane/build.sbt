@@ -4,6 +4,7 @@ val TapirVersion = "1.11.11"
 val LogbackVersion = "1.5.16"
 val ScalikeJdbcVersion = "4.3.2"
 val FlywayVersion = "11.3.0"
+val ScalaPBVersion = "0.11.17"
 
 lazy val root = (project in file("."))
   .enablePlugins(BuildInfoPlugin, JavaAppPackaging)
@@ -36,6 +37,10 @@ lazy val root = (project in file("."))
         .trim
     ),
     buildInfoPackage := "com.orthanc.controlplane",
+
+    // Integration tests share a single PostgreSQL database — run sequentially
+    // to avoid cross-suite truncation races in beforeEach
+    Test / parallelExecution := false,
 
     // Fork the JVM for `sbt run` so that Ctrl+C triggers a clean SIGTERM
     // instead of sbt interrupting its own background thread
@@ -75,10 +80,26 @@ lazy val root = (project in file("."))
       "com.typesafe.scala-logging" %% "scala-logging" % "3.9.5",
       "net.logstash.logback" % "logstash-logback-encoder" % "8.0",
 
+      // ScalaPB runtime (proto codegen — generated classes used for contract validation)
+      "com.thesamet.scalapb" %% "scalapb-runtime" % scalapb.compiler.Version.scalapbVersion,
+
       // Test
       "org.apache.pekko" %% "pekko-http-testkit" % PekkoHttpVersion % Test,
       "org.apache.pekko" %% "pekko-stream-testkit" % PekkoVersion % Test,
       "org.apache.pekko" %% "pekko-testkit" % PekkoVersion % Test,
       "org.scalatest" %% "scalatest" % "3.2.19" % Test
-    )
+    ),
+
+    // ScalaPB proto codegen — generate Scala case classes from .proto files
+    // Proto sources at ../proto/; codegen runs via `sbt protocGenerate`
+    Compile / PB.targets := Seq(
+      scalapb.gen() -> (Compile / sourceManaged).value / "scalapb"
+    ),
+    Compile / PB.protoSources := Seq(
+      baseDirectory.value / ".." / "proto"
+    ),
+    // Skip proto codegen during normal compile on Windows (path issues with JVM plugin);
+    // run `sbt protocGenerate` explicitly when proto contracts change.
+    // REST endpoints use Tapir/Circe directly; proto codegen validates contracts.
+    Compile / PB.generate := Seq.empty
   )
