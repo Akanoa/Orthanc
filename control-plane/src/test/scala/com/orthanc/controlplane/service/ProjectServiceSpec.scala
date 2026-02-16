@@ -13,8 +13,6 @@ import java.util.UUID
 
 class ProjectServiceSpec extends PostgresSpec:
 
-  override protected def createEnrollmentBaseTables: Boolean = true
-
   private val projectRepository = ProjectRepository()
   private val membershipRepository = MembershipRepository()
   private val auditRepository = AuditRepository()

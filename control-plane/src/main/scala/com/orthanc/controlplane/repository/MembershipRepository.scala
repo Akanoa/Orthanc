@@ -30,12 +30,12 @@ class MembershipRepository:
   def insert(membership: TenantMembership)(using DBSession): Unit =
     sql"""INSERT INTO tenant_memberships (id, account_id, tenant_id, role, display_name, joined_at, role_changed_at)
           VALUES (${membership.id.toString}::uuid, ${membership.accountId.toString}::uuid,
-                  ${membership.tenantId.toString}::uuid, ${membership.role.toString},
+                  ${membership.tenantId.toString}::uuid, ${membership.role.toString.toUpperCase},
                   ${membership.displayName}, ${membership.joinedAt}, ${membership.roleChangedAt})""".update
       .apply()
 
   def updateRole(id: UUID, role: TenantRole)(using DBSession): Int =
-    sql"UPDATE tenant_memberships SET role = ${role.toString}, role_changed_at = now() WHERE id = ${id.toString}::uuid".update
+    sql"UPDATE tenant_memberships SET role = ${role.toString.toUpperCase}, role_changed_at = now() WHERE id = ${id.toString}::uuid".update
       .apply()
 
   def updateDisplayName(

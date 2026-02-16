@@ -14,8 +14,6 @@ import java.util.UUID
 
 class TenantServiceSpec extends PostgresSpec:
 
-  override protected def createEnrollmentBaseTables: Boolean = true
-
   private val tenantRepository = TenantRepository()
   private val membershipRepository = MembershipRepository()
   private val projectRepository = ProjectRepository()

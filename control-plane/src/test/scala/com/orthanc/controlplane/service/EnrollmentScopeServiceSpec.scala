@@ -8,8 +8,6 @@ import java.util.UUID
 
 class EnrollmentScopeServiceSpec extends PostgresSpec:
 
-  override protected def createEnrollmentBaseTables: Boolean = true
-
   private val auditRepository = AuditRepository()
   private val service = EnrollmentScopeService(auditRepository)
 

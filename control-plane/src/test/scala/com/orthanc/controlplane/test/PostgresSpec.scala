@@ -11,68 +11,38 @@ import scalikejdbc.{
   LoggingSQLAndTimeSettings
 }
 
-/** Base trait for integration tests that need a real PostgreSQL database.
+/** One-time database setup shared across all integration test suites.
   *
-  * Connects to an external PostgreSQL instance configured via environment
-  * variables (with defaults for local development). In CI, a postgres:16-alpine
-  * service container provides the database.
-  *
-  * Environment variables:
-  *   - TEST_DB_HOST (default: localhost)
-  *   - TEST_DB_PORT (default: 5432)
-  *   - TEST_DB_NAME (default: orthanc_test)
-  *   - TEST_DB_USER (default: orthanc)
-  *   - TEST_DB_PASSWORD (default: orthanc)
+  * Runs Flyway clean + migrate exactly once per JVM. Subsequent suites reuse
+  * the already-migrated schema, avoiding "non-empty schema" errors and
+  * duplicate table creation races.
   */
-trait PostgresSpec
-    extends AnyWordSpec
-    with Matchers
-    with BeforeAndAfterEach
-    with BeforeAndAfterAll:
+object PostgresSetup:
+  @volatile private var migrated = false
 
-  private val dbHost =
-    sys.env.getOrElse("TEST_DB_HOST", "localhost")
-  private val dbPort =
-    sys.env.getOrElse("TEST_DB_PORT", "5432")
-  private val dbName =
-    sys.env.getOrElse("TEST_DB_NAME", "orthanc_test")
-  private val dbUser =
-    sys.env.getOrElse("TEST_DB_USER", "orthanc")
-  private val dbPassword =
-    sys.env.getOrElse("TEST_DB_PASSWORD", "orthanc")
+  private val dbHost = sys.env.getOrElse("TEST_DB_HOST", "localhost")
+  private val dbPort = sys.env.getOrElse("TEST_DB_PORT", "5432")
+  private val dbName = sys.env.getOrElse("TEST_DB_NAME", "orthanc_test")
+  private val dbUser = sys.env.getOrElse("TEST_DB_USER", "orthanc")
+  private val dbPassword = sys.env.getOrElse("TEST_DB_PASSWORD", "orthanc")
+  val jdbcUrl: String = s"jdbc:postgresql://$dbHost:$dbPort/$dbName"
+  val user: String = dbUser
+  val password: String = dbPassword
 
-  private val jdbcUrl =
-    s"jdbc:postgresql://$dbHost:$dbPort/$dbName"
+  def ensureMigrated(): Unit = synchronized {
+    if !migrated then
+      ConnectionPool.singleton(jdbcUrl, dbUser, dbPassword)
 
-  /** Whether to create ADR-0017 enrollment base tables before Flyway runs.
-    * Override to true in specs that test enrollment features.
-    */
-  protected def createEnrollmentBaseTables: Boolean = false
+      val flyway = Flyway
+        .configure()
+        .dataSource(jdbcUrl, dbUser, dbPassword)
+        .locations("classpath:db/migration")
+        .cleanDisabled(false)
+        .load()
 
-  override def beforeAll(): Unit =
-    super.beforeAll()
+      flyway.clean()
 
-    // Suppress ScalikeJDBC SQL logging in tests
-    GlobalSettings.loggingSQLAndTime = LoggingSQLAndTimeSettings(
-      enabled = false
-    )
-
-    ConnectionPool.singleton(jdbcUrl, dbUser, dbPassword)
-
-    val flyway = Flyway
-      .configure()
-      .dataSource(jdbcUrl, dbUser, dbPassword)
-      .locations("classpath:db/migration")
-      .cleanDisabled(false)
-      .load()
-
-    // Clean the database first to ensure a fresh state.
-    // Multiple test suites share the same DB and run in unpredictable order,
-    // so we must wipe everything (including stale flyway_schema_history) before migrating.
-    flyway.clean()
-
-    // Create ADR-0017 base tables if needed (before Flyway, so V007 can ALTER them)
-    if createEnrollmentBaseTables then
+      // Create ADR-0017 enrollment base tables before Flyway so V007 can ALTER them
       DB.autoCommit { implicit session =>
         scalikejdbc
           .SQL("""
@@ -94,29 +64,48 @@ trait PostgresSpec
           .apply()
       }
 
-    flyway.migrate()
+      flyway.migrate()
+      migrated = true
+  }
+
+/** Base trait for integration tests that need a real PostgreSQL database.
+  *
+  * Connects to an external PostgreSQL instance configured via environment
+  * variables (with defaults for local development). In CI, a postgres:16-alpine
+  * service container provides the database.
+  *
+  * Environment variables:
+  *   - TEST_DB_HOST (default: localhost)
+  *   - TEST_DB_PORT (default: 5432)
+  *   - TEST_DB_NAME (default: orthanc_test)
+  *   - TEST_DB_USER (default: orthanc)
+  *   - TEST_DB_PASSWORD (default: orthanc)
+  */
+trait PostgresSpec
+    extends AnyWordSpec
+    with Matchers
+    with BeforeAndAfterEach
+    with BeforeAndAfterAll:
+
+  override def beforeAll(): Unit =
+    super.beforeAll()
+
+    GlobalSettings.loggingSQLAndTime = LoggingSQLAndTimeSettings(
+      enabled = false
+    )
+
+    PostgresSetup.ensureMigrated()
 
   override def beforeEach(): Unit =
     super.beforeEach()
     DB.autoCommit { implicit session =>
-      // Truncate in FK-safe order
       scalikejdbc
         .SQL(
           """TRUNCATE audit_entries, invitations, projects,
-             tenant_memberships, tenants, credentials, accounts
+             tenant_memberships, tenants, credentials, accounts,
+             enrollment_tokens, node_registrations
              CASCADE"""
         )
         .execute
         .apply()
-
-      // Also truncate enrollment tables if they exist
-      if createEnrollmentBaseTables then
-        scalikejdbc
-          .SQL("TRUNCATE enrollment_tokens, node_registrations CASCADE")
-          .execute
-          .apply()
     }
-
-  override def afterAll(): Unit =
-    ConnectionPool.closeAll()
-    super.afterAll()
