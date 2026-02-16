@@ -1,12 +1,9 @@
 package com.orthanc.controlplane.test
 
-import com.dimafeng.testcontainers.PostgreSQLContainer
-import com.dimafeng.testcontainers.scalatest.TestContainerForAll
 import org.flywaydb.core.Flyway
 import org.scalatest.{BeforeAndAfterAll, BeforeAndAfterEach}
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
-import org.testcontainers.utility.DockerImageName
 import scalikejdbc.{
   ConnectionPool,
   DB,
@@ -16,42 +13,51 @@ import scalikejdbc.{
 
 /** Base trait for integration tests that need a real PostgreSQL database.
   *
-  * Spins up a PostgreSQL 16 container via Testcontainers, runs all Flyway
-  * migrations, and truncates tables between tests for isolation.
+  * Connects to an external PostgreSQL instance configured via environment
+  * variables (with defaults for local development). In CI, a postgres:16-alpine
+  * service container provides the database.
+  *
+  * Environment variables:
+  *   - TEST_DB_HOST (default: localhost)
+  *   - TEST_DB_PORT (default: 5432)
+  *   - TEST_DB_NAME (default: orthanc_test)
+  *   - TEST_DB_USER (default: orthanc)
+  *   - TEST_DB_PASSWORD (default: orthanc)
   */
 trait PostgresSpec
     extends AnyWordSpec
     with Matchers
-    with TestContainerForAll
     with BeforeAndAfterEach
     with BeforeAndAfterAll:
 
-  override val containerDef: PostgreSQLContainer.Def =
-    PostgreSQLContainer.Def(
-      dockerImageName = DockerImageName.parse("postgres:16-alpine"),
-      databaseName = "orthanc_test",
-      username = "test",
-      password = "test"
-    )
+  private val dbHost =
+    sys.env.getOrElse("TEST_DB_HOST", "localhost")
+  private val dbPort =
+    sys.env.getOrElse("TEST_DB_PORT", "5432")
+  private val dbName =
+    sys.env.getOrElse("TEST_DB_NAME", "orthanc_test")
+  private val dbUser =
+    sys.env.getOrElse("TEST_DB_USER", "orthanc")
+  private val dbPassword =
+    sys.env.getOrElse("TEST_DB_PASSWORD", "orthanc")
+
+  private val jdbcUrl =
+    s"jdbc:postgresql://$dbHost:$dbPort/$dbName"
 
   /** Whether to create ADR-0017 enrollment base tables before Flyway runs.
     * Override to true in specs that test enrollment features.
     */
   protected def createEnrollmentBaseTables: Boolean = false
 
-  override def afterContainersStart(container: PostgreSQLContainer): Unit =
-    super.afterContainersStart(container)
+  override def beforeAll(): Unit =
+    super.beforeAll()
 
     // Suppress ScalikeJDBC SQL logging in tests
     GlobalSettings.loggingSQLAndTime = LoggingSQLAndTimeSettings(
       enabled = false
     )
 
-    ConnectionPool.singleton(
-      container.jdbcUrl,
-      container.username,
-      container.password
-    )
+    ConnectionPool.singleton(jdbcUrl, dbUser, dbPassword)
 
     // Create ADR-0017 base tables if needed (before Flyway, so V007 can ALTER them)
     if createEnrollmentBaseTables then
@@ -78,7 +84,7 @@ trait PostgresSpec
 
     val flyway = Flyway
       .configure()
-      .dataSource(container.jdbcUrl, container.username, container.password)
+      .dataSource(jdbcUrl, dbUser, dbPassword)
       .locations("classpath:db/migration")
       .load()
     flyway.migrate()

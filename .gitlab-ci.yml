@@ -11,14 +11,19 @@ sbt:test:
   stage: test
   image: eclipse-temurin:21-jdk-alpine
   services:
-    - name: docker:27-dind
-      alias: docker
+    - name: postgres:16-alpine
+      alias: postgres
   variables:
     SBT_VERSION: "1.10.7"
-    DOCKER_HOST: "tcp://docker:2375"
-    DOCKER_TLS_CERTDIR: ""
     FF_NETWORK_PER_BUILD: "true"
-    TESTCONTAINERS_RYUK_DISABLED: "true"
+    POSTGRES_DB: orthanc_test
+    POSTGRES_USER: orthanc
+    POSTGRES_PASSWORD: orthanc
+    TEST_DB_HOST: postgres
+    TEST_DB_PORT: "5432"
+    TEST_DB_NAME: orthanc_test
+    TEST_DB_USER: orthanc
+    TEST_DB_PASSWORD: orthanc
   cache:
     key: sbt-ivy-cache
     paths:
@@ -27,7 +32,7 @@ sbt:test:
       - control-plane/target
       - control-plane/project/target
   before_script:
-    - apk add --no-cache bash curl git docker-cli
+    - apk add --no-cache bash curl git postgresql-client
     - |
       if ! command -v sbt >/dev/null 2>&1; then
         echo "Installing sbt ${SBT_VERSION}..."
@@ -35,6 +40,20 @@ sbt:test:
         ln -s /usr/local/sbt/bin/sbt /usr/local/bin/sbt
       fi
     - sbt --version
+    # Wait for PostgreSQL to be ready
+    - |
+      echo "Waiting for PostgreSQL..."
+      for i in $(seq 1 60); do
+        if pg_isready -h postgres -p 5432 -U orthanc > /dev/null 2>&1; then
+          echo "PostgreSQL is ready (after ${i}s)"
+          break
+        fi
+        if [ "$i" -eq 60 ]; then
+          echo "ERROR: PostgreSQL did not start within 60s"
+          exit 1
+        fi
+        sleep 1
+      done
   script:
     - cd control-plane
     - sbt test
