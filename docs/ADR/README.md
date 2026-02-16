@@ -60,6 +60,7 @@ reused. If a decision is reversed, the original ADR is marked
 | [0020](0020-human-workflow-interaction.md) | Human-Workflow Interaction | Accepted |
 | [0021](0021-agent-git-interaction.md) | Agent-Git Interaction | Accepted |
 | [0022](0022-formal-verification-tooling.md) | Formal Verification Tooling | Accepted |
+| [0023](0023-account-tenancy-rbac.md) | Account Management, Tenancy, and Role-Based Access Control | Proposed |
 
 ## Agent Interaction Model
 
@@ -389,6 +390,37 @@ Control Plane (Scala/Pekko)
 | `uruk_task.proto` | `orthanc.uruk.v1` | Extended | `WorkspaceConfig` (field 20) on `AssignTaskRequest` |
 | `uruk_execution.proto` | `orthanc.uruk.v1` | Extended | `GitStepResult` (field 7) on `StepCompletionReport` |
 | `uruk_observability.proto` | `orthanc.uruk.v1` | Extended | `EVENT_TYPE_GIT_OPERATION = 24` |
+
+## Account Management, Tenancy & RBAC
+
+ADR-0023 defines the organizational model: how users are represented,
+how work is grouped, and how access is controlled.
+
+### Architecture
+
+```
+ADR-0023: Account Management, Tenancy, and RBAC
+  └─ Account entity: decoupled from passkey credentials (1:N)
+  └─ Tenant: top-level isolation boundary for projects, users, nodes
+  └─ 4-role RBAC: Owner > Admin > Member > Viewer (code-defined enum)
+  └─ Invitation system: pull-based, no tokens, partial unique index
+  └─ Two-tier node enrollment: tenant-level + project-level scoping
+  └─ Audit trail: all lifecycle events (append-only)
+  └─ Depends on ADR-0005 (PostgreSQL, Flyway migrations)
+  └─ Depends on ADR-0007 (passkey auth, CredentialRepository)
+  └─ Depends on ADR-0017 (node enrollment, project entity)
+```
+
+### Key Decisions
+
+| Topic | Decision | ADR Section |
+|-------|----------|-------------|
+| Account model | Separate accounts + credentials tables (1:N) | §1 |
+| Tenant isolation | Application-level WHERE clauses (not RLS) | §2 |
+| RBAC implementation | Code-defined enum permissions, service-layer auth | §3 |
+| Invitation flow | Authenticated pull-based (no email, no tokens) | §4 |
+| Node enrollment scope | TENANT or PROJECT discriminator on existing tables | §6 |
+| Tenant-scoped mTLS | Single tenant cert + app-layer project validation | §6 |
 
 ## ADR Pre-Merge Checklist
 
