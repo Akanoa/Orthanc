@@ -45,12 +45,11 @@ e2e:webauthn:
   services:
     - name: postgres:16-alpine
       alias: postgres
-      variables:
-        POSTGRES_DB: orthanc
-        POSTGRES_USER: orthanc
-        POSTGRES_PASSWORD: orthanc
   variables:
     SBT_VERSION: "1.10.7"
+    POSTGRES_DB: orthanc
+    POSTGRES_USER: orthanc
+    POSTGRES_PASSWORD: orthanc
     POSTGRESQL_ADDON_HOST: postgres
     POSTGRESQL_ADDON_PORT: "5432"
     POSTGRESQL_ADDON_DB: orthanc
