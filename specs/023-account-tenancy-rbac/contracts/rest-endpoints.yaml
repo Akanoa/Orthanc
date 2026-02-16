@@ -1,0 +1,180 @@
+# REST API Endpoints — Account Management, Tenancy & RBAC
+#
+# Human-facing REST API (Pekko HTTP + Tapir).
+# All endpoints require authenticated session.
+# Tenant-scoped endpoints use tenant_id in URL path (stateless, no server-side tenant state).
+
+# ─── Account Management ───
+
+# GET /api/v1/account
+#   Auth: session
+#   Response: 200 Account
+#   Description: Get current user's account details.
+
+# POST /api/v1/account/deactivate
+#   Auth: session
+#   Response: 204
+#   Errors: 409 (sole Owner of a tenant)
+#   Description: Soft-delete account.
+
+# GET /api/v1/account/credentials
+#   Auth: session
+#   Response: 200 [Credential]
+
+# PUT /api/v1/account/credentials/{credential_id}
+#   Auth: session
+#   Body: { nickname: string? }
+#   Response: 200 Credential
+#   Errors: 404
+
+# DELETE /api/v1/account/credentials/{credential_id}
+#   Auth: session
+#   Response: 204
+#   Errors: 404, 409 (last credential)
+
+# ─── Tenant Management ───
+
+# POST /api/v1/tenants
+#   Auth: session
+#   Body: { name: string }
+#   Response: 201 Tenant
+#   Errors: 409 (name taken)
+
+# GET /api/v1/tenants
+#   Auth: session
+#   Response: 200 [Tenant]
+
+# GET /api/v1/tenants/{tenant_id}
+#   Auth: session + membership
+#   Response: 200 Tenant
+#   Errors: 404
+
+# PUT /api/v1/tenants/{tenant_id}
+#   Auth: session + Owner
+#   Body: { name: string }
+#   Response: 200 Tenant
+#   Errors: 403, 404, 409
+
+# DELETE /api/v1/tenants/{tenant_id}
+#   Auth: session + Owner
+#   Response: 204
+#   Errors: 403, 404, 409 (active projects/nodes)
+
+# ─── Invitations ───
+
+# POST /api/v1/tenants/{tenant_id}/invitations
+#   Auth: session + Owner/Admin
+#   Body: { invitee_account_id: UUID }
+#   Response: 201 Invitation
+#   Errors: 403, 404 (invitee not found), 409 (already member or pending)
+
+# GET /api/v1/tenants/{tenant_id}/invitations
+#   Auth: session + Owner/Admin
+#   Query: ?state=PENDING
+#   Response: 200 [Invitation]
+
+# DELETE /api/v1/tenants/{tenant_id}/invitations/{invitation_id}
+#   Auth: session + Owner/Admin
+#   Response: 204
+#   Errors: 403, 404, 409 (not PENDING)
+
+# GET /api/v1/invitations
+#   Auth: session
+#   Query: ?state=PENDING
+#   Response: 200 [Invitation]
+#   Description: List current user's invitations (invitee view).
+
+# POST /api/v1/invitations/{invitation_id}/accept
+#   Auth: session (must be invitee)
+#   Response: 200 TenantMembership
+#   Errors: 403, 404, 409 (expired/not PENDING)
+
+# POST /api/v1/invitations/{invitation_id}/decline
+#   Auth: session (must be invitee)
+#   Response: 204
+#   Errors: 403, 404, 409
+
+# ─── Tenant Members ───
+
+# GET /api/v1/tenants/{tenant_id}/members
+#   Auth: session + membership
+#   Response: 200 [TenantMembership]
+
+# PUT /api/v1/tenants/{tenant_id}/members/{account_id}/role
+#   Auth: session + Owner/Admin (with constraints)
+#   Body: { role: "OWNER"|"ADMIN"|"MEMBER"|"VIEWER" }
+#   Response: 200 TenantMembership
+#   Errors: 403, 404, 409 (sole Owner)
+
+# PUT /api/v1/tenants/{tenant_id}/members/me/display-name
+#   Auth: session + membership
+#   Body: { display_name: string? }
+#   Response: 200 TenantMembership
+#   Description: Update own display name within this tenant. Nullable.
+
+# DELETE /api/v1/tenants/{tenant_id}/members/{account_id}
+#   Auth: session + Owner/Admin
+#   Response: 204
+#   Errors: 403, 404, 409 (sole Owner)
+
+# POST /api/v1/tenants/{tenant_id}/leave
+#   Auth: session + membership
+#   Response: 204
+#   Errors: 409 (sole Owner)
+
+# ─── Projects ───
+
+# POST /api/v1/tenants/{tenant_id}/projects
+#   Auth: session + Member/Admin/Owner
+#   Body: { name: string }
+#   Response: 201 Project
+#   Errors: 403, 409 (name conflict in tenant)
+
+# GET /api/v1/tenants/{tenant_id}/projects
+#   Auth: session + membership
+#   Response: 200 [Project]
+
+# GET /api/v1/projects/{project_id}
+#   Auth: session + membership in project's tenant
+#   Response: 200 Project
+#   Errors: 404
+
+# PUT /api/v1/projects/{project_id}
+#   Auth: session + project owner OR Admin/Owner
+#   Body: { name: string }
+#   Response: 200 Project
+#   Errors: 403, 404, 409
+
+# DELETE /api/v1/projects/{project_id}
+#   Auth: session + project owner OR Admin/Owner
+#   Response: 204
+#   Errors: 403, 404
+
+# ─── Enrollment Tokens (extends ADR-0017) ───
+
+# POST /api/v1/tenants/{tenant_id}/enrollment-tokens
+#   Auth: session + Admin/Owner
+#   Body: { resource_envelope, usage_mode, expires_in_hours }
+#   Response: 201 { token, token_id, enrollment_scope: "TENANT" }
+#   Errors: 403
+
+# POST /api/v1/projects/{project_id}/enrollment-tokens
+#   Auth: session + project owner OR Admin/Owner
+#   Body: { resource_envelope, usage_mode, expires_in_hours }
+#   Response: 201 { token, token_id, enrollment_scope: "PROJECT" }
+#   Errors: 403
+
+# ─── Node Scope Management ───
+
+# POST /api/v1/nodes/{node_id}/narrow-scope
+#   Auth: session + Admin/Owner in node's tenant
+#   Body: { project_id: UUID }
+#   Response: 200 NodeRegistration
+#   Errors: 403, 404, 409 (already project-scoped)
+
+# ─── Audit Trail ───
+
+# GET /api/v1/tenants/{tenant_id}/audit
+#   Auth: session + Admin/Owner
+#   Query: ?resource_type=PROJECT&action=PROJECT_CREATED&limit=50&offset=0
+#   Response: 200 { entries: [AuditEntry], total: int }

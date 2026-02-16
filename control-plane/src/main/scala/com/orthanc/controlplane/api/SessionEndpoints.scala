@@ -16,8 +16,7 @@ import java.util.UUID
 import scala.concurrent.{ExecutionContext, Future}
 
 final case class SessionInfo(
-    identityId: UUID,
-    displayName: String,
+    accountId: UUID,
     expiresAt: Instant
 )
 object SessionInfo:
@@ -55,7 +54,7 @@ class SessionEndpoints(
           maybeCookie.flatMap(sessionManager.validate) match
             case Some(data) =>
               Right(
-                SessionInfo(data.identityId, data.displayName, data.expiresAt)
+                SessionInfo(data.accountId, data.expiresAt)
               )
             case None =>
               Left(ErrorResponse(401, "Unauthorized", "Not authenticated"))

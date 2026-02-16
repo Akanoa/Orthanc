@@ -1,0 +1,241 @@
+// Tenancy Service — gRPC contract for tenant, membership, invitation, project management
+// Control-plane internal. Node agents do NOT use this service.
+
+syntax = "proto3";
+
+package orthanc.tenancy.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "com.orthanc.proto.tenancy.v1";
+
+// ─── Tenant Management ───
+
+service TenantService {
+  rpc CreateTenant(CreateTenantRequest) returns (Tenant);
+  rpc GetTenant(GetTenantRequest) returns (Tenant);
+  rpc ListTenants(ListTenantsRequest) returns (ListTenantsResponse);
+  rpc UpdateTenant(UpdateTenantRequest) returns (Tenant);
+  rpc DeleteTenant(DeleteTenantRequest) returns (DeleteTenantResponse);
+}
+
+// ─── Membership & Invitations ───
+
+service MembershipService {
+  rpc InviteUser(InviteUserRequest) returns (Invitation);
+  rpc ListMyInvitations(ListMyInvitationsRequest) returns (ListInvitationsResponse);
+  rpc ListTenantInvitations(ListTenantInvitationsRequest) returns (ListInvitationsResponse);
+  rpc AcceptInvitation(AcceptInvitationRequest) returns (TenantMembership);
+  rpc DeclineInvitation(DeclineInvitationRequest) returns (DeclineInvitationResponse);
+  rpc RevokeInvitation(RevokeInvitationRequest) returns (RevokeInvitationResponse);
+  rpc ListMembers(ListMembersRequest) returns (ListMembersResponse);
+  rpc ChangeMemberRole(ChangeMemberRoleRequest) returns (TenantMembership);
+  rpc UpdateMemberDisplayName(UpdateMemberDisplayNameRequest) returns (TenantMembership);
+  rpc RemoveMember(RemoveMemberRequest) returns (RemoveMemberResponse);
+  rpc LeaveTenant(LeaveTenantRequest) returns (LeaveTenantResponse);
+}
+
+// ─── Project Management ───
+
+service ProjectService {
+  rpc CreateProject(CreateProjectRequest) returns (Project);
+  rpc GetProject(GetProjectRequest) returns (Project);
+  rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse);
+  rpc UpdateProject(UpdateProjectRequest) returns (Project);
+  rpc DeleteProject(DeleteProjectRequest) returns (DeleteProjectResponse);
+}
+
+// ─── Enums ───
+
+enum TenantRole {
+  TENANT_ROLE_UNSPECIFIED = 0;
+  TENANT_ROLE_OWNER = 1;
+  TENANT_ROLE_ADMIN = 2;
+  TENANT_ROLE_MEMBER = 3;
+  TENANT_ROLE_VIEWER = 4;
+}
+
+enum InvitationState {
+  INVITATION_STATE_UNSPECIFIED = 0;
+  INVITATION_STATE_PENDING = 1;
+  INVITATION_STATE_ACCEPTED = 2;
+  INVITATION_STATE_DECLINED = 3;
+  INVITATION_STATE_EXPIRED = 4;
+  INVITATION_STATE_REVOKED = 5;
+}
+
+enum EnrollmentScope {
+  ENROLLMENT_SCOPE_UNSPECIFIED = 0;
+  ENROLLMENT_SCOPE_PROJECT = 1;
+  ENROLLMENT_SCOPE_TENANT = 2;
+}
+
+// ─── Resource Messages ───
+
+message Tenant {
+  string id = 1;
+  string name = 2;
+  string created_by = 3;
+  google.protobuf.Timestamp created_at = 4;
+  google.protobuf.Timestamp updated_at = 5;
+  int32 member_count = 6;
+  int32 project_count = 7;
+}
+
+message TenantMembership {
+  string id = 1;
+  string account_id = 2;
+  string tenant_id = 3;
+  string display_name = 4; // Nullable tenant-local alias
+  TenantRole role = 5;
+  google.protobuf.Timestamp joined_at = 6;
+  google.protobuf.Timestamp role_changed_at = 7;
+}
+
+message Invitation {
+  string id = 1;
+  string tenant_id = 2;
+  string tenant_name = 3; // Denormalized for invitee listing
+  string inviter_id = 4;
+  string invitee_id = 5;
+  InvitationState state = 6;
+  google.protobuf.Timestamp created_at = 7;
+  google.protobuf.Timestamp expires_at = 8;
+  google.protobuf.Timestamp responded_at = 9;
+}
+
+message Project {
+  string id = 1;
+  string tenant_id = 2;
+  string name = 3;
+  string owner_id = 4;
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp updated_at = 6;
+  int32 node_count = 7;
+}
+
+// ─── Tenant Requests ───
+
+message CreateTenantRequest {
+  string name = 1;
+}
+
+message GetTenantRequest {
+  string tenant_id = 1;
+}
+
+message ListTenantsRequest {}
+
+message ListTenantsResponse {
+  repeated Tenant tenants = 1;
+}
+
+message UpdateTenantRequest {
+  string tenant_id = 1;
+  string name = 2;
+}
+
+message DeleteTenantRequest {
+  string tenant_id = 1;
+}
+
+message DeleteTenantResponse {}
+
+// ─── Membership Requests ───
+
+message InviteUserRequest {
+  string tenant_id = 1;
+  string invitee_account_id = 2; // UUID — invite by account ID only
+}
+
+message ListMyInvitationsRequest {
+  InvitationState state_filter = 1; // 0 = all
+}
+
+message ListTenantInvitationsRequest {
+  string tenant_id = 1;
+  InvitationState state_filter = 2;
+}
+
+message ListInvitationsResponse {
+  repeated Invitation invitations = 1;
+}
+
+message AcceptInvitationRequest {
+  string invitation_id = 1;
+}
+
+message DeclineInvitationRequest {
+  string invitation_id = 1;
+}
+
+message DeclineInvitationResponse {}
+
+message RevokeInvitationRequest {
+  string invitation_id = 1;
+}
+
+message RevokeInvitationResponse {}
+
+message ListMembersRequest {
+  string tenant_id = 1;
+}
+
+message ListMembersResponse {
+  repeated TenantMembership members = 1;
+}
+
+message ChangeMemberRoleRequest {
+  string tenant_id = 1;
+  string account_id = 2;
+  TenantRole new_role = 3;
+}
+
+message UpdateMemberDisplayNameRequest {
+  string tenant_id = 1;
+  string display_name = 2; // Empty to clear; updates own membership
+}
+
+message RemoveMemberRequest {
+  string tenant_id = 1;
+  string account_id = 2;
+}
+
+message RemoveMemberResponse {}
+
+message LeaveTenantRequest {
+  string tenant_id = 1;
+}
+
+message LeaveTenantResponse {}
+
+// ─── Project Requests ───
+
+message CreateProjectRequest {
+  string tenant_id = 1;
+  string name = 2;
+}
+
+message GetProjectRequest {
+  string project_id = 1;
+}
+
+message ListProjectsRequest {
+  string tenant_id = 1;
+}
+
+message ListProjectsResponse {
+  repeated Project projects = 1;
+}
+
+message UpdateProjectRequest {
+  string project_id = 1;
+  string name = 2;
+}
+
+message DeleteProjectRequest {
+  string project_id = 1;
+}
+
+message DeleteProjectResponse {}

@@ -1,0 +1,74 @@
+// Account Service — gRPC contract for account management
+// Control-plane internal. Node agents do NOT use this service.
+
+syntax = "proto3";
+
+package orthanc.account.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "com.orthanc.proto.account.v1";
+
+service AccountService {
+  // Get the current user's account details.
+  rpc GetAccount(GetAccountRequest) returns (Account);
+
+  // Deactivate an account (soft-delete). Prevents login, suspends memberships.
+  rpc DeactivateAccount(DeactivateAccountRequest) returns (DeactivateAccountResponse);
+
+  // Reactivate a previously deactivated account.
+  rpc ReactivateAccount(ReactivateAccountRequest) returns (Account);
+
+  // List credentials (passkeys) linked to the current account.
+  rpc ListCredentials(ListCredentialsRequest) returns (ListCredentialsResponse);
+
+  // Set a nickname for a credential (e.g., "YubiKey 5 NFC").
+  rpc UpdateCredential(UpdateCredentialRequest) returns (Credential);
+
+  // Revoke a credential. Fails if it's the last remaining credential.
+  rpc RevokeCredential(RevokeCredentialRequest) returns (RevokeCredentialResponse);
+}
+
+message Account {
+  string id = 1; // UUID
+  bool is_active = 2;
+  google.protobuf.Timestamp created_at = 3;
+  google.protobuf.Timestamp updated_at = 4;
+  int32 credential_count = 5;
+}
+
+message Credential {
+  string id = 1; // UUID
+  string nickname = 2; // May be empty
+  bool is_discoverable = 3;
+  google.protobuf.Timestamp created_at = 4;
+  google.protobuf.Timestamp last_used_at = 5;
+}
+
+message GetAccountRequest {}
+
+message DeactivateAccountRequest {}
+
+message DeactivateAccountResponse {}
+
+message ReactivateAccountRequest {
+  string account_id = 1; // UUID — admin-only
+}
+
+message ListCredentialsRequest {}
+
+message ListCredentialsResponse {
+  repeated Credential credentials = 1;
+}
+
+message UpdateCredentialRequest {
+  string credential_id = 1; // UUID
+  string nickname = 2; // 0-100 chars; empty to clear
+}
+
+message RevokeCredentialRequest {
+  string credential_id = 1; // UUID
+}
+
+message RevokeCredentialResponse {}
