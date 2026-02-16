@@ -79,9 +79,7 @@ e2e:webauthn:
     - cd e2e && npm install && npx playwright install --with-deps chromium && cd ..
   script:
     # Build and start the control-plane in background
-    - cd control-plane
-    - sbt "run" &
-    - APP_PID=$!
+    - cd control-plane && sbt run &
     - cd ..
     # Wait for the app to be ready (up to 120s)
     - |
