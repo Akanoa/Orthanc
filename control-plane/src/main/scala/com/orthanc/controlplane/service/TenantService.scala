@@ -130,7 +130,7 @@ class TenantService(
                 s"Cannot delete tenant: $enrolledNodeCount enrolled node(s) exist. Decommission nodes first."
               )
             else
-              tenantRepository.delete(tenantId)
+              // Audit must be written before tenant deletion (FK constraint)
               auditRepository.insert(
                 actorId = accountId,
                 tenantId = Some(tenantId),
@@ -138,6 +138,9 @@ class TenantService(
                 resourceType = ResourceType.Tenant.value,
                 resourceId = tenantId
               )
+              // Clean up decommissioned node registrations before deleting tenant
+              deleteDecommissionedNodesForTenant(tenantId)
+              tenantRepository.delete(tenantId)
               Right(())
     }
 
@@ -157,3 +160,16 @@ class TenantService(
         .apply()
         .getOrElse(0)
     catch case _: java.sql.SQLException => 0
+
+  /** Delete decommissioned node registrations for a tenant so the tenant can be
+    * deleted without FK violations. Safe no-op if the table doesn't exist.
+    */
+  private def deleteDecommissionedNodesForTenant(tenantId: UUID)(using
+      DBSession
+  ): Unit =
+    try
+      sql"""DELETE FROM node_registrations
+            WHERE tenant_id = ${tenantId.toString}::uuid
+              AND status = 'DECOMMISSIONED'""".update
+        .apply()
+    catch case _: java.sql.SQLException => ()
