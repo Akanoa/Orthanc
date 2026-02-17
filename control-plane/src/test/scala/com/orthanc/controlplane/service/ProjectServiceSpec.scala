@@ -268,7 +268,7 @@ class ProjectServiceSpec extends PostgresSpec:
         .get
 
       // Create project-scoped enrolled node
-      DB.autoCommit { implicit session =>
+      val nodeId = DB.autoCommit { implicit session =>
         TestDataFactory.createEnrolledNode(
           tenantId,
           projectId = Some(project.id),
@@ -284,15 +284,20 @@ class ProjectServiceSpec extends PostgresSpec:
       )
       result shouldBe Right(())
 
-      // Verify node is decommissioned
-      val nodeStatus = DB.readOnly { implicit session =>
-        sql"""SELECT status FROM node_registrations
-              WHERE project_id = ${project.id.toString}::uuid"""
-          .map(_.string("status"))
+      // Verify decommission was logged in audit (node_registrations rows
+      // are cascade-deleted with the project, so we check the audit trail)
+      val auditDetails = DB.readOnly { implicit session =>
+        sql"""SELECT details FROM audit_entries
+              WHERE actor_id = ${accountId.toString}::uuid
+                AND action = 'PROJECT_DELETED'
+                AND resource_id = ${project.id.toString}::uuid"""
+          .map(_.stringOpt("details"))
           .single
           .apply()
+          .flatten
       }
-      nodeStatus shouldBe Some("DECOMMISSIONED")
+      auditDetails shouldBe defined
+      auditDetails.get should include("decommissioned_nodes")
     }
 
     "succeed for Admin/Owner with ManageAnyProject" in {

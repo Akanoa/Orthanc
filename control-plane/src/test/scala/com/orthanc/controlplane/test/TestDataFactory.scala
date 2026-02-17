@@ -92,16 +92,173 @@ object TestDataFactory:
       .apply()
     Project(id, tenantId, name, ownerId, now, now)
 
+  def createEnrollmentToken(
+      projectId: UUID,
+      createdBy: UUID,
+      secretHash: Array[Byte] = Array.fill[Byte](32)(0),
+      tenantId: Option[UUID] = None,
+      enrollmentScope: String = "PROJECT",
+      usageMode: String = "SINGLE_USE",
+      maxUses: Int = 1,
+      usageCount: Int = 0,
+      status: String = "ACTIVE",
+      requestedCpuCores: Int = 2,
+      requestedRamMb: Long = 4096,
+      requestedDiskIoMbps: Int = 100,
+      label: Option[String] = None,
+      expiresAt: Instant = Instant.now().plusSeconds(86400),
+      id: UUID = UUID.randomUUID()
+  )(using DBSession): EnrollmentToken =
+    val now = Instant.now()
+    sql"""INSERT INTO enrollment_tokens (id, project_id, tenant_id, enrollment_scope,
+            secret_hash, usage_mode, max_uses, usage_count, status, requested_cpu_cores,
+            requested_ram_mb, requested_disk_io_mbps, label, expires_at, created_by, created_at)
+          VALUES (${id.toString}::uuid, ${projectId.toString}::uuid,
+                  ${tenantId.map(_.toString).orNull}::uuid, $enrollmentScope,
+                  $secretHash, $usageMode, $maxUses, $usageCount, $status,
+                  $requestedCpuCores, $requestedRamMb, $requestedDiskIoMbps,
+                  $label, $expiresAt, ${createdBy.toString}::uuid, $now)""".update
+      .apply()
+    EnrollmentToken(
+      id,
+      Some(projectId),
+      tenantId,
+      enrollmentScope,
+      secretHash,
+      usageMode,
+      maxUses,
+      usageCount,
+      status,
+      requestedCpuCores,
+      requestedRamMb,
+      requestedDiskIoMbps,
+      label,
+      expiresAt,
+      createdBy,
+      now
+    )
+
+  def createNodeRegistration(
+      projectId: UUID,
+      enrollmentTokenId: UUID,
+      tenantId: Option[UUID] = None,
+      enrollmentScope: String = "PROJECT",
+      status: String = "ACTIVE",
+      reservedCpuCores: Int = 2,
+      reservedRamMb: Long = 4096,
+      reservedDiskIoMbps: Int = 100,
+      nodeHostname: String = "test-node",
+      nodeOs: Option[String] = Some("Linux"),
+      nodeAgentVersion: Option[String] = Some("0.1.0"),
+      id: UUID = UUID.randomUUID()
+  )(using DBSession): NodeRegistration =
+    val now = Instant.now()
+    sql"""INSERT INTO node_registrations (id, project_id, tenant_id, enrollment_scope,
+            enrollment_token_id, status, reserved_cpu_cores, reserved_ram_mb,
+            reserved_disk_io_mbps, node_hostname, node_os, node_agent_version,
+            enrolled_at, created_at)
+          VALUES (${id.toString}::uuid, ${projectId.toString}::uuid,
+                  ${tenantId.map(_.toString).orNull}::uuid, $enrollmentScope,
+                  ${enrollmentTokenId.toString}::uuid, $status, $reservedCpuCores,
+                  $reservedRamMb, $reservedDiskIoMbps, $nodeHostname,
+                  ${nodeOs.orNull}, ${nodeAgentVersion.orNull}, $now, $now)""".update
+      .apply()
+    NodeRegistration(
+      id,
+      projectId,
+      tenantId,
+      enrollmentScope,
+      enrollmentTokenId,
+      status,
+      reservedCpuCores,
+      reservedRamMb,
+      reservedDiskIoMbps,
+      nodeHostname,
+      nodeOs,
+      nodeAgentVersion,
+      None,
+      now,
+      None,
+      now
+    )
+
+  /** Backward-compatible helper for existing tests. Creates a full enrollment
+    * chain (dummy project if needed → enrollment token → node registration).
+    * Maps old status "ENROLLED" to new "ACTIVE". Returns the node_registration
+    * id.
+    */
   def createEnrolledNode(
       tenantId: UUID,
       projectId: Option[UUID] = None,
       scope: String = "TENANT",
-      status: String = "ENROLLED",
+      status: String = "ACTIVE",
       id: UUID = UUID.randomUUID()
   )(using DBSession): UUID =
-    val projectIdStr = projectId.map(_.toString).orNull
-    sql"""INSERT INTO node_registrations (id, tenant_id, project_id, enrollment_scope, status)
-          VALUES (${id.toString}::uuid, ${tenantId.toString}::uuid,
-                  ${projectIdStr}::uuid, $scope, $status)""".update
+    // Create a dummy project if none provided (old tests didn't always have one)
+    val resolvedProjectId = projectId.getOrElse {
+      val dummyProjectId = UUID.randomUUID()
+      // Use a dummy owner — the tenant's created_by should exist as an account
+      val ownerId =
+        sql"SELECT created_by FROM tenants WHERE id = ${tenantId.toString}::uuid"
+          .map(rs => UUID.fromString(rs.string("created_by")))
+          .single
+          .apply()
+          .getOrElse(throw new IllegalStateException("Tenant not found"))
+      sql"""INSERT INTO projects (id, tenant_id, name, owner_id, created_at, updated_at)
+            VALUES (${dummyProjectId.toString}::uuid, ${tenantId.toString}::uuid,
+                    'dummy-project', ${ownerId.toString}::uuid, now(), now())""".update
+        .apply()
+      dummyProjectId
+    }
+    // Create a dummy enrollment token
+    val tokenId = UUID.randomUUID()
+    val dummyCreatedBy =
+      sql"SELECT created_by FROM tenants WHERE id = ${tenantId.toString}::uuid"
+        .map(rs => UUID.fromString(rs.string("created_by")))
+        .single
+        .apply()
+        .getOrElse(throw new IllegalStateException("Tenant not found"))
+    val dummyHash = Array.fill[Byte](32)(0)
+    sql"""INSERT INTO enrollment_tokens (id, project_id, tenant_id, enrollment_scope,
+            secret_hash, usage_mode, max_uses, usage_count, status,
+            requested_cpu_cores, requested_ram_mb, requested_disk_io_mbps,
+            expires_at, created_by)
+          VALUES (${tokenId.toString}::uuid, ${resolvedProjectId.toString}::uuid,
+                  ${tenantId.toString}::uuid, $scope, $dummyHash,
+                  'SINGLE_USE', 1, 1, 'EXHAUSTED', 0, 0, 0,
+                  now() + interval '1 day', ${dummyCreatedBy.toString}::uuid)""".update
       .apply()
+    // Map old status values to new schema
+    val mappedStatus = if status == "ENROLLED" then "ACTIVE" else status
+    sql"""INSERT INTO node_registrations (id, project_id, tenant_id, enrollment_scope,
+            enrollment_token_id, status, reserved_cpu_cores, reserved_ram_mb,
+            reserved_disk_io_mbps, node_hostname)
+          VALUES (${id.toString}::uuid, ${resolvedProjectId.toString}::uuid,
+                  ${tenantId.toString}::uuid, $scope, ${tokenId.toString}::uuid,
+                  $mappedStatus, 0, 0, 0, 'compat-test-node')""".update.apply()
     id
+
+  def createNodeCredential(
+      nodeRegistrationId: UUID,
+      certificateSerial: String = UUID.randomUUID().toString,
+      certificateFingerprint: Array[Byte] = Array.fill[Byte](32)(0),
+      status: String = "ACTIVE",
+      id: UUID = UUID.randomUUID()
+  )(using DBSession): NodeCredential =
+    val now = Instant.now()
+    sql"""INSERT INTO node_credentials (id, node_registration_id, certificate_serial,
+            certificate_fingerprint, status, issued_at)
+          VALUES (${id.toString}::uuid, ${nodeRegistrationId.toString}::uuid,
+                  $certificateSerial, $certificateFingerprint, $status, $now)""".update
+      .apply()
+    NodeCredential(
+      id,
+      nodeRegistrationId,
+      certificateSerial,
+      certificateFingerprint,
+      status,
+      now,
+      None,
+      None,
+      None
+    )
