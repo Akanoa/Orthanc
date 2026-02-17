@@ -135,6 +135,10 @@ generation of backup is kept.
 }
 ```
 
+The `control_plane_url` scheme determines transport security:
+- `https://` — TLS (production; requires valid CA cert)
+- `http://` — plaintext (local development only; skips TLS configuration)
+
 ### 3.3 API Design
 
 The agent consumes the following existing gRPC RPCs as a **client**:
@@ -257,7 +261,7 @@ On transient gRPC failures (connection refused, timeout, unavailable):
 
 ### 5.1 Monitoring & Observability
 
-- **Structured logging** via `tracing` crate with JSON output (configurable).
+- **Structured logging** via `tracing` crate. Default output is human-readable (`tracing_subscriber::fmt`). JSON output enabled via `--log-format json` flag or `ORTHANC_LOG_FORMAT=json` env var.
 - **Log levels**: `ERROR` for failures, `WARN` for retries, `INFO` for lifecycle events (enroll, heartbeat, shutdown), `DEBUG` for RPC payloads, `TRACE` for connection internals.
 - **Metrics** (future): Prometheus endpoint is out of scope for this spec but the code should be structured to allow adding `metrics` crate later.
 

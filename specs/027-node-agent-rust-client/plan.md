@@ -70,9 +70,12 @@ node-agent/
 │   ├── credential.rs           # On-disk PEM credential store
 │   └── shutdown.rs             # Graceful shutdown coordinator (signals + directives)
 └── tests/
+    ├── backoff_test.rs         # Exponential backoff + jitter
     ├── config_test.rs          # Config parsing + env var precedence
+    ├── contract_test.rs        # Proto round-trip (EnrollNode, Heartbeat)
     ├── credential_test.rs      # PEM read/write, .bak rotation
-    └── enrollment_test.rs      # Enrollment response handling
+    ├── enrollment_test.rs      # Enrollment response handling + secret sanitization
+    └── heartbeat_test.rs       # Directive dispatch logic
 ```
 
 **Structure Decision**: Single binary crate at `node-agent/` (peer to `control-plane/`).
