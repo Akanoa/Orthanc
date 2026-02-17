@@ -206,6 +206,7 @@ object Main extends LazyLogging:
     val enrollmentEndpoints =
       EnrollmentEndpoints(
         enrollmentScopeService,
+        enrollmentService,
         projectService,
         sessionManager,
         authorizationService

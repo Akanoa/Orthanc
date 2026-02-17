@@ -15,13 +15,17 @@
             import { renderLogin } from "/js/views/login.js";
             import { renderTenants } from "/js/views/tenants.js";
             import { renderProjects } from "/js/views/projects.js";
+            import { renderNodes } from "/js/views/nodes.js";
 
             const app = document.getElementById("app");
 
             onRoute("#/login", () => renderLogin(app));
             onRoute("#/tenants", () => renderTenants(app));
-            onRoute("#/tenants/:id/projects", (params) =>
+            onRoute("#/tenants/:tenantId/projects", (params) =>
                 renderProjects(app, params),
+            );
+            onRoute("#/tenants/:tenantId/projects/:projectId", (params) =>
+                renderNodes(app, params),
             );
 
             // On load: check session, redirect accordingly
