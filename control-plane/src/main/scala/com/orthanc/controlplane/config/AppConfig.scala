@@ -27,7 +27,9 @@ final case class GrpcConfig(
 
 final case class CaConfig(
     keyPath: String,
-    certPath: String
+    certPath: String,
+    keyPem: Option[String],
+    certPem: Option[String]
 )
 
 final case class AppConfig(
@@ -64,6 +66,14 @@ object AppConfig:
       ),
       ca = CaConfig(
         keyPath = orthanc.getString("ca.key-path"),
-        certPath = orthanc.getString("ca.cert-path")
+        certPath = orthanc.getString("ca.cert-path"),
+        keyPem =
+          if orthanc.hasPath("ca.key-pem") then
+            Some(orthanc.getString("ca.key-pem"))
+          else None,
+        certPem =
+          if orthanc.hasPath("ca.cert-pem") then
+            Some(orthanc.getString("ca.cert-pem"))
+          else None
       )
     )
