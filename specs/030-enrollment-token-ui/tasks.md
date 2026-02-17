@@ -25,7 +25,7 @@
 
 **Purpose**: Add the API client function that all user stories depend on.
 
-- [ ] T001 Add `createProjectEnrollmentToken(projectId, label)` function in `control-plane/src/main/resources/static/js/api.js`
+- [x] T001 Add `createProjectEnrollmentToken(projectId, label)` function in `control-plane/src/main/resources/static/js/api.js`
 
 **Checkpoint**: API client function available for all UI tasks.
 
@@ -39,10 +39,10 @@
 
 ### Implementation for User Story 1
 
-- [ ] T002 [US1] Fetch tenant role in `loadNodes()` and pass `canCreateToken` flag — modify `control-plane/src/main/resources/static/js/views/nodes.js`
-- [ ] T003 [US1] Add "Create Enrollment Token" button to toolbar (role-gated) — modify `control-plane/src/main/resources/static/js/views/nodes.js`
-- [ ] T004 [US1] Implement token creation click handler: call `api.createProjectEnrollmentToken()`, display token result banner with secret, show warning that secret cannot be retrieved after dismissal, handle errors with inline message and retry — modify `control-plane/src/main/resources/static/js/views/nodes.js`
-- [ ] T005 [US1] Add CSS styles for token result banner (`.token-result`, `.token-secret`, `.token-warning`) — modify `control-plane/src/main/resources/static/css/app.css`
+- [x] T002 [US1] Fetch tenant role in `loadNodes()` and pass `canCreateToken` flag — modify `control-plane/src/main/resources/static/js/views/nodes.js`
+- [x] T003 [US1] Add "Create Enrollment Token" button to toolbar (role-gated) — modify `control-plane/src/main/resources/static/js/views/nodes.js`
+- [x] T004 [US1] Implement token creation click handler: call `api.createProjectEnrollmentToken()`, display token result banner with secret, show warning that secret cannot be retrieved after dismissal, handle errors with inline message and retry — modify `control-plane/src/main/resources/static/js/views/nodes.js`
+- [x] T005 [US1] Add CSS styles for token result banner (`.token-result`, `.token-secret`, `.token-warning`) — modify `control-plane/src/main/resources/static/css/app.css`
 
 **Checkpoint**: Users with OWNER/ADMIN role can create a token and see the secret displayed once.
 
@@ -56,9 +56,9 @@
 
 ### Implementation for User Story 2
 
-- [ ] T006 [US2] Build enrollment command string from `window.location.hostname`, gRPC port 9090, and token secret — modify `control-plane/src/main/resources/static/js/views/nodes.js`
-- [ ] T007 [US2] Add copy-to-clipboard button using `navigator.clipboard.writeText()` — modify `control-plane/src/main/resources/static/js/views/nodes.js`
-- [ ] T008 [P] [US2] Add CSS styles for enrollment command display (`.enroll-command`, `.copy-btn`) — modify `control-plane/src/main/resources/static/css/app.css`
+- [x] T006 [US2] Build enrollment command string from `window.location.hostname`, gRPC port 9090, and token secret — modify `control-plane/src/main/resources/static/js/views/nodes.js`
+- [x] T007 [US2] Add copy-to-clipboard button using `navigator.clipboard.writeText()` — modify `control-plane/src/main/resources/static/js/views/nodes.js`
+- [x] T008 [P] [US2] Add CSS styles for enrollment command display (`.enroll-command`, `.copy-btn`) — modify `control-plane/src/main/resources/static/css/app.css`
 
 **Checkpoint**: Users see a copy-ready enrollment command after token creation.
 
@@ -72,8 +72,8 @@
 
 ### Implementation for User Story 3
 
-- [ ] T009 [US3] Add optional label text input to the token creation UI — modify `control-plane/src/main/resources/static/js/views/nodes.js`
-- [ ] T010 [US3] Pass label value to `api.createProjectEnrollmentToken()` call — modify `control-plane/src/main/resources/static/js/views/nodes.js`
+- [x] T009 [US3] Add optional label text input to the token creation UI — modify `control-plane/src/main/resources/static/js/views/nodes.js`
+- [x] T010 [US3] Pass label value to `api.createProjectEnrollmentToken()` call — modify `control-plane/src/main/resources/static/js/views/nodes.js`
 
 **Checkpoint**: Token creation supports optional labels.
 
@@ -83,9 +83,9 @@
 
 **Purpose**: E2e test, error handling, and final validation.
 
-- [ ] T011 Extend `e2e/enrollment.spec.ts` with a step that creates an enrollment token via the UI and verifies the secret and enrollment command are displayed
-- [ ] T012 Run `sbt test` to verify no backend regressions — `control-plane/`
-- [ ] T013 Run quickstart.md validation — manually verify the end-to-end flow described in `specs/030-enrollment-token-ui/quickstart.md`
+- [x] T011 Extend `e2e/enrollment.spec.ts` with a step that creates an enrollment token via the UI and verifies the secret and enrollment command are displayed
+- [x] T012 Run `sbt test` to verify no backend regressions — `control-plane/`
+- [x] T013 Run quickstart.md validation — manually verify the end-to-end flow described in `specs/030-enrollment-token-ui/quickstart.md`
 
 ---
 

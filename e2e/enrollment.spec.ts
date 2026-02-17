@@ -191,6 +191,37 @@ test.describe("Node agent enrollment e2e", () => {
         );
         await expect(page.locator(".badge-active")).toBeVisible();
       });
+
+      // --- Step 8: Create enrollment token via UI ---
+      await test.step("Create enrollment token via UI button", async () => {
+        // The nodes page should already be loaded from Step 7
+        const createBtn = page.locator("#createTokenBtn");
+        await expect(createBtn).toBeVisible({ timeout: 5_000 });
+        await createBtn.click();
+
+        // Fill optional label and confirm
+        await page.locator("#tokenLabelInput").fill("e2e-ui-token");
+        await page.locator("#confirmCreateTokenBtn").click();
+
+        // Verify token result banner appears
+        await expect(page.locator(".token-result")).toBeVisible({
+          timeout: 10_000,
+        });
+        await expect(page.locator(".token-warning")).toContainText(
+          "only be shown once",
+        );
+        await expect(page.locator(".token-secret")).not.toBeEmpty();
+        await expect(page.locator(".enroll-command code")).toContainText(
+          "orthanc-agent enroll",
+        );
+        await expect(page.locator(".enroll-command code")).toContainText(
+          "--token",
+        );
+
+        // Dismiss the banner
+        await page.locator("#dismissTokenBtn").click();
+        await expect(page.locator(".token-result")).not.toBeVisible();
+      });
     } finally {
       // Cleanup
       fs.rmSync(credentialDir, { recursive: true, force: true });
