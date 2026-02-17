@@ -159,6 +159,8 @@ e2e:webauthn:
         fi
         sleep 1
       done
+    # Generate a self-signed CA for gRPC mTLS (CertificateService needs these)
+    - (cd control-plane && sbt "runMain com.orthanc.controlplane.service.GenerateCa")
     # Start the pre-compiled control-plane in background
     - (cd control-plane && sbt run) &
     # Wait for the app to be ready (up to 120s)
