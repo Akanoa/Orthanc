@@ -27,6 +27,11 @@ class GrpcSessionInterceptor(sessionManager: SessionManager)
       headers: Metadata,
       next: ServerCallHandler[ReqT, RespT]
   ): ServerCall.Listener[ReqT] =
+    // EnrollNode uses token-in-body auth, not session auth
+    val methodName = call.getMethodDescriptor.getFullMethodName
+    if methodName.endsWith("/EnrollNode") then
+      return Contexts.interceptCall(Context.current(), call, headers, next)
+
     val token = headers.get(SESSION_TOKEN_KEY)
     if token == null then
       logger.debug("gRPC call rejected: missing session-token header")
