@@ -30,7 +30,7 @@ stages:
       - control-plane/target
       - control-plane/project/target
   before_script:
-    - apk add --no-cache bash curl git
+    - apk add --no-cache bash curl git gcompat
     - |
       if ! command -v sbt >/dev/null 2>&1; then
         echo "Installing sbt ${SBT_VERSION}..."
@@ -53,7 +53,8 @@ sbt:test:unit:
     - sbt "testOnly
       com.orthanc.controlplane.api.*
       com.orthanc.controlplane.auth.SessionManagerSpec
-      com.orthanc.controlplane.model.*"
+      com.orthanc.controlplane.model.*
+      com.orthanc.controlplane.service.CertificateServiceSpec"
 
 # ---------------------------------------------------------------------------
 # Integration tests (PostgreSQL required)
@@ -158,6 +159,8 @@ e2e:webauthn:
         fi
         sleep 1
       done
+    # Generate a self-signed CA for gRPC mTLS (CertificateService needs these)
+    - (cd control-plane && sbt "runMain com.orthanc.controlplane.service.GenerateCa")
     # Start the pre-compiled control-plane in background
     - (cd control-plane && sbt run) &
     # Wait for the app to be ready (up to 120s)

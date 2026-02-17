@@ -43,38 +43,8 @@ object PostgresSetup:
       flyway.clean()
       flyway.migrate()
 
-      // Create ADR-0017 enrollment base tables AFTER Flyway migrations.
-      // V007 conditionally ALTERs these tables if they exist, but since they
-      // don't exist during migration, V007 safely does nothing. We create the
-      // tables here with all columns (including scope columns V007 would add).
-      DB.autoCommit { implicit session =>
-        scalikejdbc
-          .SQL("""
-          CREATE TABLE IF NOT EXISTS enrollment_tokens (
-            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-            tenant_id UUID REFERENCES tenants(id),
-            project_id UUID,
-            label VARCHAR(200),
-            created_by UUID,
-            enrollment_scope VARCHAR(10) NOT NULL DEFAULT 'PROJECT'
-              CHECK (enrollment_scope IN ('PROJECT', 'TENANT')),
-            created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-          );
-          CREATE TABLE IF NOT EXISTS node_registrations (
-            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-            tenant_id UUID REFERENCES tenants(id),
-            project_id UUID,
-            enrollment_scope VARCHAR(10) NOT NULL DEFAULT 'PROJECT'
-              CHECK (enrollment_scope IN ('PROJECT', 'TENANT')),
-            status VARCHAR(20) NOT NULL DEFAULT 'ENROLLED',
-            created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-          );
-          CREATE INDEX IF NOT EXISTS idx_node_reg_scope
-            ON node_registrations (status, enrollment_scope, tenant_id, project_id)
-        """)
-          .execute
-          .apply()
-      }
+      // V011 now creates enrollment_tokens, node_registrations, and
+      // node_credentials tables via Flyway — no manual DDL needed here.
       migrated = true
   }
 
@@ -113,7 +83,7 @@ trait PostgresSpec
         .SQL(
           """TRUNCATE audit_entries, invitations, projects,
              tenant_memberships, tenants, credentials, accounts,
-             enrollment_tokens, node_registrations
+             node_credentials, node_registrations, enrollment_tokens
              CASCADE"""
         )
         .execute
