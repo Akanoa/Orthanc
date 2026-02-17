@@ -278,6 +278,87 @@ button.small {
     display: none;
 }
 
+/* Token creation banner */
+
+.token-result {
+    background: #fffbeb;
+    border: 1px solid #f59e0b;
+    border-radius: 8px;
+    padding: 16px;
+    margin-bottom: 20px;
+}
+
+.token-warning {
+    color: #92400e;
+    font-weight: 600;
+    font-size: 0.875rem;
+    margin-bottom: 12px;
+}
+
+.token-secret-row,
+.enroll-command-row {
+    margin-bottom: 10px;
+}
+
+.token-secret-row label,
+.enroll-command-row label {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #6b7280;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    margin-bottom: 4px;
+}
+
+.token-secret {
+    display: block;
+    font-family: monospace;
+    font-size: 0.9rem;
+    padding: 8px 12px;
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 4px;
+    word-break: break-all;
+    user-select: all;
+}
+
+.enroll-command {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.enroll-command code {
+    flex: 1;
+    font-family: monospace;
+    font-size: 0.8rem;
+    padding: 8px 12px;
+    background: #1e293b;
+    color: #e2e8f0;
+    border-radius: 4px;
+    overflow-x: auto;
+    white-space: nowrap;
+}
+
+.copy-btn {
+    flex-shrink: 0;
+    padding: 6px 12px;
+    font-size: 12px;
+    cursor: pointer;
+    border: 1px solid #d1d5db;
+    border-radius: 4px;
+    background: #fff;
+}
+
+.copy-btn:hover {
+    background: #f3f4f6;
+}
+
+.token-form {
+    margin-bottom: 16px;
+}
+
 /* WebAuthn-specific (login view) */
 
 #no-webauthn {

@@ -66,6 +66,12 @@ export function listEnrolledNodes(projectId) {
   return request("GET", `/api/v1/projects/${projectId}/nodes`);
 }
 
+export function createProjectEnrollmentToken(projectId, label) {
+  return request("POST", `/api/v1/projects/${projectId}/enrollment-tokens`, {
+    label: label || null,
+  });
+}
+
 export function logout() {
   return request("POST", "/session/logout");
 }
