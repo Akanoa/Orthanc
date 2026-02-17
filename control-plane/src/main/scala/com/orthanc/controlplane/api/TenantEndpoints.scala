@@ -33,7 +33,8 @@ final case class TenantResponse(
     id: UUID,
     name: String,
     createdBy: UUID,
-    createdAt: Instant
+    createdAt: Instant,
+    role: String
 )
 object TenantResponse:
   given Encoder[TenantResponse] = deriveEncoder
@@ -74,7 +75,8 @@ class TenantEndpoints(
                   tenant.id,
                   tenant.name,
                   tenant.createdBy,
-                  tenant.createdAt
+                  tenant.createdAt,
+                  "Owner"
                 )
               )
               .left
@@ -101,9 +103,17 @@ class TenantEndpoints(
         _ =>
           Future {
             Right(
-              tenantService.listTenantsForAccount(ctx.accountId).map { t =>
-                TenantResponse(t.id, t.name, t.createdBy, t.createdAt)
-              }
+              tenantService
+                .listTenantsWithRoleForAccount(ctx.accountId)
+                .map { (t, role) =>
+                  TenantResponse(
+                    t.id,
+                    t.name,
+                    t.createdBy,
+                    t.createdAt,
+                    role.toString
+                  )
+                }
             )
           }
       )
@@ -128,7 +138,7 @@ class TenantEndpoints(
         tenantId =>
           Future {
             for
-              _ <- authorizationService
+              membership <- authorizationService
                 .requireMembership(ctx.accountId, tenantId)
                 .left
                 .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
@@ -141,7 +151,8 @@ class TenantEndpoints(
               tenant.id,
               tenant.name,
               tenant.createdBy,
-              tenant.createdAt
+              tenant.createdAt,
+              membership.role.toString
             )
           }
       )
@@ -179,7 +190,8 @@ class TenantEndpoints(
               tenant.id,
               tenant.name,
               tenant.createdBy,
-              tenant.createdAt
+              tenant.createdAt,
+              membership.role.toString
             )
           }
       )

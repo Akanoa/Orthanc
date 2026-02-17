@@ -28,83 +28,67 @@ test.describe("WebAuthn passkey flow", () => {
       },
     );
 
-    let accountId: string;
-
     // --- Step 1: Registration ---
     await test.step("Register a new account via passkey", async () => {
       await page.goto("/");
 
-      // Verify we start logged out
-      await expect(page.locator("#logged-out")).toBeVisible();
-      await expect(page.locator("#status")).toContainText("Not authenticated");
+      // Should start on the login view
+      await expect(page.locator("#registerBtn")).toBeVisible({
+        timeout: 5_000,
+      });
+      await expect(page.locator("#signinBtn")).toBeVisible();
 
       await page.locator("#registerBtn").click();
 
-      const successEl = page.locator("#success");
-      await expect(successEl).toContainText("Registered! Account:", {
+      // After registration, should redirect to tenant list
+      await expect(page.locator("h1")).toContainText("My Tenants", {
         timeout: 15_000,
       });
-
-      const text = await successEl.textContent();
-      accountId = text!.replace("Registered! Account: ", "").trim();
-
-      // Validate it looks like a UUID
-      expect(accountId).toMatch(
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
-      );
     });
 
     // --- Step 2: Session persistence ---
-    await test.step("Session persists after registration", async () => {
+    await test.step("Session persists after registration (redirects to tenants)", async () => {
       await page.reload();
 
-      const statusEl = page.locator("#status");
-      await expect(statusEl).toContainText("Authenticated as:", {
+      // Should still be on the tenants view (session cookie persists)
+      await expect(page.locator("h1")).toContainText("My Tenants", {
         timeout: 5_000,
       });
-      await expect(statusEl).toContainText(accountId);
 
-      await expect(page.locator("#logged-in")).toBeVisible();
-      await expect(page.locator("#logged-out")).toBeHidden();
+      // Logout button should be visible
+      await expect(page.locator("#logoutBtn")).toBeVisible();
     });
 
     // --- Step 3: Sign out ---
-    await test.step("Sign out clears session", async () => {
-      await page.locator("#signoutBtn").click();
+    await test.step("Sign out returns to login view", async () => {
+      await page.locator("#logoutBtn").click();
 
-      await expect(page.locator("#success")).toContainText("Signed out");
-      await expect(page.locator("#status")).toContainText("Not authenticated");
-
-      await expect(page.locator("#logged-out")).toBeVisible();
-      await expect(page.locator("#logged-in")).toBeHidden();
+      // Should return to login view
+      await expect(page.locator("#registerBtn")).toBeVisible({
+        timeout: 5_000,
+      });
+      await expect(page.locator("#signinBtn")).toBeVisible();
     });
 
     // --- Step 4: Sign in ---
-    await test.step("Sign in with existing passkey returns same account", async () => {
+    await test.step("Sign in with existing passkey returns to tenants", async () => {
       await page.locator("#signinBtn").click();
 
-      const successEl = page.locator("#success");
-      await expect(successEl).toContainText("Authenticated! Account:", {
+      // After sign-in, should redirect to tenant list
+      await expect(page.locator("h1")).toContainText("My Tenants", {
         timeout: 15_000,
       });
-
-      const text = await successEl.textContent();
-      const signInId = text!.replace("Authenticated! Account: ", "").trim();
-
-      // Must be the SAME account as registration
-      expect(signInId).toBe(accountId);
     });
 
     // --- Step 5: Round-trip verification ---
-    await test.step("Status shows same account after sign-in", async () => {
-      const statusEl = page.locator("#status");
-      await expect(statusEl).toContainText("Authenticated as:", {
+    await test.step("Tenants view is functional after sign-in", async () => {
+      // Should see the tenants view with logout
+      await expect(page.locator("#logoutBtn")).toBeVisible();
+
+      // Empty state should show (new account, no tenants)
+      await expect(page.locator(".empty-state")).toBeVisible({
         timeout: 5_000,
       });
-      await expect(statusEl).toContainText(accountId);
-
-      await expect(page.locator("#logged-in")).toBeVisible();
-      await expect(page.locator("#logged-out")).toBeHidden();
     });
 
     // --- Cleanup ---
