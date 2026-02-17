@@ -1,23 +1,26 @@
 <!--
   Sync Impact Report
   ==================
-  Version change: 1.1.0 → 1.1.1 (PATCH — strengthened testing discipline)
+  Version change: 1.1.1 → 1.2.0 (MINOR — added OpenAPI documentation rule)
   Modified sections:
-    - Development Workflow > Testing discipline: changed from "expected"
-      to MANDATORY for unit tests, integration tests, and contract tests.
-      Added requirement for explicit test tasks in implementation plans.
-      Added requirement that test sources MUST compile and pass before merge.
+    - Contract-First Design (Principle II) > Rules: added mandatory
+      OpenAPI documentation rule for all REST endpoints. Every endpoint
+      MUST have summary, description, request/response schemas, error
+      responses, and security requirements declared. The generated
+      OpenAPI document MUST pass validation against the OpenAPI 3.x
+      JSON Schema.
   Added sections: None
   Removed sections: None
   Templates requiring updates:
-    - .specify/templates/tasks-template.md: should include test task
-      placeholders (non-blocking, existing tasks can add them manually)
-    - All other templates: no changes needed
+    - None (rule is enforced via endpoint code and OpenAPI validation)
   Retroactive compliance notes:
-    - Feature 023-account-tenancy-rbac: missing test coverage for new
-      services, models, and endpoints. Test suite to be added.
+    - Feature 024-openapi-endpoint: this feature implements the rule
+      itself — bringing all 38 existing endpoints into compliance.
+    - All future features adding REST endpoints MUST include OpenAPI
+      annotations as part of the endpoint definition.
   Follow-up TODOs:
-    - Add comprehensive test suite for 023-account-tenancy-rbac
+    - Complete 024-openapi-endpoint implementation to bring existing
+      endpoints into compliance with this new rule.
 -->
 
 # Orthanc Constitution
@@ -65,6 +68,12 @@ Rules:
   before integration work begins.
 - Internal module boundaries within a single service do not require
   formal contracts, but public APIs MUST be documented.
+- Every REST endpoint MUST be fully documented in the OpenAPI
+  specification: summary, description, request/response schemas,
+  error responses, and security requirements. Authenticated endpoints
+  MUST declare their security scheme; public endpoints MUST be
+  explicitly marked as unauthenticated. The generated OpenAPI document
+  MUST pass validation against the OpenAPI 3.x JSON Schema.
 
 ### III. Security by Default
 
@@ -227,4 +236,4 @@ Compliance:
 - Complexity beyond what a principle permits MUST be justified in the
   plan's "Complexity Tracking" table.
 
-**Version**: 1.1.1 | **Ratified**: 2026-02-09 | **Last Amended**: 2026-02-16
+**Version**: 1.2.0 | **Ratified**: 2026-02-09 | **Last Amended**: 2026-02-17

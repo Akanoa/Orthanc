@@ -48,83 +48,71 @@ class MembershipEndpoints(
 )(using ec: ExecutionContext)
     extends LazyLogging:
 
-  private val sessionCookieInput = cookie[Option[String]]("session")
+  private val base = AuthEndpointSecurity.securedEndpoint(sessionManager)
 
   // --- GET /api/v1/tenants/{tenant_id}/members ---
 
-  val listMembersEndpoint: PublicEndpoint[
-    (Option[String], UUID),
-    ErrorResponse,
-    List[MemberResponse],
-    Any
-  ] =
-    endpoint.get
+  val listMembersEndpoint =
+    base.get
       .in("api" / "v1" / "tenants")
-      .in(sessionCookieInput)
       .in(path[UUID]("tenant_id") / "members")
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[List[MemberResponse]])
       .summary("List tenant members (requires membership)")
+      .description(
+        "Returns all members of the specified tenant with their roles, display names, and join dates. Requires active membership in the tenant."
+      )
       .tag("Members")
 
   val listMembersRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      listMembersEndpoint.serverLogic { (sessionCookie, tenantId) =>
-        Future {
-          for _ <- AuthDirectives.requireTenantMembership(
-              sessionManager,
-              authorizationService,
-              sessionCookie,
-              tenantId
-            )
-          yield membershipService.listMembers(tenantId).map { m =>
-            MemberResponse(
-              m.id,
-              m.accountId,
-              m.role.toString,
-              m.displayName,
-              m.joinedAt
-            )
+      listMembersEndpoint.serverLogic(ctx =>
+        tenantId =>
+          Future {
+            for _ <- authorizationService
+                .requireMembership(ctx.accountId, tenantId)
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
+            yield membershipService.listMembers(tenantId).map { m =>
+              MemberResponse(
+                m.id,
+                m.accountId,
+                m.role.toString,
+                m.displayName,
+                m.joinedAt
+              )
+            }
           }
-        }
-      }
+      )
     )
 
   // --- PUT /api/v1/tenants/{tenant_id}/members/{account_id}/role ---
 
-  val changeRoleEndpoint: PublicEndpoint[
-    (Option[String], UUID, UUID, ChangeRoleRequest),
-    ErrorResponse,
-    MessageResponse,
-    Any
-  ] =
-    endpoint.put
+  val changeRoleEndpoint =
+    base.put
       .in("api" / "v1" / "tenants")
-      .in(sessionCookieInput)
       .in(
         path[UUID]("tenant_id") / "members" / path[UUID](
           "account_id"
         ) / "role"
       )
       .in(jsonBody[ChangeRoleRequest])
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[MessageResponse])
       .summary("Change member role (Owner/Admin)")
+      .description(
+        "Changes the role of a tenant member. Valid roles: Owner, Admin, Member, Viewer. Requires the ManageMembers permission (Owner or Admin role)."
+      )
       .tag("Members")
 
   val changeRoleRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      changeRoleEndpoint.serverLogic {
-        (sessionCookie, tenantId, targetAccountId, req) =>
+      changeRoleEndpoint.serverLogic(ctx =>
+        (tenantId, targetAccountId, req) =>
           Future {
             for
-              membership <- AuthDirectives.authorizeForTenant(
-                sessionManager,
-                authorizationService,
-                sessionCookie,
-                tenantId,
-                Permission.ManageMembers
-              )
+              membership <- authorizationService
+                .authorize(ctx.accountId, tenantId, Permission.ManageMembers)
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
               newRole <- TenantRole
                 .fromString(req.role)
                 .toRight(
@@ -145,81 +133,69 @@ class MembershipEndpoints(
                 .map(msg => ErrorResponse(409, "Conflict", msg))
             yield MessageResponse("Role updated")
           }
-      }
+      )
     )
 
   // --- PUT /api/v1/tenants/{tenant_id}/members/me/display-name ---
 
-  val updateDisplayNameEndpoint: PublicEndpoint[
-    (Option[String], UUID, UpdateDisplayNameRequest),
-    ErrorResponse,
-    MessageResponse,
-    Any
-  ] =
-    endpoint.put
+  val updateDisplayNameEndpoint =
+    base.put
       .in("api" / "v1" / "tenants")
-      .in(sessionCookieInput)
       .in(path[UUID]("tenant_id") / "members" / "me" / "display-name")
       .in(jsonBody[UpdateDisplayNameRequest])
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[MessageResponse])
       .summary("Update your display name in a tenant")
+      .description(
+        "Updates the authenticated user's display name within a tenant. Any tenant member can update their own display name. Set to null to clear."
+      )
       .tag("Members")
 
   val updateDisplayNameRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      updateDisplayNameEndpoint.serverLogic { (sessionCookie, tenantId, req) =>
-        Future {
-          for
-            membership <- AuthDirectives.requireTenantMembership(
-              sessionManager,
-              authorizationService,
-              sessionCookie,
-              tenantId
-            )
-            _ <- membershipService
-              .updateMemberDisplayName(
-                membership.accountId,
-                tenantId,
-                req.displayName
-              )
-              .left
-              .map(msg => ErrorResponse(404, "Not Found", msg))
-          yield MessageResponse("Display name updated")
-        }
-      }
+      updateDisplayNameEndpoint.serverLogic(ctx =>
+        (tenantId, req) =>
+          Future {
+            for
+              membership <- authorizationService
+                .requireMembership(ctx.accountId, tenantId)
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
+              _ <- membershipService
+                .updateMemberDisplayName(
+                  membership.accountId,
+                  tenantId,
+                  req.displayName
+                )
+                .left
+                .map(msg => ErrorResponse(404, "Not Found", msg))
+            yield MessageResponse("Display name updated")
+          }
+      )
     )
 
   // --- DELETE /api/v1/tenants/{tenant_id}/members/{account_id} ---
 
-  val removeMemberEndpoint: PublicEndpoint[
-    (Option[String], UUID, UUID),
-    ErrorResponse,
-    MessageResponse,
-    Any
-  ] =
-    endpoint.delete
+  val removeMemberEndpoint =
+    base.delete
       .in("api" / "v1" / "tenants")
-      .in(sessionCookieInput)
       .in(path[UUID]("tenant_id") / "members" / path[UUID]("account_id"))
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[MessageResponse])
       .summary("Remove a member from tenant (Owner/Admin)")
+      .description(
+        "Removes a member from the tenant. Requires the ManageMembers permission (Owner or Admin role). Cannot remove the sole Owner."
+      )
       .tag("Members")
 
   val removeMemberRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      removeMemberEndpoint.serverLogic {
-        (sessionCookie, tenantId, targetAccountId) =>
+      removeMemberEndpoint.serverLogic(ctx =>
+        (tenantId, targetAccountId) =>
           Future {
             for
-              membership <- AuthDirectives.authorizeForTenant(
-                sessionManager,
-                authorizationService,
-                sessionCookie,
-                tenantId,
-                Permission.ManageMembers
-              )
+              membership <- authorizationService
+                .authorize(ctx.accountId, tenantId, Permission.ManageMembers)
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
               _ <- membershipService
                 .removeMember(
                   membership.accountId,
@@ -230,50 +206,42 @@ class MembershipEndpoints(
                 .map(msg => ErrorResponse(409, "Conflict", msg))
             yield MessageResponse("Member removed")
           }
-      }
+      )
     )
 
   // --- POST /api/v1/tenants/{tenant_id}/leave ---
 
-  val leaveTenantEndpoint: PublicEndpoint[
-    (Option[String], UUID),
-    ErrorResponse,
-    MessageResponse,
-    Any
-  ] =
-    endpoint.post
+  val leaveTenantEndpoint =
+    base.post
       .in("api" / "v1" / "tenants")
-      .in(sessionCookieInput)
       .in(path[UUID]("tenant_id") / "leave")
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[MessageResponse])
       .summary("Leave a tenant (cannot leave as sole Owner)")
+      .description(
+        "Removes the authenticated user from the tenant. Cannot leave if you are the sole Owner — transfer ownership first."
+      )
       .tag("Members")
 
   val leaveTenantRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      leaveTenantEndpoint.serverLogic { (sessionCookie, tenantId) =>
-        Future {
-          for
-            accountId <- AuthDirectives.authenticateSession(
-              sessionManager,
-              sessionCookie
-            )
-            _ <- membershipService
-              .leaveTenant(accountId, tenantId)
+      leaveTenantEndpoint.serverLogic(ctx =>
+        tenantId =>
+          Future {
+            membershipService
+              .leaveTenant(ctx.accountId, tenantId)
+              .map(_ => MessageResponse("Left the tenant"))
               .left
               .map(msg => ErrorResponse(409, "Conflict", msg))
-          yield MessageResponse("Left the tenant")
-        }
-      }
+          }
+      )
     )
 
   val endpoints: List[AnyEndpoint] = List(
-    listMembersEndpoint,
-    changeRoleEndpoint,
-    updateDisplayNameEndpoint,
-    removeMemberEndpoint,
-    leaveTenantEndpoint
+    listMembersEndpoint.endpoint,
+    changeRoleEndpoint.endpoint,
+    updateDisplayNameEndpoint.endpoint,
+    removeMemberEndpoint.endpoint,
+    leaveTenantEndpoint.endpoint
   )
 
   val routes: List[Route] = List(

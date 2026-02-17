@@ -51,48 +51,34 @@ class AuditEndpoints(
 )(using ec: ExecutionContext)
     extends LazyLogging:
 
-  private val sessionCookieInput = cookie[Option[String]]("session")
+  private val base = AuthEndpointSecurity.securedEndpoint(sessionManager)
 
   // --- GET /api/v1/tenants/{tenant_id}/audit ---
 
-  val listAuditEndpoint: PublicEndpoint[
-    (
-        Option[String],
-        UUID,
-        Option[String],
-        Option[String],
-        Option[Int],
-        Option[Int]
-    ),
-    ErrorResponse,
-    AuditPageResponse,
-    Any
-  ] =
-    endpoint.get
+  val listAuditEndpoint =
+    base.get
       .in("api" / "v1" / "tenants")
-      .in(sessionCookieInput)
       .in(path[UUID]("tenant_id") / "audit")
       .in(query[Option[String]]("resource_type"))
       .in(query[Option[String]]("action"))
       .in(query[Option[Int]]("limit"))
       .in(query[Option[Int]]("offset"))
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[AuditPageResponse])
       .summary("List audit entries for a tenant (Admin/Owner)")
+      .description(
+        "Returns paginated audit log entries for the specified tenant. Supports filtering by resource_type and action query parameters. Requires the ViewAudit permission (Admin or Owner role). Maximum page size is 200."
+      )
       .tag("Audit")
 
   val listAuditRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      listAuditEndpoint.serverLogic {
-        (sessionCookie, tenantId, resourceType, action, limitOpt, offsetOpt) =>
+      listAuditEndpoint.serverLogic(ctx =>
+        (tenantId, resourceType, action, limitOpt, offsetOpt) =>
           Future {
-            for _ <- AuthDirectives.authorizeForTenant(
-                sessionManager,
-                authorizationService,
-                sessionCookie,
-                tenantId,
-                Permission.ViewAudit
-              )
+            for _ <- authorizationService
+                .authorize(ctx.accountId, tenantId, Permission.ViewAudit)
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
             yield
               val limit = limitOpt.getOrElse(50).min(200).max(1)
               val offset = offsetOpt.getOrElse(0).max(0)
@@ -122,9 +108,9 @@ class AuditEndpoints(
                 offset = offset
               )
           }
-      }
+      )
     )
 
-  val endpoints: List[AnyEndpoint] = List(listAuditEndpoint)
+  val endpoints: List[AnyEndpoint] = List(listAuditEndpoint.endpoint)
 
   val routes: List[Route] = List(listAuditRoute)
