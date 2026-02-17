@@ -82,6 +82,39 @@ cd control-plane
 sbt test
 ```
 
+## Configuration
+
+### Control Plane
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `ORTHANC_HTTP_HOST` | HTTP server bind address | `0.0.0.0` |
+| `ORTHANC_HTTP_PORT` | HTTP server port | `8080` |
+| `ORTHANC_SHUTDOWN_TIMEOUT` | Graceful shutdown timeout (seconds) | `30` |
+| `ORTHANC_GRPC_HOST` | gRPC server bind address | `0.0.0.0` |
+| `ORTHANC_GRPC_PORT` | gRPC server port | `9090` |
+| `POSTGRESQL_ADDON_HOST` | PostgreSQL host | `localhost` |
+| `POSTGRESQL_ADDON_PORT` | PostgreSQL port | `5432` |
+| `POSTGRESQL_ADDON_DB` | PostgreSQL database name | `orthanc` |
+| `POSTGRESQL_ADDON_USER` | PostgreSQL user | `orthanc` |
+| `POSTGRESQL_ADDON_PASSWORD` | PostgreSQL password | `orthanc` |
+| `ORTHANC_WEBAUTHN_RP_ID` | WebAuthn Relying Party ID | `localhost` |
+| `ORTHANC_WEBAUTHN_RP_NAME` | WebAuthn Relying Party display name | `Orthanc` |
+| `ORTHANC_CA_KEY_PATH` | Path to CA private key PEM file | `./ca-key.pem` |
+| `ORTHANC_CA_CERT_PATH` | Path to CA certificate PEM file | `./ca-cert.pem` |
+| `ORTHANC_CA_KEY` | Inline CA private key PEM content (takes precedence over file path) | — |
+| `ORTHANC_CA_CERT` | Inline CA certificate PEM content (takes precedence over file path) | — |
+
+### Node Agent
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `ORTHANC_CONTROL_PLANE_URL` | gRPC URL of the control plane | — |
+| `ORTHANC_ENROLL_TOKEN` | Enrollment token for `enroll` command | — |
+| `ORTHANC_CA_CERT` | Inline CA certificate PEM content (takes precedence over `--ca-cert` file path) | — |
+| `ORTHANC_CREDENTIAL_DIR` | Directory for storing enrollment credentials | `~/.orthanc` |
+| `ORTHANC_LOG_FORMAT` | Log output format (`text` or `json`) | `text` |
+
 ## Key Concepts
 
 **Virtual Company.** A user-defined team of AI agents, each assigned a role. The virtual company collaborates on a project through structured workflows, with the user as the ultimate authority.
