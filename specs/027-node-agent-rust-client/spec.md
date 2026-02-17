@@ -37,6 +37,16 @@ and no work can be dispatched to agents.
 - **GUI or TUI** — the agent is a headless daemon configured via CLI flags and environment variables.
 - **Multi-node clustering** — each agent instance is independent.
 - **Credential rotation** — deferred to a future spec (RotateCredential RPC is stubbed in the control plane).
+- **Windows support** — initial release targets Linux + macOS (unix) only. Windows deferred.
+
+## Clarifications
+
+### Session 2026-02-17
+
+- Q: How is initial TLS trust bootstrapped for the enrollment call? → A: Explicit `--ca-cert` flag required for enrollment; the CA cert from `EnrollNodeResponse` is stored and used for subsequent mTLS connections.
+- Q: What happens on re-enrollment to an already-enrolled project? → A: Overwrite existing credentials, keep a single `.bak` of previous files (no history accumulation — a third enrollment overwrites the `.bak`).
+- Q: How does `run` resolve the control-plane URL? → A: Precedence: `ORTHANC_CONTROL_PLANE_URL` env var > `--control-plane-url` CLI flag > `control_plane_url` from `enrollment.json`. Allows re-pointing after CP migration without re-enrolling.
+- Q: Supported target platforms for initial release? → A: Linux + macOS (unix targets only). Windows deferred to a future release.
 
 ## 2. Background & Context
 
@@ -101,10 +111,18 @@ $ORTHANC_CREDENTIAL_DIR/                    # default: ~/.orthanc/credentials/
 │   ├── client-cert.pem
 │   ├── client-key.pem
 │   ├── ca-cert.pem
-│   └── enrollment.json                     # {node_id, project_id, enrolled_at}
+│   ├── enrollment.json                     # {node_id, project_id, enrolled_at}
+│   ├── client-cert.pem.bak                 # previous credentials (single generation)
+│   ├── client-key.pem.bak
+│   ├── ca-cert.pem.bak
+│   └── enrollment.json.bak
 ├── <project_id_2>/
 │   ├── ...
 ```
+
+On re-enrollment to an existing project, current files are renamed to `.bak`
+(overwriting any prior `.bak`) before writing new credentials. Only one
+generation of backup is kept.
 
 #### `enrollment.json` schema
 
@@ -134,12 +152,13 @@ No new proto definitions are needed.
 orthanc-agent enroll \
   --control-plane-url https://cp.example.com:9090 \
   --token <enrollment-token> \
+  --ca-cert /path/to/ca-cert.pem \
   [--credential-dir ~/.orthanc/credentials] \
-  [--hostname $(hostname)] \
-  [--ca-cert /path/to/ca-cert.pem]
+  [--hostname $(hostname)]
 
 orthanc-agent run \
   [--credential-dir ~/.orthanc/credentials] \
+  [--control-plane-url https://cp.example.com:9090] \
   [--heartbeat-interval 10] \
   [--log-level info]
 
@@ -147,8 +166,8 @@ orthanc-agent status
   # Prints enrolled projects, connection state, last heartbeat
 ```
 
-- `enroll` — calls `EnrollNode`, stores credentials, exits.
-- `run` — loads all stored credentials, opens connections, heartbeats, runs until signal.
+- `enroll` — connects using `--ca-cert` for server verification, calls `EnrollNode`, stores returned credentials (including response CA cert for subsequent mTLS), exits.
+- `run` — loads all stored credentials, opens connections, heartbeats, runs until signal. Control-plane URL resolved by precedence: `ORTHANC_CONTROL_PLANE_URL` env var > `--control-plane-url` flag > `control_plane_url` from each project's `enrollment.json`.
 - `status` — reads local credential directory, prints summary.
 
 ### 3.4 Behavior
@@ -226,7 +245,7 @@ On transient gRPC failures (connection refused, timeout, unavailable):
 
 ## 4. Security Considerations
 
-- **Credential storage**: Private keys are written with mode `0600` (owner-only read). The credential directory is created with mode `0700`.
+- **Credential storage**: Private keys are written with mode `0600` (owner-only read). The credential directory is created with mode `0700`. Unix-only (Linux + macOS); Windows is out of scope for the initial release.
 - **Token handling**: The enrollment token is passed via CLI argument or environment variable (`ORTHANC_ENROLL_TOKEN`). It is never logged or written to disk.
 - **mTLS**: After enrollment, all gRPC calls use the project-specific client certificate. The agent verifies the control plane's certificate against the CA cert received during enrollment.
 - **No secrets in logs**: Token values, private keys, and certificate contents are never logged. Only fingerprints and serial numbers are logged for diagnostics.
