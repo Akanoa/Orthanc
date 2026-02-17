@@ -20,12 +20,24 @@ final case class WebAuthnConfig(
     if rpId == "localhost" then "http://localhost:8080"
     else s"https://$rpId"
 
+final case class GrpcConfig(
+    host: String,
+    port: Int
+)
+
+final case class CaConfig(
+    keyPath: String,
+    certPath: String
+)
+
 final case class AppConfig(
     httpHost: String,
     httpPort: Int,
     shutdownTimeout: FiniteDuration,
     db: DbConfig,
-    webauthn: WebAuthnConfig
+    webauthn: WebAuthnConfig,
+    grpc: GrpcConfig,
+    ca: CaConfig
 )
 
 object AppConfig:
@@ -45,5 +57,13 @@ object AppConfig:
       webauthn = WebAuthnConfig(
         rpId = orthanc.getString("webauthn.rp-id"),
         rpName = orthanc.getString("webauthn.rp-name")
+      ),
+      grpc = GrpcConfig(
+        host = orthanc.getString("grpc.host"),
+        port = orthanc.getInt("grpc.port")
+      ),
+      ca = CaConfig(
+        keyPath = orthanc.getString("ca.key-path"),
+        certPath = orthanc.getString("ca.cert-path")
       )
     )

@@ -27,18 +27,30 @@ import com.orthanc.controlplane.auth.{
   WebAuthnCredentialStore,
   WebAuthnService
 }
+import com.orthanc.controlplane.grpc.{
+  GrpcServer,
+  GrpcSessionInterceptor,
+  HeartbeatServiceImpl,
+  NodeEnrollmentServiceImpl
+}
 import com.orthanc.controlplane.repository.{
   AccountRepository,
   AuditRepository,
   CredentialRepository,
+  EnrollmentTokenRepository,
   InvitationRepository,
   MembershipRepository,
+  NodeCredentialRepository,
+  NodeRegistrationRepository,
   ProjectRepository,
   TenantRepository
 }
 import com.orthanc.controlplane.service.{
   AccountService,
+  CertificateService,
   EnrollmentScopeService,
+  EnrollmentService,
+  HeartbeatService,
   MembershipService,
   ProjectService,
   TenantService
@@ -138,6 +150,35 @@ object Main extends LazyLogging:
       ProjectService(projectRepository, membershipRepository, auditRepository)
     val enrollmentScopeService = EnrollmentScopeService(auditRepository)
 
+    // gRPC service layer
+    val enrollmentTokenRepository = EnrollmentTokenRepository()
+    val nodeRegistrationRepository = NodeRegistrationRepository()
+    val nodeCredentialRepository = NodeCredentialRepository()
+
+    val certificateService = CertificateService(config.ca)
+    val enrollmentService = EnrollmentService(
+      enrollmentTokenRepository,
+      nodeRegistrationRepository,
+      nodeCredentialRepository,
+      auditRepository
+    )
+    val heartbeatService = HeartbeatService(nodeRegistrationRepository)
+
+    // gRPC server
+    val grpcSessionInterceptor = GrpcSessionInterceptor(sessionManager)
+    val enrollmentGrpcImpl = NodeEnrollmentServiceImpl(
+      enrollmentService,
+      certificateService.asCertificateIssuer
+    )
+    val heartbeatGrpcImpl = HeartbeatServiceImpl(heartbeatService)
+    val grpcServer = GrpcServer(
+      config.grpc,
+      enrollmentGrpcImpl,
+      heartbeatGrpcImpl,
+      grpcSessionInterceptor
+    )
+    grpcServer.start()
+
     // Endpoints
     val healthEndpoint = HealthEndpoint(healthStatus)
     val versionEndpoint = VersionEndpoint()
@@ -222,6 +263,15 @@ object Main extends LazyLogging:
           binding.addToCoordinatedShutdown(config.shutdownTimeout)(
             classicSystem
           )
+
+          // Stop gRPC server on shutdown
+          CoordinatedShutdown(classicSystem).addTask(
+            CoordinatedShutdown.PhaseBeforeServiceUnbind,
+            "stop-grpc-server"
+          ) { () =>
+            logger.info("Stopping gRPC server...")
+            grpcServer.stop().map(_ => org.apache.pekko.Done)
+          }
 
           // Close DB connection pool on shutdown
           CoordinatedShutdown(classicSystem).addTask(

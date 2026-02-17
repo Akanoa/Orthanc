@@ -5,6 +5,7 @@ import com.orthanc.controlplane.repository.AuditRepository
 import com.typesafe.scalalogging.LazyLogging
 import scalikejdbc.*
 
+import java.security.{MessageDigest, SecureRandom}
 import java.util.UUID
 
 /** Enrollment scope management for node enrollment tokens.
@@ -17,6 +18,13 @@ class EnrollmentScopeService(
     auditRepository: AuditRepository
 ) extends LazyLogging:
 
+  private val secureRandom = new SecureRandom()
+
+  private def generateSecretHash(): Array[Byte] =
+    val secret = new Array[Byte](32)
+    secureRandom.nextBytes(secret)
+    MessageDigest.getInstance("SHA-256").digest(secret)
+
   /** Create a tenant-scoped enrollment token. Requires
     * CreateTenantEnrollmentToken permission (Admin/Owner).
     */
@@ -28,9 +36,11 @@ class EnrollmentScopeService(
     DB.localTx { implicit session =>
       val tokenId = UUID.randomUUID()
       try
-        sql"""INSERT INTO enrollment_tokens (id, tenant_id, enrollment_scope, label, created_by)
+        val secretHash = generateSecretHash()
+        sql"""INSERT INTO enrollment_tokens (id, tenant_id, enrollment_scope, secret_hash, label, created_by)
               VALUES (${tokenId.toString}::uuid, ${tenantId.toString}::uuid, 'TENANT',
-                      $label, ${accountId.toString}::uuid)""".update.apply()
+                      $secretHash, $label, ${accountId.toString}::uuid)""".update
+          .apply()
 
         auditRepository.insert(
           actorId = accountId,
@@ -61,9 +71,11 @@ class EnrollmentScopeService(
     DB.localTx { implicit session =>
       val tokenId = UUID.randomUUID()
       try
-        sql"""INSERT INTO enrollment_tokens (id, project_id, enrollment_scope, label, created_by)
+        val secretHash = generateSecretHash()
+        sql"""INSERT INTO enrollment_tokens (id, project_id, enrollment_scope, secret_hash, label, created_by)
               VALUES (${tokenId.toString}::uuid, ${projectId.toString}::uuid, 'PROJECT',
-                      $label, ${accountId.toString}::uuid)""".update.apply()
+                      $secretHash, $label, ${accountId.toString}::uuid)""".update
+          .apply()
 
         auditRepository.insert(
           actorId = accountId,

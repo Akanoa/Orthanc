@@ -53,7 +53,8 @@ sbt:test:unit:
     - sbt "testOnly
       com.orthanc.controlplane.api.*
       com.orthanc.controlplane.auth.SessionManagerSpec
-      com.orthanc.controlplane.model.*"
+      com.orthanc.controlplane.model.*
+      com.orthanc.controlplane.service.CertificateServiceSpec"
 
 # ---------------------------------------------------------------------------
 # Integration tests (PostgreSQL required)

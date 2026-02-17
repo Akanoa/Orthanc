@@ -4,7 +4,7 @@ val TapirVersion = "1.11.11"
 val LogbackVersion = "1.5.16"
 val ScalikeJdbcVersion = "4.3.2"
 val FlywayVersion = "11.3.0"
-val ScalaPBVersion = "0.11.17"
+val BouncyCastleVersion = "1.83"
 
 lazy val root = (project in file("."))
   .enablePlugins(BuildInfoPlugin, JavaAppPackaging)
@@ -81,8 +81,18 @@ lazy val root = (project in file("."))
       "com.typesafe.scala-logging" %% "scala-logging" % "3.9.5",
       "net.logstash.logback" % "logstash-logback-encoder" % "8.0",
 
-      // ScalaPB runtime (proto codegen — generated classes used for contract validation)
-      "com.thesamet.scalapb" %% "scalapb-runtime" % scalapb.compiler.Version.scalapbVersion,
+      // ScalaPB runtime (proto message classes)
+      // The "protobuf" config extracts google/protobuf/*.proto well-known types for protoc
+      "com.thesamet.scalapb" %% "scalapb-runtime" % scalapb.compiler.Version.scalapbVersion % "compile;protobuf",
+      "com.thesamet.scalapb" %% "scalapb-runtime-grpc" % scalapb.compiler.Version.scalapbVersion,
+
+      // gRPC (Netty transport for gRPC server)
+      "io.grpc" % "grpc-netty-shaded" % scalapb.compiler.Version.grpcJavaVersion,
+      "io.grpc" % "grpc-services" % scalapb.compiler.Version.grpcJavaVersion,
+
+      // Bouncy Castle (X.509 certificate generation for node enrollment)
+      "org.bouncycastle" % "bcpkix-jdk18on" % BouncyCastleVersion,
+      "org.bouncycastle" % "bcprov-jdk18on" % BouncyCastleVersion,
 
       // Test
       "org.apache.pekko" %% "pekko-http-testkit" % PekkoHttpVersion % Test,
@@ -91,16 +101,26 @@ lazy val root = (project in file("."))
       "org.scalatest" %% "scalatest" % "3.2.19" % Test
     ),
 
-    // ScalaPB proto codegen — generate Scala case classes from .proto files
-    // Proto sources at ../proto/; codegen runs via `sbt protocGenerate`
-    Compile / PB.targets := Seq(
-      scalapb.gen() -> (Compile / sourceManaged).value / "scalapb"
-    ),
+    // ScalaPB proto codegen — generate Scala case classes + gRPC service stubs
+    // Generated sources live in src/main/scala-protobuf/ (checked in).
+    // Windows: sbt-protoc's JVM code generator plugin fails due to path issues.
+    // Regenerate via Docker when proto files change:
+    //   docker run --rm -v "//f/Projets/Lab/Rust/orthanc:/workspace" -w //workspace/control-plane \
+    //     eclipse-temurin:21-jdk-jammy bash -c "apt-get update -qq && apt-get install -y -qq curl git > /dev/null 2>&1 && \
+    //     curl -fsSL 'https://github.com/sbt/sbt/releases/download/v1.10.7/sbt-1.10.7.tgz' | tar xz -C /usr/local && \
+    //     ln -s /usr/local/sbt/bin/sbt /usr/local/bin/sbt && sbt 'Compile / protocGenerate'"
+    // On Linux (CI), protoc runs and overwrites src/main/scala-protobuf/ during compilation.
+    Compile / unmanagedSourceDirectories += baseDirectory.value / "src" / "main" / "scala-protobuf",
+    Compile / PB.targets := {
+      if (sys.props("os.name").toLowerCase.contains("win"))
+        Nil // Skip on Windows; use Docker to regenerate
+      else
+        Seq(
+          scalapb
+            .gen() -> baseDirectory.value / "src" / "main" / "scala-protobuf"
+        )
+    },
     Compile / PB.protoSources := Seq(
       baseDirectory.value / ".." / "proto"
-    ),
-    // Skip proto codegen during normal compile on Windows (path issues with JVM plugin);
-    // run `sbt protocGenerate` explicitly when proto contracts change.
-    // REST endpoints use Tapir/Circe directly; proto codegen validates contracts.
-    Compile / PB.generate := Seq.empty
+    )
   )
