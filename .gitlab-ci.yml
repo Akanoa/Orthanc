@@ -19,11 +19,14 @@ stages:
   image: eclipse-temurin:21-jdk-alpine
   variables:
     SBT_VERSION: "1.10.7"
+    COURSIER_CACHE: $CI_PROJECT_DIR/.cache/coursier
+    SBT_OPTS: "-Dsbt.global.base=$CI_PROJECT_DIR/.cache/sbt -Dsbt.ivy.home=$CI_PROJECT_DIR/.cache/ivy2"
   cache:
-    key: sbt-ivy-cache
+    key: sbt-deps
     paths:
-      - control-plane/.ivy2
-      - control-plane/.sbt
+      - .cache/coursier
+      - .cache/sbt
+      - .cache/ivy2
       - control-plane/target
       - control-plane/project/target
   before_script:
@@ -105,6 +108,8 @@ e2e:webauthn:
       alias: postgres
   variables:
     SBT_VERSION: "1.10.7"
+    COURSIER_CACHE: $CI_PROJECT_DIR/.cache/coursier
+    SBT_OPTS: "-Dsbt.global.base=$CI_PROJECT_DIR/.cache/sbt -Dsbt.ivy.home=$CI_PROJECT_DIR/.cache/ivy2"
     FF_NETWORK_PER_BUILD: "true"
     POSTGRES_DB: orthanc
     POSTGRES_USER: orthanc
@@ -116,10 +121,11 @@ e2e:webauthn:
     POSTGRESQL_ADDON_PASSWORD: orthanc
     ORTHANC_WEBAUTHN_RP_ID: localhost
   cache:
-    - key: sbt-ivy-cache
+    - key: sbt-deps
       paths:
-        - control-plane/.ivy2
-        - control-plane/.sbt
+        - .cache/coursier
+        - .cache/sbt
+        - .cache/ivy2
         - control-plane/target
         - control-plane/project/target
     - key: e2e-node-modules
