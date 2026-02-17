@@ -6,7 +6,7 @@ import com.typesafe.scalalogging.LazyLogging
 import scalikejdbc.*
 
 import java.security.{MessageDigest, SecureRandom}
-import java.util.UUID
+import java.util.{Base64, UUID}
 
 /** Enrollment scope management for node enrollment tokens.
   *
@@ -20,10 +20,16 @@ class EnrollmentScopeService(
 
   private val secureRandom = new SecureRandom()
 
-  private def generateSecretHash(): Array[Byte] =
+  /** Generate a random secret and its SHA-256 hash. Returns (hash,
+    * rawSecretBase64url). The raw secret is shown once and never stored in
+    * plaintext (FR-005).
+    */
+  private def generateSecret(): (Array[Byte], String) =
     val secret = new Array[Byte](32)
     secureRandom.nextBytes(secret)
-    MessageDigest.getInstance("SHA-256").digest(secret)
+    val hash = MessageDigest.getInstance("SHA-256").digest(secret)
+    val rawSecret = Base64.getUrlEncoder.withoutPadding().encodeToString(secret)
+    (hash, rawSecret)
 
   /** Create a tenant-scoped enrollment token. Requires
     * CreateTenantEnrollmentToken permission (Admin/Owner).
@@ -32,11 +38,11 @@ class EnrollmentScopeService(
       accountId: UUID,
       tenantId: UUID,
       label: Option[String] = None
-  ): Either[String, UUID] =
+  ): Either[String, (UUID, String)] =
     DB.localTx { implicit session =>
       val tokenId = UUID.randomUUID()
       try
-        val secretHash = generateSecretHash()
+        val (secretHash, rawSecret) = generateSecret()
         sql"""INSERT INTO enrollment_tokens (id, tenant_id, enrollment_scope, secret_hash, label, created_by)
               VALUES (${tokenId.toString}::uuid, ${tenantId.toString}::uuid, 'TENANT',
                       $secretHash, $label, ${accountId.toString}::uuid)""".update
@@ -50,7 +56,7 @@ class EnrollmentScopeService(
           resourceId = tokenId,
           details = Some(s"""{"scope":"TENANT"}""")
         )
-        Right(tokenId)
+        Right((tokenId, rawSecret))
       catch
         case ex: java.sql.SQLException =>
           logger.error("Failed to create tenant-scoped token", ex)
@@ -67,11 +73,11 @@ class EnrollmentScopeService(
       projectId: UUID,
       tenantId: UUID,
       label: Option[String] = None
-  ): Either[String, UUID] =
+  ): Either[String, (UUID, String)] =
     DB.localTx { implicit session =>
       val tokenId = UUID.randomUUID()
       try
-        val secretHash = generateSecretHash()
+        val (secretHash, rawSecret) = generateSecret()
         sql"""INSERT INTO enrollment_tokens (id, project_id, enrollment_scope, secret_hash, label, created_by)
               VALUES (${tokenId.toString}::uuid, ${projectId.toString}::uuid, 'PROJECT',
                       $secretHash, $label, ${accountId.toString}::uuid)""".update
@@ -87,7 +93,7 @@ class EnrollmentScopeService(
             s"""{"scope":"PROJECT","project_id":"$projectId"}"""
           )
         )
-        Right(tokenId)
+        Right((tokenId, rawSecret))
       catch
         case ex: java.sql.SQLException =>
           logger.error("Failed to create project-scoped token", ex)

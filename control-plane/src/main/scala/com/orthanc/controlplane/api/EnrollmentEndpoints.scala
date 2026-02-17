@@ -22,7 +22,7 @@ object CreateEnrollmentTokenRequest:
   given Decoder[CreateEnrollmentTokenRequest] = deriveDecoder
   given Schema[CreateEnrollmentTokenRequest] = Schema.derived
 
-final case class EnrollmentTokenResponse(tokenId: UUID)
+final case class EnrollmentTokenResponse(tokenId: UUID, tokenSecret: String)
 object EnrollmentTokenResponse:
   given Encoder[EnrollmentTokenResponse] = deriveEncoder
   given Decoder[EnrollmentTokenResponse] = deriveDecoder
@@ -72,7 +72,7 @@ class EnrollmentEndpoints(
                 )
                 .left
                 .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
-              tokenId <- enrollmentScopeService
+              result <- enrollmentScopeService
                 .createTenantScopedToken(
                   membership.accountId,
                   tenantId,
@@ -80,7 +80,7 @@ class EnrollmentEndpoints(
                 )
                 .left
                 .map(msg => ErrorResponse(500, "Internal Server Error", msg))
-            yield EnrollmentTokenResponse(tokenId)
+            yield EnrollmentTokenResponse(result._1, result._2)
           }
       )
     )
@@ -134,7 +134,7 @@ class EnrollmentEndpoints(
                       "Resource not found"
                     )
                   )
-              tokenId <- enrollmentScopeService
+              result <- enrollmentScopeService
                 .createProjectScopedToken(
                   membership.accountId,
                   projectId,
@@ -143,7 +143,7 @@ class EnrollmentEndpoints(
                 )
                 .left
                 .map(msg => ErrorResponse(500, "Internal Server Error", msg))
-            yield EnrollmentTokenResponse(tokenId)
+            yield EnrollmentTokenResponse(result._1, result._2)
           }
       )
     )
