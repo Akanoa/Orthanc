@@ -23,7 +23,7 @@ import org.bouncycastle.openssl.jcajce.{
 import org.bouncycastle.openssl.{PEMKeyPair, PEMParser}
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 
-import java.io.{FileReader, StringWriter}
+import java.io.{FileReader, Reader, StringReader, StringWriter}
 import java.math.BigInteger
 import java.security.cert.X509Certificate
 import java.security.{
@@ -143,53 +143,106 @@ class CertificateService(caConfig: CaConfig) extends LazyLogging:
 
   // --- Internal helpers ---
 
+  /** Normalize PEM content from environment variables: replace literal `\n`
+    * escape sequences with actual newlines and trim whitespace.
+    */
+  private def normalizeNewlines(pem: String): String =
+    pem.replace("\\n", "\n").trim
+
   private def loadCaKeyPair(
       config: CaConfig
   ): (KeyPair, X509CertificateHolder, Array[Byte]) =
+    // Validate: both inline PEM fields must be set together, or neither
+    (config.keyPem, config.certPem) match
+      case (Some(_), None) =>
+        throw new IllegalArgumentException(
+          "Both ORTHANC_CA_KEY and ORTHANC_CA_CERT must be set together, or neither. " +
+            "ORTHANC_CA_KEY is set but ORTHANC_CA_CERT is missing."
+        )
+      case (None, Some(_)) =>
+        throw new IllegalArgumentException(
+          "Both ORTHANC_CA_KEY and ORTHANC_CA_CERT must be set together, or neither. " +
+            "ORTHANC_CA_CERT is set but ORTHANC_CA_KEY is missing."
+        )
+      case _ => // both set or both unset — proceed
+
+    val (keyReader, certReader, source) = config.keyPem match
+      case Some(keyPem) =>
+        val ck = config.certPem.get // safe: validated above
+        (
+          new StringReader(normalizeNewlines(keyPem)): Reader,
+          new StringReader(normalizeNewlines(ck)): Reader,
+          "environment variables (ORTHANC_CA_KEY / ORTHANC_CA_CERT)"
+        )
+      case None =>
+        (
+          new FileReader(config.keyPath): Reader,
+          new FileReader(config.certPath): Reader,
+          s"files (${config.keyPath} / ${config.certPath})"
+        )
+
     val converter = new JcaPEMKeyConverter().setProvider("BC")
 
-    // Load CA private key
-    val keyReader = new FileReader(config.keyPath)
     try
       val keyParser = new PEMParser(keyReader)
       try
-        val keyObject = keyParser.readObject()
+        val keyObject =
+          try keyParser.readObject()
+          catch
+            case e: Exception =>
+              throw new IllegalStateException(
+                s"Failed to parse CA private key from ORTHANC_CA_KEY: ${e.getMessage}",
+                e
+              )
         val keyPair = keyObject match
           case kp: PEMKeyPair => converter.getKeyPair(kp)
-          case other          =>
+          case null           =>
+            throw new IllegalStateException(
+              "Failed to parse CA private key from ORTHANC_CA_KEY: PEM content is empty or not a valid key"
+            )
+          case other =>
             throw new IllegalStateException(
               s"Expected PEM key pair, got ${other.getClass.getSimpleName}"
             )
 
-        // Load CA certificate
-        val certReader = new FileReader(config.certPath)
+        val certParser = new PEMParser(certReader)
         try
-          val certParser = new PEMParser(certReader)
-          try
-            val certObject = certParser.readObject()
-            val certHolder = certObject match
-              case ch: X509CertificateHolder => ch
-              case other                     =>
+          val certObject =
+            try certParser.readObject()
+            catch
+              case e: Exception =>
                 throw new IllegalStateException(
-                  s"Expected X509 certificate, got ${other.getClass.getSimpleName}"
+                  s"Failed to parse CA certificate from ORTHANC_CA_CERT: ${e.getMessage}",
+                  e
                 )
+          val certHolder = certObject match
+            case ch: X509CertificateHolder => ch
+            case null                      =>
+              throw new IllegalStateException(
+                "Failed to parse CA certificate from ORTHANC_CA_CERT: PEM content is empty or not a valid certificate"
+              )
+            case other =>
+              throw new IllegalStateException(
+                s"Expected X509 certificate, got ${other.getClass.getSimpleName}"
+              )
 
-            // Pre-encode CA cert as PEM bytes for inclusion in responses
-            val caCertPem = toPem(
-              new JcaX509CertificateConverter()
-                .setProvider("BC")
-                .getCertificate(certHolder)
-            )
+          // Pre-encode CA cert as PEM bytes for inclusion in responses
+          val caCertPem = toPem(
+            new JcaX509CertificateConverter()
+              .setProvider("BC")
+              .getCertificate(certHolder)
+          )
 
-            logger.info(
-              s"Loaded CA certificate: ${certHolder.getSubject}"
-            )
+          logger.info(
+            s"Loaded CA certificate from $source: ${certHolder.getSubject}"
+          )
 
-            (keyPair, certHolder, caCertPem)
-          finally certParser.close()
-        finally certReader.close()
+          (keyPair, certHolder, caCertPem)
+        finally certParser.close()
       finally keyParser.close()
-    finally keyReader.close()
+    finally
+      keyReader.close()
+      certReader.close()
 
   private def toPem(cert: X509Certificate): Array[Byte] =
     val sw = new StringWriter()

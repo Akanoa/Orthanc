@@ -22,9 +22,13 @@ enum Command {
         #[arg(long, env = "ORTHANC_ENROLL_TOKEN")]
         token: String,
 
-        /// CA certificate for verifying the control plane
+        /// CA certificate file path for verifying the control plane
         #[arg(long)]
-        ca_cert: PathBuf,
+        ca_cert: Option<PathBuf>,
+
+        /// Inline CA certificate PEM content (takes precedence over --ca-cert)
+        #[arg(long, env = "ORTHANC_CA_CERT")]
+        ca_cert_pem: Option<String>,
 
         /// Directory to store credentials
         #[arg(
@@ -80,6 +84,37 @@ fn hostname() -> String {
     gethostname::gethostname().to_string_lossy().into_owned()
 }
 
+/// Resolve CA certificate PEM bytes from inline content, file path, or empty (for http://).
+fn resolve_ca_pem(
+    ca_cert_pem: Option<String>,
+    ca_cert: Option<PathBuf>,
+    control_plane_url: &str,
+) -> Vec<u8> {
+    // Inline PEM takes precedence
+    if let Some(pem) = ca_cert_pem {
+        return pem.replace("\\n", "\n").into_bytes();
+    }
+    // File path
+    if let Some(path) = ca_cert {
+        match std::fs::read(&path) {
+            Ok(bytes) => return bytes,
+            Err(e) => {
+                eprintln!("Error: failed to read CA cert {}: {}", path.display(), e);
+                std::process::exit(1);
+            }
+        }
+    }
+    // For http:// URLs, CA cert is not needed
+    if control_plane_url.starts_with("http://") {
+        return Vec::new();
+    }
+    eprintln!(
+        "Error: CA certificate required for https:// URLs. \
+         Set --ca-cert <path> or ORTHANC_CA_CERT (inline PEM)."
+    );
+    std::process::exit(1);
+}
+
 fn init_tracing(level: &str, format: &str) {
     use tracing_subscriber::EnvFilter;
 
@@ -107,14 +142,18 @@ async fn main() {
             control_plane_url,
             token,
             ca_cert,
+            ca_cert_pem,
             credential_dir,
             hostname,
         } => {
             init_tracing("info", "text");
+
+            let ca_pem = resolve_ca_pem(ca_cert_pem, ca_cert, &control_plane_url);
+
             if let Err(e) = enrollment::run_enroll(
                 &control_plane_url,
                 &token,
-                &ca_cert,
+                &ca_pem,
                 &credential::expand_path(&credential_dir),
                 &hostname,
             )

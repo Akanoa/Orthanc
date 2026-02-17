@@ -1,4 +1,3 @@
-use std::path::Path;
 use std::time::Duration;
 use tonic::transport::{Certificate, Channel, ClientTlsConfig, Identity};
 
@@ -25,10 +24,10 @@ impl std::fmt::Display for ConnectionStatus {
 }
 
 /// Create a TLS channel for the initial enrollment call (no client cert yet).
-/// Uses the provided CA cert to verify the control plane.
+/// Uses the provided CA cert PEM bytes to verify the control plane.
 pub async fn create_enrollment_channel(
     control_plane_url: &str,
-    ca_cert_path: &Path,
+    ca_pem: &[u8],
 ) -> Result<Channel, String> {
     if control_plane_url.starts_with("http://") {
         // Plaintext for local dev
@@ -41,8 +40,6 @@ pub async fn create_enrollment_channel(
         return Ok(channel);
     }
 
-    let ca_pem = std::fs::read(ca_cert_path)
-        .map_err(|e| format!("failed to read CA cert {}: {}", ca_cert_path.display(), e))?;
     let ca_cert = Certificate::from_pem(ca_pem);
 
     let tls = ClientTlsConfig::new().ca_certificate(ca_cert);
