@@ -75,6 +75,13 @@ class TenantService(
       tenantRepository.listByAccountId(accountId)
     }
 
+  def listTenantsWithRoleForAccount(
+      accountId: UUID
+  ): List[(Tenant, TenantRole)] =
+    DB.readOnly { implicit session =>
+      tenantRepository.listByAccountIdWithRole(accountId)
+    }
+
   /** Update tenant name. Requires Owner role (checked by caller). */
   def updateTenant(
       accountId: UUID,

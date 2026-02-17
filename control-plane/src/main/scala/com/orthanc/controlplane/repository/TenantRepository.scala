@@ -1,6 +1,6 @@
 package com.orthanc.controlplane.repository
 
-import com.orthanc.controlplane.model.Tenant
+import com.orthanc.controlplane.model.{Tenant, TenantRole}
 import scalikejdbc.*
 
 import java.util.UUID
@@ -43,6 +43,27 @@ class TenantRepository:
             AND t.deleted_at IS NULL
           ORDER BY t.name"""
       .map(toTenant)
+      .list
+      .apply()
+
+  def listByAccountIdWithRole(
+      accountId: UUID
+  )(using DBSession): List[(Tenant, TenantRole)] =
+    sql"""SELECT t.id, t.name, t.created_by, t.created_at, t.updated_at, t.deleted_at,
+                 tm.role
+          FROM tenants t
+          JOIN tenant_memberships tm ON tm.tenant_id = t.id
+          WHERE tm.account_id = ${accountId.toString}::uuid
+            AND t.deleted_at IS NULL
+          ORDER BY t.name"""
+      .map(rs =>
+        (
+          toTenant(rs),
+          TenantRole
+            .fromString(rs.string("role"))
+            .getOrElse(TenantRole.Viewer)
+        )
+      )
       .list
       .apply()
 
