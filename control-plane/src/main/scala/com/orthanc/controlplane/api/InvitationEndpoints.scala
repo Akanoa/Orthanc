@@ -2,7 +2,7 @@ package com.orthanc.controlplane.api
 
 import com.orthanc.controlplane.auth.{AuthorizationService, SessionManager}
 import com.orthanc.controlplane.model.{ErrorResponse, Permission}
-import com.orthanc.controlplane.service.MembershipService
+import com.orthanc.controlplane.service.{MembershipService, TenantService}
 import com.typesafe.scalalogging.LazyLogging
 import io.circe.{Encoder, Decoder}
 import io.circe.generic.semiauto.*
@@ -30,7 +30,8 @@ final case class InvitationResponse(
     inviteeId: UUID,
     state: String,
     createdAt: Instant,
-    expiresAt: Instant
+    expiresAt: Instant,
+    tenantName: String
 )
 object InvitationResponse:
   given Encoder[InvitationResponse] = deriveEncoder
@@ -39,6 +40,7 @@ object InvitationResponse:
 
 class InvitationEndpoints(
     membershipService: MembershipService,
+    tenantService: TenantService,
     sessionManager: SessionManager,
     authorizationService: AuthorizationService
 )(using ec: ExecutionContext)
@@ -47,7 +49,8 @@ class InvitationEndpoints(
   private val base = AuthEndpointSecurity.securedEndpoint(sessionManager)
 
   private def toResponse(
-      inv: com.orthanc.controlplane.model.Invitation
+      inv: com.orthanc.controlplane.model.Invitation,
+      tenantName: String
   ): InvitationResponse =
     InvitationResponse(
       inv.id,
@@ -56,7 +59,8 @@ class InvitationEndpoints(
       inv.inviteeId,
       inv.state.value,
       inv.createdAt,
-      inv.expiresAt
+      inv.expiresAt,
+      tenantName
     )
 
   // --- POST /api/v1/tenants/{tenant_id}/invitations ---
@@ -91,7 +95,11 @@ class InvitationEndpoints(
                 )
                 .left
                 .map(msg => ErrorResponse(409, "Conflict", msg))
-            yield toResponse(invitation)
+              tenantName = tenantService
+                .getTenant(tenantId)
+                .map(_.name)
+                .getOrElse("")
+            yield toResponse(invitation, tenantName)
           }
       )
     )
@@ -118,9 +126,14 @@ class InvitationEndpoints(
                 .authorize(ctx.accountId, tenantId, Permission.InviteMembers)
                 .left
                 .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
-            yield membershipService
-              .listInvitationsForTenant(tenantId)
-              .map(toResponse)
+            yield
+              val tenantName = tenantService
+                .getTenant(tenantId)
+                .map(_.name)
+                .getOrElse("")
+              membershipService
+                .listInvitationsForTenant(tenantId)
+                .map(inv => toResponse(inv, tenantName))
           }
       )
     )
@@ -178,10 +191,19 @@ class InvitationEndpoints(
       listMyInvitationsEndpoint.serverLogic(ctx =>
         _ =>
           Future {
+            val invitations = membershipService
+              .listPendingInvitationsForInvitee(ctx.accountId)
+            val tenantNames = invitations
+              .map(_.tenantId)
+              .distinct
+              .flatMap(tid =>
+                tenantService.getTenant(tid).map(t => tid -> t.name)
+              )
+              .toMap
             Right(
-              membershipService
-                .listPendingInvitationsForInvitee(ctx.accountId)
-                .map(toResponse)
+              invitations.map(inv =>
+                toResponse(inv, tenantNames.getOrElse(inv.tenantId, ""))
+              )
             )
           }
       )
