@@ -1,6 +1,6 @@
 // API client module — wraps fetch() for all REST endpoints
 
-import { navigate } from './router.js';
+import { navigate } from "./router.js";
 
 async function request(method, url, body) {
   const opts = {
@@ -8,20 +8,22 @@ async function request(method, url, body) {
     headers: {},
   };
   if (body !== undefined) {
-    opts.headers['Content-Type'] = 'application/json';
+    opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(body);
   }
   const res = await fetch(url, opts);
   if (res.status === 401) {
-    navigate('#/login');
-    throw new Error('Not authenticated');
+    navigate("#/login");
+    throw new Error("Not authenticated");
   }
   if (!res.ok) {
     let msg = `Request failed (${res.status})`;
     try {
       const err = await res.json();
       if (err.message) msg = err.message;
-    } catch (_) { /* ignore parse errors */ }
+    } catch (_) {
+      /* ignore parse errors */
+    }
     throw new Error(msg);
   }
   const text = await res.text();
@@ -29,37 +31,41 @@ async function request(method, url, body) {
 }
 
 export function checkSession() {
-  return request('GET', '/session');
+  return request("GET", "/session");
 }
 
 export function listTenants() {
-  return request('GET', '/api/v1/tenants');
+  return request("GET", "/api/v1/tenants");
 }
 
 export function createTenant(name) {
-  return request('POST', '/api/v1/tenants', { name });
+  return request("POST", "/api/v1/tenants", { name });
 }
 
 export function listInvitations() {
-  return request('GET', '/api/v1/invitations');
+  return request("GET", "/api/v1/invitations");
 }
 
 export function acceptInvitation(id) {
-  return request('POST', `/api/v1/invitations/${id}/accept`);
+  return request("POST", `/api/v1/invitations/${id}/accept`);
 }
 
 export function declineInvitation(id) {
-  return request('POST', `/api/v1/invitations/${id}/decline`);
+  return request("POST", `/api/v1/invitations/${id}/decline`);
 }
 
 export function listProjects(tenantId) {
-  return request('GET', `/api/v1/tenants/${tenantId}/projects`);
+  return request("GET", `/api/v1/tenants/${tenantId}/projects`);
 }
 
 export function createProject(tenantId, name) {
-  return request('POST', `/api/v1/tenants/${tenantId}/projects`, { name });
+  return request("POST", `/api/v1/tenants/${tenantId}/projects`, { name });
+}
+
+export function listEnrolledNodes(projectId) {
+  return request("GET", `/api/v1/projects/${projectId}/nodes`);
 }
 
 export function logout() {
-  return request('POST', '/session/logout');
+  return request("POST", "/session/logout");
 }
