@@ -2,7 +2,11 @@ package com.orthanc.controlplane.api
 
 import com.orthanc.controlplane.auth.{AuthorizationService, SessionManager}
 import com.orthanc.controlplane.model.{ErrorResponse, Permission, TenantRole}
-import com.orthanc.controlplane.service.{EnrollmentScopeService, ProjectService}
+import com.orthanc.controlplane.service.{
+  EnrollmentScopeService,
+  EnrollmentService,
+  ProjectService
+}
 import com.typesafe.scalalogging.LazyLogging
 import io.circe.{Encoder, Decoder}
 import io.circe.generic.semiauto.*
@@ -11,6 +15,7 @@ import sttp.tapir.*
 import sttp.tapir.json.circe.*
 import sttp.tapir.server.pekkohttp.PekkoHttpServerInterpreter
 
+import java.time.Instant
 import java.util.UUID
 import scala.concurrent.{ExecutionContext, Future}
 
@@ -34,8 +39,26 @@ object NarrowScopeRequest:
   given Decoder[NarrowScopeRequest] = deriveDecoder
   given Schema[NarrowScopeRequest] = Schema.derived
 
+final case class EnrolledNodeResponse(
+    nodeId: UUID,
+    projectId: UUID,
+    hostname: String,
+    status: String,
+    reservedCpuCores: Int,
+    reservedRamMb: Long,
+    agentVersion: Option[String],
+    enrolledAt: Instant,
+    lastHeartbeatAt: Option[Instant],
+    decommissionedAt: Option[Instant]
+)
+object EnrolledNodeResponse:
+  given Encoder[EnrolledNodeResponse] = deriveEncoder
+  given Decoder[EnrolledNodeResponse] = deriveDecoder
+  given Schema[EnrolledNodeResponse] = Schema.derived
+
 class EnrollmentEndpoints(
     enrollmentScopeService: EnrollmentScopeService,
+    enrollmentService: EnrollmentService,
     projectService: ProjectService,
     sessionManager: SessionManager,
     authorizationService: AuthorizationService
@@ -194,14 +217,73 @@ class EnrollmentEndpoints(
       )
     )
 
+  // --- GET /api/v1/projects/{project_id}/nodes ---
+
+  val listEnrolledNodesEndpoint =
+    base.get
+      .in("api" / "v1" / "projects")
+      .in(path[UUID]("project_id") / "nodes")
+      .out(jsonBody[List[EnrolledNodeResponse]])
+      .summary(
+        "List enrolled nodes for a project (requires tenant membership)"
+      )
+      .description(
+        "Returns all enrolled node agents for the specified project. Requires the ViewNodes permission (any tenant role). Nodes are sorted by enrollment date (most recent first)."
+      )
+      .tag("Enrollment")
+
+  val listEnrolledNodesRoute: Route =
+    PekkoHttpServerInterpreter().toRoute(
+      listEnrolledNodesEndpoint.serverLogic(ctx =>
+        projectId =>
+          Future {
+            for
+              project <- projectService
+                .getProjectForAuth(projectId)
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Project not found"))
+              _ <- authorizationService
+                .authorize(
+                  ctx.accountId,
+                  project.tenantId,
+                  Permission.ViewNodes
+                )
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
+              nodes <- enrollmentService
+                .listEnrolledNodes(projectId, None)
+                .left
+                .map(msg => ErrorResponse(500, "Internal Server Error", msg))
+            yield nodes
+              .sortBy(_.enrolledAt)(using Ordering[Instant].reverse)
+              .map(n =>
+                EnrolledNodeResponse(
+                  nodeId = n.id,
+                  projectId = n.projectId,
+                  hostname = n.nodeHostname,
+                  status = n.status,
+                  reservedCpuCores = n.reservedCpuCores,
+                  reservedRamMb = n.reservedRamMb,
+                  agentVersion = n.nodeAgentVersion,
+                  enrolledAt = n.enrolledAt,
+                  lastHeartbeatAt = n.lastHeartbeatAt,
+                  decommissionedAt = n.decommissionedAt
+                )
+              )
+          }
+      )
+    )
+
   val endpoints: List[AnyEndpoint] = List(
     createTenantTokenEndpoint.endpoint,
     createProjectTokenEndpoint.endpoint,
-    narrowScopeEndpoint.endpoint
+    narrowScopeEndpoint.endpoint,
+    listEnrolledNodesEndpoint.endpoint
   )
 
   val routes: List[Route] = List(
     createTenantTokenRoute,
     createProjectTokenRoute,
-    narrowScopeRoute
+    narrowScopeRoute,
+    listEnrolledNodesRoute
   )

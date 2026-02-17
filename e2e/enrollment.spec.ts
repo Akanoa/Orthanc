@@ -121,22 +121,26 @@ test.describe("Node agent enrollment e2e", () => {
 
       // --- Step 4: Enroll node agent via CLI ---
       await test.step("Enroll node agent via orthanc-agent CLI", async () => {
-        const result = execFileSync(AGENT_BIN, [
-          "enroll",
-          "--control-plane-url",
-          GRPC_URL,
-          "--token",
-          tokenSecret!,
-          "--ca-cert",
-          "/dev/null",
-          "--credential-dir",
-          credentialDir,
-          "--hostname",
-          "e2e-test-node",
-        ], {
-          timeout: 30_000,
-          encoding: "utf-8",
-        });
+        const result = execFileSync(
+          AGENT_BIN,
+          [
+            "enroll",
+            "--control-plane-url",
+            GRPC_URL,
+            "--token",
+            tokenSecret!,
+            "--ca-cert",
+            "/dev/null",
+            "--credential-dir",
+            credentialDir,
+            "--hostname",
+            "e2e-test-node",
+          ],
+          {
+            timeout: 30_000,
+            encoding: "utf-8",
+          },
+        );
         // execFileSync throws on non-zero exit code
       });
 
@@ -164,16 +168,28 @@ test.describe("Node agent enrollment e2e", () => {
 
       // --- Step 6: Verify orthanc-agent status ---
       await test.step("Verify orthanc-agent status output", async () => {
-        const output = execFileSync(AGENT_BIN, [
-          "status",
-          "--credential-dir",
-          credentialDir,
-        ], {
-          timeout: 10_000,
-          encoding: "utf-8",
-        });
+        const output = execFileSync(
+          AGENT_BIN,
+          ["status", "--credential-dir", credentialDir],
+          {
+            timeout: 10_000,
+            encoding: "utf-8",
+          },
+        );
         expect(output).toContain(projectId!);
         expect(output).toContain("1 project(s) enrolled");
+      });
+
+      // --- Step 7: Verify enrolled node appears in the web UI ---
+      await test.step("Verify enrolled node visible in project nodes view", async () => {
+        await page.goto(`/#/tenants/${tenantId!}/projects/${projectId!}`);
+        await expect(page.locator(".node-card")).toBeVisible({
+          timeout: 10_000,
+        });
+        await expect(page.locator(".node-hostname")).toContainText(
+          "e2e-test-node",
+        );
+        await expect(page.locator(".badge-active")).toBeVisible();
       });
     } finally {
       // Cleanup

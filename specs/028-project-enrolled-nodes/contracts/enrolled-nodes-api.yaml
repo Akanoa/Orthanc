@@ -1,0 +1,112 @@
+openapi: "3.0.3"
+info:
+  title: Orthanc — Enrolled Nodes Endpoint
+  version: "1.0.0"
+  description: REST endpoint for listing enrolled nodes in a project
+
+paths:
+  /api/v1/projects/{project_id}/nodes:
+    get:
+      operationId: listEnrolledNodes
+      summary: List enrolled nodes for a project (requires tenant membership)
+      description: |
+        Returns all enrolled node agents for the specified project.
+        Requires the ViewNodes permission (any tenant role: Owner, Admin, Member, Viewer).
+        Nodes are sorted by enrollment date (most recent first).
+      tags:
+        - Enrollment
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: project_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: The project ID to list nodes for
+      responses:
+        "200":
+          description: List of enrolled nodes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EnrolledNodeResponse"
+        "401":
+          description: Not authenticated (missing or invalid session cookie)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Project not found or user lacks tenant membership
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: session
+
+  schemas:
+    EnrolledNodeResponse:
+      type: object
+      required:
+        - nodeId
+        - projectId
+        - hostname
+        - status
+        - reservedCpuCores
+        - reservedRamMb
+        - enrolledAt
+      properties:
+        nodeId:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        hostname:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, DRAINING, DECOMMISSIONED]
+        reservedCpuCores:
+          type: integer
+        reservedRamMb:
+          type: integer
+          format: int64
+        agentVersion:
+          type: string
+          nullable: true
+        enrolledAt:
+          type: string
+          format: date-time
+        lastHeartbeatAt:
+          type: string
+          format: date-time
+          nullable: true
+        decommissionedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    ErrorResponse:
+      type: object
+      required:
+        - code
+        - error
+        - message
+      properties:
+        code:
+          type: integer
+        error:
+          type: string
+        message:
+          type: string
