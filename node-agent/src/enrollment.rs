@@ -1,4 +1,3 @@
-use std::path::Path;
 use uuid::Uuid;
 
 use crate::connection;
@@ -26,13 +25,13 @@ pub fn handle_enroll_response(response: EnrollNodeResponse) -> Result<EnrollNode
 pub async fn run_enroll(
     control_plane_url: &str,
     token: &str,
-    ca_cert_path: &Path,
-    credential_dir: &Path,
+    ca_pem: &[u8],
+    credential_dir: &std::path::Path,
     hostname: &str,
 ) -> Result<(), String> {
     tracing::info!(url = %control_plane_url, hostname = %hostname, "enrolling node");
 
-    let channel = connection::create_enrollment_channel(control_plane_url, ca_cert_path).await?;
+    let channel = connection::create_enrollment_channel(control_plane_url, ca_pem).await?;
 
     let mut client = NodeEnrollmentServiceClient::new(channel);
 
