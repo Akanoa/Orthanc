@@ -41,7 +41,7 @@
 
 - [ ] T002 [US1] Fetch tenant role in `loadNodes()` and pass `canCreateToken` flag — modify `control-plane/src/main/resources/static/js/views/nodes.js`
 - [ ] T003 [US1] Add "Create Enrollment Token" button to toolbar (role-gated) — modify `control-plane/src/main/resources/static/js/views/nodes.js`
-- [ ] T004 [US1] Implement token creation click handler: call `api.createProjectEnrollmentToken()`, display token result banner with secret and warning — modify `control-plane/src/main/resources/static/js/views/nodes.js`
+- [ ] T004 [US1] Implement token creation click handler: call `api.createProjectEnrollmentToken()`, display token result banner with secret, show warning that secret cannot be retrieved after dismissal, handle errors with inline message and retry — modify `control-plane/src/main/resources/static/js/views/nodes.js`
 - [ ] T005 [US1] Add CSS styles for token result banner (`.token-result`, `.token-secret`, `.token-warning`) — modify `control-plane/src/main/resources/static/css/app.css`
 
 **Checkpoint**: Users with OWNER/ADMIN role can create a token and see the secret displayed once.

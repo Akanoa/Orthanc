@@ -18,9 +18,8 @@ A project administrator navigates to a project's node list page and clicks a "Cr
 **Acceptance Scenarios**:
 
 1. **Given** a user with OWNER or ADMIN role on a tenant, **When** they navigate to a project's node list and click "Create Enrollment Token", **Then** a new project-scoped token is created and the token secret is displayed in a copy-friendly format.
-2. **Given** the token secret is displayed, **When** the user clicks the copy button, **Then** the full enrollment command (including the token) is copied to the clipboard.
-3. **Given** the token secret is displayed, **When** the user dismisses the dialog or navigates away, **Then** the secret is no longer retrievable (one-shot display).
-4. **Given** a user with MEMBER or VIEWER role, **When** they navigate to a project's node list, **Then** the "Create Enrollment Token" button is not visible.
+2. **Given** the token secret is displayed, **When** the user dismisses the banner or navigates away, **Then** the secret is no longer retrievable (one-shot display).
+3. **Given** a user with MEMBER or VIEWER role, **When** they navigate to a project's node list, **Then** the "Create Enrollment Token" button is not visible.
 
 ---
 
