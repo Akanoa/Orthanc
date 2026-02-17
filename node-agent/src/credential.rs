@@ -209,8 +209,8 @@ fn set_dir_permissions(_dir: &Path) -> Result<(), String> {
     {
         use std::os::unix::fs::PermissionsExt;
         let perms = fs::Permissions::from_mode(0o700);
-        fs::set_permissions(dir, perms)
-            .map_err(|e| format!("failed to set permissions on {}: {}", dir.display(), e))?;
+        fs::set_permissions(_dir, perms)
+            .map_err(|e| format!("failed to set permissions on {}: {}", _dir.display(), e))?;
     }
     Ok(())
 }
