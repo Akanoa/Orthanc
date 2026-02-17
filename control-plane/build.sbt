@@ -13,6 +13,7 @@ lazy val root = (project in file("."))
     version := "0.1.0",
     organization := "com.orthanc",
     scalaVersion := "3.3.4",
+    Compile / mainClass := Some("com.orthanc.controlplane.Main"),
 
     scalacOptions ++= Seq(
       "-encoding",
