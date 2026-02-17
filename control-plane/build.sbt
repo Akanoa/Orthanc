@@ -102,7 +102,7 @@ lazy val root = (project in file("."))
     ),
 
     // ScalaPB proto codegen — generate Scala case classes + gRPC service stubs
-    // Generated sources live in src/main/scala-protobuf/ (checked in).
+    // Generated sources live in src/main/scala-protobuf/ (gitignored, regenerated on Linux/CI).
     // Windows: sbt-protoc's JVM code generator plugin fails due to path issues.
     // Regenerate via Docker when proto files change:
     //   docker run --rm -v "//f/Projets/Lab/Rust/orthanc:/workspace" -w //workspace/control-plane \
