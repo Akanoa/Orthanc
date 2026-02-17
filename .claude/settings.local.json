@@ -16,7 +16,12 @@
       "WebFetch(domain:pekko.apache.org)",
       "WebFetch(domain:docs.scala-lang.org)",
       "WebFetch(domain:dotty.epfl.ch)",
-      "WebFetch(domain:nightly.scala-lang.org)"
+      "WebFetch(domain:nightly.scala-lang.org)",
+      "WebFetch(domain:developers.yubico.com)",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "WebFetch(domain:search.maven.org)",
+      "WebFetch(domain:repo1.maven.org)",
+      "WebFetch(domain:www.javadoc.io)"
     ]
   }
 }

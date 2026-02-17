@@ -150,6 +150,7 @@ object Main extends LazyLogging:
     val invitationEndpoints =
       InvitationEndpoints(
         membershipService,
+        tenantService,
         sessionManager,
         authorizationService
       )
