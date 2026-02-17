@@ -35,66 +35,63 @@ class SessionEndpoints(
 )(using ec: ExecutionContext)
     extends LazyLogging:
 
+  private val base = AuthEndpointSecurity.securedEndpoint(sessionManager)
+
   // --- Get Session ---
 
-  val getSessionEndpoint
-      : PublicEndpoint[Option[String], ErrorResponse, SessionInfo, Any] =
-    endpoint.get
+  val getSessionEndpoint =
+    base.get
       .in("session")
-      .in(cookie[Option[String]]("session"))
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[SessionInfo])
       .summary("Get current session info")
+      .description(
+        "Returns the account ID and expiration time of the current session. Requires a valid session cookie."
+      )
       .tag("Session")
 
   val getSessionRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      getSessionEndpoint.serverLogic { maybeCookie =>
-        Future {
-          maybeCookie.flatMap(sessionManager.validate) match
-            case Some(data) =>
-              Right(
-                SessionInfo(data.accountId, data.expiresAt)
-              )
-            case None =>
-              Left(ErrorResponse(401, "Unauthorized", "Not authenticated"))
-        }
-      }
+      getSessionEndpoint.serverLogic(ctx =>
+        _ =>
+          Future.successful(
+            Right(SessionInfo(ctx.accountId, ctx.expiresAt))
+          )
+      )
     )
 
   // --- Logout ---
 
-  val logoutEndpoint: PublicEndpoint[Option[
-    String
-  ], ErrorResponse, (LogoutResponse, CookieValueWithMeta), Any] =
-    endpoint.post
+  val logoutEndpoint =
+    base.post
       .in("session" / "logout")
-      .in(cookie[Option[String]]("session"))
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[LogoutResponse])
       .out(setCookie("session"))
       .summary("Invalidate the current session")
+      .description(
+        "Invalidates the current session and clears the session cookie. After logout, the session token can no longer be used for authentication."
+      )
       .tag("Session")
 
   val logoutRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      logoutEndpoint.serverLogic { maybeCookie =>
-        Future {
-          maybeCookie.foreach(sessionManager.invalidate)
-          val clearCookie = CookieValueWithMeta.unsafeApply(
-            value = "",
-            path = Some("/"),
-            httpOnly = true,
-            maxAge = Some(0L)
-          )
-          Right((LogoutResponse("Session invalidated"), clearCookie))
-        }
-      }
+      logoutEndpoint.serverLogic(ctx =>
+        _ =>
+          Future {
+            sessionManager.invalidate(ctx.token)
+            val clearCookie = CookieValueWithMeta.unsafeApply(
+              value = "",
+              path = Some("/"),
+              httpOnly = true,
+              maxAge = Some(0L)
+            )
+            Right((LogoutResponse("Session invalidated"), clearCookie))
+          }
+      )
     )
 
   val endpoints: List[AnyEndpoint] = List(
-    getSessionEndpoint,
-    logoutEndpoint
+    getSessionEndpoint.endpoint,
+    logoutEndpoint.endpoint
   )
 
   val routes: List[Route] = List(

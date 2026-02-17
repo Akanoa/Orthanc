@@ -44,7 +44,7 @@ class InvitationEndpoints(
 )(using ec: ExecutionContext)
     extends LazyLogging:
 
-  private val sessionCookieInput = cookie[Option[String]]("session")
+  private val base = AuthEndpointSecurity.securedEndpoint(sessionManager)
 
   private def toResponse(
       inv: com.orthanc.controlplane.model.Invitation
@@ -61,112 +61,93 @@ class InvitationEndpoints(
 
   // --- POST /api/v1/tenants/{tenant_id}/invitations ---
 
-  val createInvitationEndpoint: PublicEndpoint[
-    (Option[String], UUID, CreateInvitationRequest),
-    ErrorResponse,
-    InvitationResponse,
-    Any
-  ] =
-    endpoint.post
+  val createInvitationEndpoint =
+    base.post
       .in("api" / "v1" / "tenants")
-      .in(sessionCookieInput)
       .in(path[UUID]("tenant_id") / "invitations")
       .in(jsonBody[CreateInvitationRequest])
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[InvitationResponse])
       .summary("Invite a user to a tenant (Owner/Admin)")
+      .description(
+        "Creates a pending invitation for the specified account to join the tenant. Requires the InviteMembers permission (Owner or Admin role)."
+      )
       .tag("Invitations")
 
   val createInvitationRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      createInvitationEndpoint.serverLogic { (sessionCookie, tenantId, req) =>
-        Future {
-          for
-            membership <- AuthDirectives.authorizeForTenant(
-              sessionManager,
-              authorizationService,
-              sessionCookie,
-              tenantId,
-              Permission.InviteMembers
-            )
-            invitation <- membershipService
-              .inviteUser(
-                membership.accountId,
-                tenantId,
-                req.inviteeAccountId
-              )
-              .left
-              .map(msg => ErrorResponse(409, "Conflict", msg))
-          yield toResponse(invitation)
-        }
-      }
+      createInvitationEndpoint.serverLogic(ctx =>
+        (tenantId, req) =>
+          Future {
+            for
+              membership <- authorizationService
+                .authorize(ctx.accountId, tenantId, Permission.InviteMembers)
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
+              invitation <- membershipService
+                .inviteUser(
+                  membership.accountId,
+                  tenantId,
+                  req.inviteeAccountId
+                )
+                .left
+                .map(msg => ErrorResponse(409, "Conflict", msg))
+            yield toResponse(invitation)
+          }
+      )
     )
 
   // --- GET /api/v1/tenants/{tenant_id}/invitations ---
 
-  val listTenantInvitationsEndpoint: PublicEndpoint[
-    (Option[String], UUID),
-    ErrorResponse,
-    List[InvitationResponse],
-    Any
-  ] =
-    endpoint.get
+  val listTenantInvitationsEndpoint =
+    base.get
       .in("api" / "v1" / "tenants")
-      .in(sessionCookieInput)
       .in(path[UUID]("tenant_id") / "invitations")
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[List[InvitationResponse]])
       .summary("List invitations for a tenant (Owner/Admin)")
+      .description(
+        "Returns all invitations (pending, accepted, declined, revoked) for the specified tenant. Requires the InviteMembers permission."
+      )
       .tag("Invitations")
 
   val listTenantInvitationsRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      listTenantInvitationsEndpoint.serverLogic { (sessionCookie, tenantId) =>
-        Future {
-          for _ <- AuthDirectives.authorizeForTenant(
-              sessionManager,
-              authorizationService,
-              sessionCookie,
-              tenantId,
-              Permission.InviteMembers
-            )
-          yield membershipService
-            .listInvitationsForTenant(tenantId)
-            .map(toResponse)
-        }
-      }
+      listTenantInvitationsEndpoint.serverLogic(ctx =>
+        tenantId =>
+          Future {
+            for _ <- authorizationService
+                .authorize(ctx.accountId, tenantId, Permission.InviteMembers)
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
+            yield membershipService
+              .listInvitationsForTenant(tenantId)
+              .map(toResponse)
+          }
+      )
     )
 
   // --- DELETE /api/v1/tenants/{tenant_id}/invitations/{invitation_id} ---
 
-  val revokeInvitationEndpoint: PublicEndpoint[
-    (Option[String], UUID, UUID),
-    ErrorResponse,
-    MessageResponse,
-    Any
-  ] =
-    endpoint.delete
+  val revokeInvitationEndpoint =
+    base.delete
       .in("api" / "v1" / "tenants")
-      .in(sessionCookieInput)
       .in(path[UUID]("tenant_id") / "invitations" / path[UUID]("invitation_id"))
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[MessageResponse])
       .summary("Revoke an invitation (Owner/Admin)")
+      .description(
+        "Revokes a pending invitation, preventing the invitee from accepting it. Requires the InviteMembers permission."
+      )
       .tag("Invitations")
 
   val revokeInvitationRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      revokeInvitationEndpoint.serverLogic {
-        (sessionCookie, tenantId, invitationId) =>
+      revokeInvitationEndpoint.serverLogic(ctx =>
+        (tenantId, invitationId) =>
           Future {
             for
-              membership <- AuthDirectives.authorizeForTenant(
-                sessionManager,
-                authorizationService,
-                sessionCookie,
-                tenantId,
-                Permission.InviteMembers
-              )
+              membership <- authorizationService
+                .authorize(ctx.accountId, tenantId, Permission.InviteMembers)
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
               _ <- membershipService
                 .revokeInvitation(
                   membership.accountId,
@@ -177,117 +158,96 @@ class InvitationEndpoints(
                 .map(msg => ErrorResponse(409, "Conflict", msg))
             yield MessageResponse("Invitation revoked")
           }
-      }
+      )
     )
 
   // --- GET /api/v1/invitations (invitee's pending invitations) ---
 
-  val listMyInvitationsEndpoint: PublicEndpoint[
-    Option[String],
-    ErrorResponse,
-    List[InvitationResponse],
-    Any
-  ] =
-    endpoint.get
+  val listMyInvitationsEndpoint =
+    base.get
       .in("api" / "v1" / "invitations")
-      .in(sessionCookieInput)
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[List[InvitationResponse]])
       .summary("List pending invitations for current user")
+      .description(
+        "Returns all pending invitations addressed to the authenticated user across all tenants."
+      )
       .tag("Invitations")
 
   val listMyInvitationsRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      listMyInvitationsEndpoint.serverLogic { sessionCookie =>
-        Future {
-          for accountId <- AuthDirectives.authenticateSession(
-              sessionManager,
-              sessionCookie
+      listMyInvitationsEndpoint.serverLogic(ctx =>
+        _ =>
+          Future {
+            Right(
+              membershipService
+                .listPendingInvitationsForInvitee(ctx.accountId)
+                .map(toResponse)
             )
-          yield membershipService
-            .listPendingInvitationsForInvitee(accountId)
-            .map(toResponse)
-        }
-      }
+          }
+      )
     )
 
   // --- POST /api/v1/invitations/{invitation_id}/accept ---
 
-  val acceptInvitationEndpoint: PublicEndpoint[
-    (Option[String], UUID),
-    ErrorResponse,
-    MessageResponse,
-    Any
-  ] =
-    endpoint.post
+  val acceptInvitationEndpoint =
+    base.post
       .in("api" / "v1" / "invitations")
-      .in(sessionCookieInput)
       .in(path[UUID]("invitation_id") / "accept")
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[MessageResponse])
       .summary("Accept an invitation")
+      .description(
+        "Accepts a pending invitation. The authenticated user must be the invitee. Creates a new membership with the Member role in the tenant."
+      )
       .tag("Invitations")
 
   val acceptInvitationRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      acceptInvitationEndpoint.serverLogic { (sessionCookie, invitationId) =>
-        Future {
-          for
-            accountId <- AuthDirectives.authenticateSession(
-              sessionManager,
-              sessionCookie
-            )
-            _ <- membershipService
-              .acceptInvitation(accountId, invitationId)
+      acceptInvitationEndpoint.serverLogic(ctx =>
+        invitationId =>
+          Future {
+            membershipService
+              .acceptInvitation(ctx.accountId, invitationId)
+              .map(_ => MessageResponse("Invitation accepted"))
               .left
               .map(msg => ErrorResponse(409, "Conflict", msg))
-          yield MessageResponse("Invitation accepted")
-        }
-      }
+          }
+      )
     )
 
   // --- POST /api/v1/invitations/{invitation_id}/decline ---
 
-  val declineInvitationEndpoint: PublicEndpoint[
-    (Option[String], UUID),
-    ErrorResponse,
-    MessageResponse,
-    Any
-  ] =
-    endpoint.post
+  val declineInvitationEndpoint =
+    base.post
       .in("api" / "v1" / "invitations")
-      .in(sessionCookieInput)
       .in(path[UUID]("invitation_id") / "decline")
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[MessageResponse])
       .summary("Decline an invitation")
+      .description(
+        "Declines a pending invitation. The authenticated user must be the invitee. The invitation transitions to the declined state."
+      )
       .tag("Invitations")
 
   val declineInvitationRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      declineInvitationEndpoint.serverLogic { (sessionCookie, invitationId) =>
-        Future {
-          for
-            accountId <- AuthDirectives.authenticateSession(
-              sessionManager,
-              sessionCookie
-            )
-            _ <- membershipService
-              .declineInvitation(accountId, invitationId)
+      declineInvitationEndpoint.serverLogic(ctx =>
+        invitationId =>
+          Future {
+            membershipService
+              .declineInvitation(ctx.accountId, invitationId)
+              .map(_ => MessageResponse("Invitation declined"))
               .left
               .map(msg => ErrorResponse(409, "Conflict", msg))
-          yield MessageResponse("Invitation declined")
-        }
-      }
+          }
+      )
     )
 
   val endpoints: List[AnyEndpoint] = List(
-    createInvitationEndpoint,
-    listTenantInvitationsEndpoint,
-    revokeInvitationEndpoint,
-    listMyInvitationsEndpoint,
-    acceptInvitationEndpoint,
-    declineInvitationEndpoint
+    createInvitationEndpoint.endpoint,
+    listTenantInvitationsEndpoint.endpoint,
+    revokeInvitationEndpoint.endpoint,
+    listMyInvitationsEndpoint.endpoint,
+    acceptInvitationEndpoint.endpoint,
+    declineInvitationEndpoint.endpoint
   )
 
   val routes: List[Route] = List(

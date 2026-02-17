@@ -47,210 +47,182 @@ class TenantEndpoints(
 )(using ec: ExecutionContext)
     extends LazyLogging:
 
-  private val sessionCookieInput = cookie[Option[String]]("session")
+  private val base = AuthEndpointSecurity.securedEndpoint(sessionManager)
 
   // --- POST /api/v1/tenants ---
 
-  val createTenantEndpoint: PublicEndpoint[
-    (Option[String], CreateTenantRequest),
-    ErrorResponse,
-    TenantResponse,
-    Any
-  ] =
-    endpoint.post
+  val createTenantEndpoint =
+    base.post
       .in("api" / "v1" / "tenants")
-      .in(sessionCookieInput)
       .in(jsonBody[CreateTenantRequest])
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[TenantResponse])
       .summary("Create a new tenant (caller becomes Owner)")
+      .description(
+        "Creates a new tenant organization. The authenticated user automatically becomes the Owner with full administrative privileges."
+      )
       .tag("Tenants")
 
   val createTenantRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      createTenantEndpoint.serverLogic { (sessionCookie, req) =>
-        Future {
-          for
-            accountId <- AuthDirectives.authenticateSession(
-              sessionManager,
-              sessionCookie
-            )
-            tenant <- tenantService
-              .createTenant(accountId, req.name)
+      createTenantEndpoint.serverLogic(ctx =>
+        req =>
+          Future {
+            tenantService
+              .createTenant(ctx.accountId, req.name)
+              .map(tenant =>
+                TenantResponse(
+                  tenant.id,
+                  tenant.name,
+                  tenant.createdBy,
+                  tenant.createdAt
+                )
+              )
               .left
               .map(msg => ErrorResponse(409, "Conflict", msg))
-          yield TenantResponse(
-            tenant.id,
-            tenant.name,
-            tenant.createdBy,
-            tenant.createdAt
-          )
-        }
-      }
+          }
+      )
     )
 
   // --- GET /api/v1/tenants ---
 
-  val listTenantsEndpoint: PublicEndpoint[
-    Option[String],
-    ErrorResponse,
-    List[TenantResponse],
-    Any
-  ] =
-    endpoint.get
+  val listTenantsEndpoint =
+    base.get
       .in("api" / "v1" / "tenants")
-      .in(sessionCookieInput)
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[List[TenantResponse]])
       .summary("List tenants the current user belongs to")
+      .description(
+        "Returns all tenants where the authenticated user has an active membership, regardless of role."
+      )
       .tag("Tenants")
 
   val listTenantsRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      listTenantsEndpoint.serverLogic { sessionCookie =>
-        Future {
-          for accountId <- AuthDirectives.authenticateSession(
-              sessionManager,
-              sessionCookie
+      listTenantsEndpoint.serverLogic(ctx =>
+        _ =>
+          Future {
+            Right(
+              tenantService.listTenantsForAccount(ctx.accountId).map { t =>
+                TenantResponse(t.id, t.name, t.createdBy, t.createdAt)
+              }
             )
-          yield tenantService.listTenantsForAccount(accountId).map { t =>
-            TenantResponse(t.id, t.name, t.createdBy, t.createdAt)
           }
-        }
-      }
+      )
     )
 
   // --- GET /api/v1/tenants/{tenant_id} ---
 
-  val getTenantEndpoint: PublicEndpoint[
-    (Option[String], UUID),
-    ErrorResponse,
-    TenantResponse,
-    Any
-  ] =
-    endpoint.get
+  val getTenantEndpoint =
+    base.get
       .in("api" / "v1" / "tenants")
-      .in(sessionCookieInput)
       .in(path[UUID]("tenant_id"))
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[TenantResponse])
       .summary("Get tenant details (requires membership)")
+      .description(
+        "Returns details for a specific tenant. Requires active membership in the tenant; non-members receive 404 to avoid leaking tenant existence."
+      )
       .tag("Tenants")
 
   val getTenantRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      getTenantEndpoint.serverLogic { (sessionCookie, tenantId) =>
-        Future {
-          for
-            _ <- AuthDirectives.requireTenantMembership(
-              sessionManager,
-              authorizationService,
-              sessionCookie,
-              tenantId
+      getTenantEndpoint.serverLogic(ctx =>
+        tenantId =>
+          Future {
+            for
+              _ <- authorizationService
+                .requireMembership(ctx.accountId, tenantId)
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
+              tenant <- tenantService
+                .getTenant(tenantId)
+                .toRight(
+                  ErrorResponse(404, "Not Found", "Tenant not found")
+                )
+            yield TenantResponse(
+              tenant.id,
+              tenant.name,
+              tenant.createdBy,
+              tenant.createdAt
             )
-            tenant <- tenantService
-              .getTenant(tenantId)
-              .toRight(
-                ErrorResponse(404, "Not Found", "Tenant not found")
-              )
-          yield TenantResponse(
-            tenant.id,
-            tenant.name,
-            tenant.createdBy,
-            tenant.createdAt
-          )
-        }
-      }
+          }
+      )
     )
 
   // --- PUT /api/v1/tenants/{tenant_id} ---
 
-  val updateTenantEndpoint: PublicEndpoint[
-    (Option[String], UUID, UpdateTenantRequest),
-    ErrorResponse,
-    TenantResponse,
-    Any
-  ] =
-    endpoint.put
+  val updateTenantEndpoint =
+    base.put
       .in("api" / "v1" / "tenants")
-      .in(sessionCookieInput)
       .in(path[UUID]("tenant_id"))
       .in(jsonBody[UpdateTenantRequest])
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[TenantResponse])
       .summary("Update tenant (Owner only)")
+      .description(
+        "Updates the tenant name. Requires the ManageTenant permission (Owner role only)."
+      )
       .tag("Tenants")
 
   val updateTenantRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      updateTenantEndpoint.serverLogic { (sessionCookie, tenantId, req) =>
-        Future {
-          for
-            membership <- AuthDirectives.authorizeForTenant(
-              sessionManager,
-              authorizationService,
-              sessionCookie,
-              tenantId,
-              Permission.ManageTenant
+      updateTenantEndpoint.serverLogic(ctx =>
+        (tenantId, req) =>
+          Future {
+            for
+              membership <- authorizationService
+                .authorize(ctx.accountId, tenantId, Permission.ManageTenant)
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
+              tenant <- tenantService
+                .updateTenant(membership.accountId, tenantId, req.name)
+                .left
+                .map(msg => ErrorResponse(409, "Conflict", msg))
+            yield TenantResponse(
+              tenant.id,
+              tenant.name,
+              tenant.createdBy,
+              tenant.createdAt
             )
-            tenant <- tenantService
-              .updateTenant(membership.accountId, tenantId, req.name)
-              .left
-              .map(msg => ErrorResponse(409, "Conflict", msg))
-          yield TenantResponse(
-            tenant.id,
-            tenant.name,
-            tenant.createdBy,
-            tenant.createdAt
-          )
-        }
-      }
+          }
+      )
     )
 
   // --- DELETE /api/v1/tenants/{tenant_id} ---
 
-  val deleteTenantEndpoint: PublicEndpoint[
-    (Option[String], UUID),
-    ErrorResponse,
-    MessageResponse,
-    Any
-  ] =
-    endpoint.delete
+  val deleteTenantEndpoint =
+    base.delete
       .in("api" / "v1" / "tenants")
-      .in(sessionCookieInput)
       .in(path[UUID]("tenant_id"))
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[MessageResponse])
       .summary("Delete tenant (Owner only, no active projects/nodes)")
+      .description(
+        "Soft-deletes the tenant. Requires the ManageTenant permission (Owner role only). Fails if the tenant has active projects or enrolled nodes."
+      )
       .tag("Tenants")
 
   val deleteTenantRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      deleteTenantEndpoint.serverLogic { (sessionCookie, tenantId) =>
-        Future {
-          for
-            membership <- AuthDirectives.authorizeForTenant(
-              sessionManager,
-              authorizationService,
-              sessionCookie,
-              tenantId,
-              Permission.ManageTenant
-            )
-            _ <- tenantService
-              .deleteTenant(membership.accountId, tenantId)
-              .left
-              .map(msg => ErrorResponse(409, "Conflict", msg))
-          yield MessageResponse("Tenant deleted")
-        }
-      }
+      deleteTenantEndpoint.serverLogic(ctx =>
+        tenantId =>
+          Future {
+            for
+              membership <- authorizationService
+                .authorize(ctx.accountId, tenantId, Permission.ManageTenant)
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
+              _ <- tenantService
+                .deleteTenant(membership.accountId, tenantId)
+                .left
+                .map(msg => ErrorResponse(409, "Conflict", msg))
+            yield MessageResponse("Tenant deleted")
+          }
+      )
     )
 
   val endpoints: List[AnyEndpoint] = List(
-    createTenantEndpoint,
-    listTenantsEndpoint,
-    getTenantEndpoint,
-    updateTenantEndpoint,
-    deleteTenantEndpoint
+    createTenantEndpoint.endpoint,
+    listTenantsEndpoint.endpoint,
+    getTenantEndpoint.endpoint,
+    updateTenantEndpoint.endpoint,
+    deleteTenantEndpoint.endpoint
   )
 
   val routes: List[Route] = List(

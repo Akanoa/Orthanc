@@ -92,6 +92,9 @@ class WebAuthnEndpoints(
       .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[BeginRegistrationResponse])
       .summary("Start a new passkey registration ceremony")
+      .description(
+        "Initiates a WebAuthn registration ceremony and returns the challenge options. This is a public endpoint — no authentication required. The returned challengeId must be passed to the finish endpoint."
+      )
       .tag("WebAuthn")
 
   val beginRegistrationRoute: Route =
@@ -132,6 +135,9 @@ class WebAuthnEndpoints(
       .out(jsonBody[RegistrationSuccessResponse])
       .out(setCookie("session"))
       .summary("Complete a passkey registration ceremony")
+      .description(
+        "Completes the WebAuthn registration ceremony. Creates a new account and passkey credential, then sets a session cookie on success. This is a public endpoint — no authentication required."
+      )
       .tag("WebAuthn")
 
   val finishRegistrationRoute: Route =
@@ -177,6 +183,9 @@ class WebAuthnEndpoints(
       .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[BeginAuthenticationResponse])
       .summary("Start a passkey authentication ceremony")
+      .description(
+        "Initiates a WebAuthn authentication ceremony and returns the challenge options. This is a public endpoint — no authentication required. The returned challengeId must be passed to the finish endpoint."
+      )
       .tag("WebAuthn")
 
   val beginAuthenticationRoute: Route =
@@ -217,6 +226,9 @@ class WebAuthnEndpoints(
       .out(jsonBody[AuthenticationSuccessResponse])
       .out(setCookie("session"))
       .summary("Complete a passkey authentication ceremony")
+      .description(
+        "Completes the WebAuthn authentication ceremony. Validates the passkey assertion and sets a session cookie on success. This is a public endpoint — no authentication required."
+      )
       .tag("WebAuthn")
 
   val finishAuthenticationRoute: Route =
