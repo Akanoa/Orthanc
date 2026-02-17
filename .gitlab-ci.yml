@@ -30,7 +30,7 @@ stages:
       - control-plane/target
       - control-plane/project/target
   before_script:
-    - apk add --no-cache bash curl git
+    - apk add --no-cache bash curl git gcompat
     - |
       if ! command -v sbt >/dev/null 2>&1; then
         echo "Installing sbt ${SBT_VERSION}..."
