@@ -208,6 +208,7 @@ e2e:webauthn:
     CARGO_HOME: $CI_PROJECT_DIR/.cargo-home
   before_script:
     - apt-get update -qq && apt-get install -y -qq protobuf-compiler > /dev/null 2>&1
+    - rustup component add clippy rustfmt
     - rustc --version && cargo --version
   rules:
     - changes:
