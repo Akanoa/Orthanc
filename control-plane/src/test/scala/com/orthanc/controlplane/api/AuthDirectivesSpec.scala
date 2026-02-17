@@ -24,15 +24,13 @@ class AuthDirectivesSpec extends AnyWordSpec with Matchers:
     "return 401 ErrorResponse for missing cookie" in {
       val result = AuthDirectives.authenticateSession(sessionManager, None)
 
-      result.isLeft shouldBe true
-      result.left.get.status shouldBe 401
+      result.swap.getOrElse(fail("Expected Left")).status shouldBe 401
     }
 
     "return 401 ErrorResponse for invalid cookie" in {
       val result =
         AuthDirectives.authenticateSession(sessionManager, Some("bogus-token"))
 
-      result.isLeft shouldBe true
-      result.left.get.status shouldBe 401
+      result.swap.getOrElse(fail("Expected Left")).status shouldBe 401
     }
   }

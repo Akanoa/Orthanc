@@ -59,6 +59,7 @@ lazy val root = (project in file("."))
       "org.apache.pekko" %% "pekko-actor-typed" % PekkoVersion,
       "org.apache.pekko" %% "pekko-stream" % PekkoVersion,
       "org.apache.pekko" %% "pekko-http" % PekkoHttpVersion,
+      "org.apache.pekko" %% "pekko-http-cors" % PekkoHttpVersion,
 
       // Tapir
       "com.softwaremill.sttp.tapir" %% "tapir-pekko-http-server" % TapirVersion,

@@ -42,95 +42,83 @@ class EnrollmentEndpoints(
 )(using ec: ExecutionContext)
     extends LazyLogging:
 
-  private val sessionCookieInput = cookie[Option[String]]("session")
+  private val base = AuthEndpointSecurity.securedEndpoint(sessionManager)
 
   // --- POST /api/v1/tenants/{tenant_id}/enrollment-tokens ---
 
-  val createTenantTokenEndpoint: PublicEndpoint[
-    (Option[String], UUID, CreateEnrollmentTokenRequest),
-    ErrorResponse,
-    EnrollmentTokenResponse,
-    Any
-  ] =
-    endpoint.post
+  val createTenantTokenEndpoint =
+    base.post
       .in("api" / "v1" / "tenants")
-      .in(sessionCookieInput)
       .in(path[UUID]("tenant_id") / "enrollment-tokens")
       .in(jsonBody[CreateEnrollmentTokenRequest])
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[EnrollmentTokenResponse])
       .summary("Create tenant-scoped enrollment token (Admin/Owner)")
+      .description(
+        "Creates a tenant-scoped enrollment token for registering new node agents. Requires the CreateTenantEnrollmentToken permission (Admin or Owner role)."
+      )
       .tag("Enrollment")
 
   val createTenantTokenRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      createTenantTokenEndpoint.serverLogic { (sessionCookie, tenantId, req) =>
-        Future {
-          for
-            membership <- AuthDirectives.authorizeForTenant(
-              sessionManager,
-              authorizationService,
-              sessionCookie,
-              tenantId,
-              Permission.CreateTenantEnrollmentToken
-            )
-            tokenId <- enrollmentScopeService
-              .createTenantScopedToken(
-                membership.accountId,
-                tenantId,
-                req.label
-              )
-              .left
-              .map(msg => ErrorResponse(500, "Internal Server Error", msg))
-          yield EnrollmentTokenResponse(tokenId)
-        }
-      }
+      createTenantTokenEndpoint.serverLogic(ctx =>
+        (tenantId, req) =>
+          Future {
+            for
+              membership <- authorizationService
+                .authorize(
+                  ctx.accountId,
+                  tenantId,
+                  Permission.CreateTenantEnrollmentToken
+                )
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
+              tokenId <- enrollmentScopeService
+                .createTenantScopedToken(
+                  membership.accountId,
+                  tenantId,
+                  req.label
+                )
+                .left
+                .map(msg => ErrorResponse(500, "Internal Server Error", msg))
+            yield EnrollmentTokenResponse(tokenId)
+          }
+      )
     )
 
   // --- POST /api/v1/projects/{project_id}/enrollment-tokens ---
 
-  val createProjectTokenEndpoint: PublicEndpoint[
-    (Option[String], UUID, CreateEnrollmentTokenRequest),
-    ErrorResponse,
-    EnrollmentTokenResponse,
-    Any
-  ] =
-    endpoint.post
+  val createProjectTokenEndpoint =
+    base.post
       .in("api" / "v1" / "projects")
-      .in(sessionCookieInput)
       .in(path[UUID]("project_id") / "enrollment-tokens")
       .in(jsonBody[CreateEnrollmentTokenRequest])
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[EnrollmentTokenResponse])
       .summary(
         "Create project-scoped enrollment token (project owner or Admin/Owner)"
+      )
+      .description(
+        "Creates a project-scoped enrollment token for registering node agents restricted to a specific project. Requires the CreateProjectEnrollmentToken permission and either project ownership or ManageAnyProject permission."
       )
       .tag("Enrollment")
 
   val createProjectTokenRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      createProjectTokenEndpoint.serverLogic {
-        (sessionCookie, projectId, req) =>
+      createProjectTokenEndpoint.serverLogic(ctx =>
+        (projectId, req) =>
           Future {
             for
-              accountId <- AuthDirectives.authenticateSession(
-                sessionManager,
-                sessionCookie
-              )
               project <- projectService
                 .getProjectForAuth(projectId)
                 .left
                 .map(_ => ErrorResponse(404, "Not Found", "Project not found"))
-              // Require CreateProjectEnrollmentToken (blocks Viewer)
-              membership <- AuthDirectives.authorizeForTenant(
-                sessionManager,
-                authorizationService,
-                sessionCookie,
-                project.tenantId,
-                Permission.CreateProjectEnrollmentToken
-              )
-              // Members can only create tokens for projects they own;
-              // Admin/Owner can create for any project (ManageAnyProject)
+              membership <- authorizationService
+                .authorize(
+                  ctx.accountId,
+                  project.tenantId,
+                  Permission.CreateProjectEnrollmentToken
+                )
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
               _ <-
                 if project.ownerId == membership.accountId ||
                   TenantRole.hasPermission(
@@ -157,66 +145,59 @@ class EnrollmentEndpoints(
                 .map(msg => ErrorResponse(500, "Internal Server Error", msg))
             yield EnrollmentTokenResponse(tokenId)
           }
-      }
+      )
     )
 
   // --- POST /api/v1/nodes/{node_id}/narrow-scope ---
 
-  val narrowScopeEndpoint: PublicEndpoint[
-    (Option[String], UUID, NarrowScopeRequest),
-    ErrorResponse,
-    MessageResponse,
-    Any
-  ] =
-    endpoint.post
+  val narrowScopeEndpoint =
+    base.post
       .in("api" / "v1" / "nodes")
-      .in(sessionCookieInput)
       .in(path[UUID]("node_id") / "narrow-scope")
       .in(jsonBody[NarrowScopeRequest])
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[MessageResponse])
       .summary("Narrow node scope from TENANT to PROJECT (Admin/Owner)")
+      .description(
+        "Narrows a tenant-scoped node's scope to a specific project. Requires the ManageNodes permission (Admin or Owner role). The node must currently be tenant-scoped."
+      )
       .tag("Enrollment")
 
   val narrowScopeRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      narrowScopeEndpoint.serverLogic { (sessionCookie, nodeId, req) =>
-        Future {
-          for
-            accountId <- AuthDirectives.authenticateSession(
-              sessionManager,
-              sessionCookie
-            )
-            // Look up the project to find its tenant
-            project <- projectService
-              .getProjectForAuth(req.projectId)
-              .left
-              .map(_ => ErrorResponse(404, "Not Found", "Project not found"))
-            membership <- AuthDirectives.authorizeForTenant(
-              sessionManager,
-              authorizationService,
-              sessionCookie,
-              project.tenantId,
-              Permission.ManageNodes
-            )
-            _ <- enrollmentScopeService
-              .narrowNodeScope(
-                membership.accountId,
-                nodeId,
-                req.projectId,
-                project.tenantId
-              )
-              .left
-              .map(msg => ErrorResponse(409, "Conflict", msg))
-          yield MessageResponse("Node scope narrowed to project")
-        }
-      }
+      narrowScopeEndpoint.serverLogic(ctx =>
+        (nodeId, req) =>
+          Future {
+            for
+              project <- projectService
+                .getProjectForAuth(req.projectId)
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Project not found"))
+              membership <- authorizationService
+                .authorize(
+                  ctx.accountId,
+                  project.tenantId,
+                  Permission.ManageNodes
+                )
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
+              _ <- enrollmentScopeService
+                .narrowNodeScope(
+                  membership.accountId,
+                  nodeId,
+                  req.projectId,
+                  project.tenantId
+                )
+                .left
+                .map(msg => ErrorResponse(409, "Conflict", msg))
+            yield MessageResponse("Node scope narrowed to project")
+          }
+      )
     )
 
   val endpoints: List[AnyEndpoint] = List(
-    createTenantTokenEndpoint,
-    createProjectTokenEndpoint,
-    narrowScopeEndpoint
+    createTenantTokenEndpoint.endpoint,
+    createProjectTokenEndpoint.endpoint,
+    narrowScopeEndpoint.endpoint
   )
 
   val routes: List[Route] = List(
