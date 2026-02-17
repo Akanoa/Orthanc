@@ -74,264 +74,229 @@ class AccountEndpoints(
 )(using ec: ExecutionContext)
     extends LazyLogging:
 
-  private val sessionCookieInput = cookie[Option[String]]("session")
+  private val base = AuthEndpointSecurity.securedEndpoint(sessionManager)
 
   // --- GET /api/v1/account ---
 
-  val getAccountEndpoint
-      : PublicEndpoint[Option[String], ErrorResponse, AccountResponse, Any] =
-    endpoint.get
+  val getAccountEndpoint =
+    base.get
       .in("api" / "v1" / "account")
-      .in(sessionCookieInput)
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[AccountResponse])
       .summary("Get current account info")
+      .description(
+        "Returns the account ID, active status, and creation timestamp for the authenticated account."
+      )
       .tag("Account")
 
   val getAccountRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      getAccountEndpoint.serverLogic { sessionCookie =>
-        Future {
-          for
-            accountId <- AuthDirectives.authenticateSession(
-              sessionManager,
-              sessionCookie
-            )
-            account <- accountService
-              .getAccount(accountId)
+      getAccountEndpoint.serverLogic(ctx =>
+        _ =>
+          Future {
+            accountService
+              .getAccount(ctx.accountId)
+              .map(account =>
+                AccountResponse(
+                  account.id,
+                  account.isActive,
+                  account.createdAt
+                )
+              )
               .left
               .map(msg => ErrorResponse(404, "Not Found", msg))
-          yield AccountResponse(
-            account.id,
-            account.isActive,
-            account.createdAt
-          )
-        }
-      }
+          }
+      )
     )
 
   // --- POST /api/v1/account/deactivate ---
 
-  val deactivateAccountEndpoint
-      : PublicEndpoint[Option[String], ErrorResponse, MessageResponse, Any] =
-    endpoint.post
+  val deactivateAccountEndpoint =
+    base.post
       .in("api" / "v1" / "account" / "deactivate")
-      .in(sessionCookieInput)
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[MessageResponse])
       .summary("Deactivate current account")
+      .description(
+        "Soft-deactivates the authenticated account. The account can no longer be used for authentication after deactivation."
+      )
       .tag("Account")
 
   val deactivateAccountRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      deactivateAccountEndpoint.serverLogic { sessionCookie =>
-        Future {
-          for
-            accountId <- AuthDirectives.authenticateSession(
-              sessionManager,
-              sessionCookie
-            )
-            _ <- accountService
-              .deactivateAccount(accountId)
+      deactivateAccountEndpoint.serverLogic(ctx =>
+        _ =>
+          Future {
+            accountService
+              .deactivateAccount(ctx.accountId)
+              .map(_ => MessageResponse("Account deactivated"))
               .left
               .map(msg => ErrorResponse(409, "Conflict", msg))
-          yield MessageResponse("Account deactivated")
-        }
-      }
+          }
+      )
     )
 
   // --- GET /api/v1/account/credentials ---
 
-  val getCredentialsEndpoint: PublicEndpoint[Option[
-    String
-  ], ErrorResponse, List[CredentialResponse], Any] =
-    endpoint.get
+  val getCredentialsEndpoint =
+    base.get
       .in("api" / "v1" / "account" / "credentials")
-      .in(sessionCookieInput)
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[List[CredentialResponse]])
       .summary("List credentials for current account")
+      .description(
+        "Returns all passkey credentials registered for the authenticated account, including nickname, discoverability, and last-used timestamp."
+      )
       .tag("Account")
 
   val getCredentialsRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      getCredentialsEndpoint.serverLogic { sessionCookie =>
-        Future {
-          for accountId <- AuthDirectives.authenticateSession(
-              sessionManager,
-              sessionCookie
-            )
-          yield accountService.getCredentials(accountId).map { cred =>
-            CredentialResponse(
-              cred.id,
-              cred.nickname,
-              cred.isDiscoverable,
-              cred.createdAt,
-              cred.lastUsedAt
+      getCredentialsEndpoint.serverLogic(ctx =>
+        _ =>
+          Future {
+            Right(
+              accountService.getCredentials(ctx.accountId).map { cred =>
+                CredentialResponse(
+                  cred.id,
+                  cred.nickname,
+                  cred.isDiscoverable,
+                  cred.createdAt,
+                  cred.lastUsedAt
+                )
+              }
             )
           }
-        }
-      }
+      )
     )
 
   // --- POST /api/v1/account/credentials/begin ---
 
-  val beginAddCredentialEndpoint: PublicEndpoint[
-    Option[String],
-    ErrorResponse,
-    AddCredentialBeginResponse,
-    Any
-  ] =
-    endpoint.post
+  val beginAddCredentialEndpoint =
+    base.post
       .in("api" / "v1" / "account" / "credentials" / "begin")
-      .in(sessionCookieInput)
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[AddCredentialBeginResponse])
       .summary("Begin adding a new credential to current account")
+      .description(
+        "Starts a WebAuthn credential registration ceremony for the authenticated account. Returns challenge options that must be passed to the browser's navigator.credentials.create() API."
+      )
       .tag("Account")
 
   val beginAddCredentialRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      beginAddCredentialEndpoint.serverLogic { sessionCookie =>
-        Future {
-          for accountId <- AuthDirectives.authenticateSession(
-              sessionManager,
-              sessionCookie
-            )
-          yield
+      beginAddCredentialEndpoint.serverLogic(ctx =>
+        _ =>
+          Future {
             val (challengeId, optionsJson) =
-              webAuthnService.beginAddCredential(accountId)
+              webAuthnService.beginAddCredential(ctx.accountId)
             val optionsJsonParsed = parseJson(optionsJson).getOrElse(Json.Null)
-            AddCredentialBeginResponse(challengeId, optionsJsonParsed)
-        }
-      }
+            Right(AddCredentialBeginResponse(challengeId, optionsJsonParsed))
+          }
+      )
     )
 
   // --- POST /api/v1/account/credentials/finish ---
 
-  val finishAddCredentialEndpoint: PublicEndpoint[
-    (Option[String], AddCredentialRequest),
-    ErrorResponse,
-    CredentialResponse,
-    Any
-  ] =
-    endpoint.post
+  val finishAddCredentialEndpoint =
+    base.post
       .in("api" / "v1" / "account" / "credentials" / "finish")
-      .in(sessionCookieInput)
       .in(jsonBody[AddCredentialRequest])
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[CredentialResponse])
       .summary("Finish adding a new credential to current account")
+      .description(
+        "Completes the WebAuthn credential registration ceremony. Registers the new passkey credential for the authenticated account."
+      )
       .tag("Account")
 
   val finishAddCredentialRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      finishAddCredentialEndpoint.serverLogic { (sessionCookie, req) =>
-        Future {
-          for accountId <- AuthDirectives.authenticateSession(
-              sessionManager,
-              sessionCookie
-            )
-          yield
+      finishAddCredentialEndpoint.serverLogic(ctx =>
+        req =>
+          Future {
             val credentialJson = req.credential.noSpaces
             val credId = webAuthnService.finishAddCredential(
-              accountId,
+              ctx.accountId,
               req.challengeId,
               credentialJson
             )
-            val creds = accountService.getCredentials(accountId)
+            val creds = accountService.getCredentials(ctx.accountId)
             val cred = creds.find(_.id == credId).get
-            CredentialResponse(
-              cred.id,
-              cred.nickname,
-              cred.isDiscoverable,
-              cred.createdAt,
-              cred.lastUsedAt
+            Right(
+              CredentialResponse(
+                cred.id,
+                cred.nickname,
+                cred.isDiscoverable,
+                cred.createdAt,
+                cred.lastUsedAt
+              )
             )
-        }
-      }
+          }
+      )
     )
 
   // --- PUT /api/v1/account/credentials/{credential_id} ---
 
-  val updateCredentialEndpoint: PublicEndpoint[
-    (Option[String], UUID, UpdateCredentialRequest),
-    ErrorResponse,
-    MessageResponse,
-    Any
-  ] =
-    endpoint.put
+  val updateCredentialEndpoint =
+    base.put
       .in("api" / "v1" / "account" / "credentials")
-      .in(sessionCookieInput)
       .in(path[UUID]("credential_id"))
       .in(jsonBody[UpdateCredentialRequest])
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[MessageResponse])
       .summary("Update credential nickname")
+      .description(
+        "Updates the human-readable nickname for a passkey credential owned by the authenticated account."
+      )
       .tag("Account")
 
   val updateCredentialRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      updateCredentialEndpoint.serverLogic {
-        (sessionCookie, credentialId, req) =>
+      updateCredentialEndpoint.serverLogic(ctx =>
+        (credentialId, req) =>
           Future {
-            for
-              accountId <- AuthDirectives.authenticateSession(
-                sessionManager,
-                sessionCookie
+            accountService
+              .updateCredentialNickname(
+                ctx.accountId,
+                credentialId,
+                req.nickname
               )
-              _ <- accountService
-                .updateCredentialNickname(accountId, credentialId, req.nickname)
-                .left
-                .map(msg => ErrorResponse(404, "Not Found", msg))
-            yield MessageResponse("Credential updated")
+              .map(_ => MessageResponse("Credential updated"))
+              .left
+              .map(msg => ErrorResponse(404, "Not Found", msg))
           }
-      }
+      )
     )
 
   // --- DELETE /api/v1/account/credentials/{credential_id} ---
 
-  val deleteCredentialEndpoint: PublicEndpoint[
-    (Option[String], UUID),
-    ErrorResponse,
-    MessageResponse,
-    Any
-  ] =
-    endpoint.delete
+  val deleteCredentialEndpoint =
+    base.delete
       .in("api" / "v1" / "account" / "credentials")
-      .in(sessionCookieInput)
       .in(path[UUID]("credential_id"))
-      .errorOut(jsonBody[ErrorResponse])
       .out(jsonBody[MessageResponse])
       .summary("Delete a credential (cannot delete last one)")
+      .description(
+        "Deletes a passkey credential from the authenticated account. The last remaining credential cannot be deleted to prevent account lockout."
+      )
       .tag("Account")
 
   val deleteCredentialRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
-      deleteCredentialEndpoint.serverLogic { (sessionCookie, credentialId) =>
-        Future {
-          for
-            accountId <- AuthDirectives.authenticateSession(
-              sessionManager,
-              sessionCookie
-            )
-            _ <- accountService
-              .deleteCredential(accountId, credentialId)
+      deleteCredentialEndpoint.serverLogic(ctx =>
+        credentialId =>
+          Future {
+            accountService
+              .deleteCredential(ctx.accountId, credentialId)
+              .map(_ => MessageResponse("Credential deleted"))
               .left
               .map(msg => ErrorResponse(409, "Conflict", msg))
-          yield MessageResponse("Credential deleted")
-        }
-      }
+          }
+      )
     )
 
   val endpoints: List[AnyEndpoint] = List(
-    getAccountEndpoint,
-    deactivateAccountEndpoint,
-    getCredentialsEndpoint,
-    beginAddCredentialEndpoint,
-    finishAddCredentialEndpoint,
-    updateCredentialEndpoint,
-    deleteCredentialEndpoint
+    getAccountEndpoint.endpoint,
+    deactivateAccountEndpoint.endpoint,
+    getCredentialsEndpoint.endpoint,
+    beginAddCredentialEndpoint.endpoint,
+    finishAddCredentialEndpoint.endpoint,
+    updateCredentialEndpoint.endpoint,
+    deleteCredentialEndpoint.endpoint
   )
 
   val routes: List[Route] = List(

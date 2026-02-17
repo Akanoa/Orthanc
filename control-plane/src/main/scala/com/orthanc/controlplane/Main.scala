@@ -13,6 +13,7 @@ import com.orthanc.controlplane.api.{
   InvitationEndpoints,
   EnrollmentEndpoints,
   MembershipEndpoints,
+  OpenApiEndpoints,
   ProjectEndpoints,
   SessionEndpoints,
   TenantEndpoints,
@@ -170,7 +171,8 @@ object Main extends LazyLogging:
     val auditEndpoints =
       AuditEndpoints(auditRepository, sessionManager, authorizationService)
 
-    val allEndpoints = List(
+    // Collect all endpoint definitions (for OpenAPI doc generation and Swagger UI)
+    val coreEndpoints = List(
       healthEndpoint.endpoint,
       versionEndpoint.endpoint
     ) ++ webAuthnEndpoints.endpoints ++ sessionEndpoints.endpoints
@@ -178,6 +180,11 @@ object Main extends LazyLogging:
       ++ invitationEndpoints.endpoints ++ membershipEndpoints.endpoints
       ++ projectEndpoints.endpoints ++ enrollmentEndpoints.endpoints
       ++ auditEndpoints.endpoints
+
+    // OpenAPI doc endpoints (include themselves in the spec for self-documentation)
+    val openApiEndpoints = OpenApiEndpoints(coreEndpoints)
+    val allEndpoints = coreEndpoints ++ openApiEndpoints.endpoints
+
     val allRoutes = List(
       healthEndpoint.route,
       versionEndpoint.route
@@ -192,7 +199,11 @@ object Main extends LazyLogging:
       getFromResource("static/index.html")
     } ~ getFromResourceDirectory("static")
 
-    val routes = staticRoute ~ ApiRoutes.create(allRoutes, allEndpoints)
+    val routes = staticRoute ~ ApiRoutes.create(
+      allRoutes,
+      allEndpoints,
+      openApiEndpoints.routes
+    )
 
     Http()
       .newServerAt(config.httpHost, config.httpPort)
