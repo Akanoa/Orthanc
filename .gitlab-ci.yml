@@ -193,6 +193,42 @@ e2e:webauthn:
         - e2e/**/*
 
 # ---------------------------------------------------------------------------
+# Rust node-agent
+# ---------------------------------------------------------------------------
+
+.rust-base:
+  stage: test
+  image: rust:1.85
+  cache:
+    key: rust-cargo
+    paths:
+      - node-agent/target
+      - .cargo-home
+  variables:
+    CARGO_HOME: $CI_PROJECT_DIR/.cargo-home
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq protobuf-compiler > /dev/null 2>&1
+    - rustc --version && cargo --version
+  rules:
+    - changes:
+        - node-agent/**/*
+        - proto/**/*
+
+rust:build:
+  extends: .rust-base
+  script:
+    - cd node-agent
+    - cargo build --release
+    - cargo clippy -- -D warnings
+    - cargo fmt --check
+
+rust:test:
+  extends: .rust-base
+  script:
+    - cd node-agent
+    - cargo test
+
+# ---------------------------------------------------------------------------
 # TLA+ model checking (TLC)
 # All jobs run in parallel. ADR-0022 mandates TLC as a merge gate for
 # safety-critical protocols.
