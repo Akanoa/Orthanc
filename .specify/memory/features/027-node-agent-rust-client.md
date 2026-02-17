@@ -18,4 +18,7 @@ to the control plane.
 - Proto: `node_enrollment.proto`, `uruk_observability.proto`
 
 ## Status
-- Spec: draft (v1.0.0)
+- Spec: complete (v1.0.0)
+- Implementation: complete (all 32 tasks done)
+- Tests: 37 tests passing (contract, credential, config, enrollment, heartbeat/backoff)
+- CI: rust:build + rust:test jobs in .gitlab-ci.yml
