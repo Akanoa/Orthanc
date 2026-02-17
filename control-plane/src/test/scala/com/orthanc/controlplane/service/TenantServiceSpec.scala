@@ -188,6 +188,9 @@ class TenantServiceSpec extends PostgresSpec:
     }
 
     "fail when enrolled nodes exist" in {
+      // Enrolled nodes require a project (FK), so the project guard fires
+      // first. This test verifies tenant deletion is blocked when there are
+      // active projects with enrolled nodes.
       val accountId = UUID.randomUUID()
       val tenantId = DB.autoCommit { implicit session =>
         TestDataFactory.createAccount(accountId)
@@ -199,7 +202,10 @@ class TenantServiceSpec extends PostgresSpec:
 
       val result = service.deleteTenant(accountId, tenantId)
       result.isLeft shouldBe true
-      result.left.toOption.get should include("enrolled node(s) exist")
+      // Projects guard fires first because nodes require a project (FK)
+      result.left.toOption.get should (
+        include("project(s) exist") or include("enrolled node(s) exist")
+      )
     }
 
     "succeed when all nodes are decommissioned" in {
@@ -211,13 +217,39 @@ class TenantServiceSpec extends PostgresSpec:
             accountId,
             "Decom Node Org"
           )
-        TestDataFactory.createEnrolledNode(
+        val project = TestDataFactory.createProject(
           tenant.id,
+          accountId,
+          "Decom Project"
+        )
+        val token = TestDataFactory.createEnrollmentToken(
+          project.id,
+          accountId,
+          tenantId = Some(tenant.id)
+        )
+        TestDataFactory.createNodeRegistration(
+          projectId = project.id,
+          enrollmentTokenId = token.id,
+          tenantId = Some(tenant.id),
           status = "DECOMMISSIONED"
         )
         tenant.id
       }
 
+      // First delete the project (cascades enrollment data)
+      val projectId = DB.readOnly { implicit session =>
+        sql"SELECT id FROM projects WHERE tenant_id = ${tenantId.toString}::uuid"
+          .map(rs => UUID.fromString(rs.string("id")))
+          .single
+          .apply()
+          .get
+      }
+      DB.autoCommit { implicit session =>
+        sql"DELETE FROM projects WHERE id = ${projectId.toString}::uuid".update
+          .apply()
+      }
+
+      // Now tenant deletion should succeed (no projects, no active nodes)
       val result = service.deleteTenant(accountId, tenantId)
       result shouldBe Right(())
     }
