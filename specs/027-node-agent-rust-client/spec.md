@@ -251,6 +251,8 @@ On transient gRPC failures (connection refused, timeout, unavailable):
 - **No secrets in logs**: Token values, private keys, and certificate contents are never logged. Only fingerprints and serial numbers are logged for diagnostics.
 - **Signal handling**: The agent handles signals gracefully to avoid leaving orphaned connections on the control plane.
 
+**Verification Impact**: N/A — de minimis exception per Constitution Principle VI. The agent is a client-only consumer of existing enrollment/heartbeat protocols; it does not alter protocol state transitions or algorithm invariants.
+
 ## 5. Operational Considerations
 
 ### 5.1 Monitoring & Observability

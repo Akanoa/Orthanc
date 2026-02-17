@@ -48,14 +48,16 @@
 
 ### Tests for User Story 1
 
-- [ ] T008 [P] [US1] Unit test in `node-agent/tests/credential_test.rs` — test `CredentialStore::save` writes correct PEM files with 0600 permissions, creates directory with 0700; test `load` reads back correctly; test save-over-existing creates `.bak` files; test `.bak` is overwritten on third enrollment; test `load` fails gracefully on missing/corrupt files
-- [ ] T009 [P] [US1] Unit test in `node-agent/tests/config_test.rs` — test `AgentConfig` parses CLI args correctly; test env var `ORTHANC_CONTROL_PLANE_URL` overrides CLI; test `resolve_url` precedence (env > cli > json); test default values
+- [ ] T008 [P] [US1] Contract test in `node-agent/tests/contract_test.rs` — verify `EnrollNodeRequest` and `EnrollNodeResponse` proto round-trip serialization via prost `encode`/`decode`. Verify all fields survive serialization. Verify `EnrollNodeResponse` with `accepted=false` and `rejection_reason` deserializes correctly. This validates the gRPC boundary contract per Constitution Principle II
+- [ ] T009 [P] [US1] Unit test in `node-agent/tests/credential_test.rs` — test `CredentialStore::save` writes correct PEM files with 0600 permissions, creates directory with 0700; test `load` reads back correctly; test save-over-existing creates `.bak` files; test `.bak` is overwritten on third enrollment; test `load` fails gracefully on missing/corrupt files; test `save` returns `Err` on disk write failure
+- [ ] T010 [P] [US1] Unit test in `node-agent/tests/config_test.rs` — test `AgentConfig` parses CLI args correctly; test env var `ORTHANC_CONTROL_PLANE_URL` overrides CLI; test `resolve_url` precedence (env > cli > json); test default values
+- [ ] T011 [P] [US1] Unit test in `node-agent/tests/enrollment_test.rs` — test `handle_enroll_response` with accepted=true returns Ok with node_id/project_id; test accepted=false returns Err with rejection_reason; test token value is never included in error messages (secret sanitization)
 
 ### Implementation for User Story 1
 
-- [ ] T010 [US1] Implement `node-agent/src/connection.rs` — `create_enrollment_channel(control_plane_url: &str, ca_cert_path: &Path) -> Result<Channel>` function. Loads CA cert via `Certificate::from_pem`, builds `ClientTlsConfig` with `.ca_certificate()` (no `.identity()` yet — enrollment is pre-mTLS), connects channel
-- [ ] T011 [US1] Implement `node-agent/src/enrollment.rs` — `enroll(channel: Channel, token: &str, hostname: &str) -> Result<EnrollNodeResponse>` function. Builds `EnrollNodeRequest` with token, hostname, OS info (`std::env::consts::OS`), agent version (`env!("CARGO_PKG_VERSION")`), capacity declaration. Calls `NodeEnrollmentServiceClient::enroll_node`. Handles rejection (accepted=false → error with rejection_reason). Never logs the token value
-- [ ] T012 [US1] Wire `enroll` subcommand in `node-agent/src/main.rs` — parse Enroll args (control_plane_url, token/ORTHANC_ENROLL_TOKEN, ca_cert, credential_dir, hostname), call `create_enrollment_channel`, call `enroll`, call `CredentialStore::save`, log success with node_id and project_id, exit 0 on success / exit 1 on error
+- [ ] T012 [US1] Implement `node-agent/src/connection.rs` — `create_enrollment_channel(control_plane_url: &str, ca_cert_path: &Path) -> Result<Channel>` function. Loads CA cert via `Certificate::from_pem`, builds `ClientTlsConfig` with `.ca_certificate()` (no `.identity()` yet — enrollment is pre-mTLS), connects channel
+- [ ] T013 [US1] Implement `node-agent/src/enrollment.rs` — `enroll(channel: Channel, token: &str, hostname: &str) -> Result<EnrollNodeResponse>` function. Builds `EnrollNodeRequest` with token, hostname, OS info (`std::env::consts::OS`), agent version (`env!("CARGO_PKG_VERSION")`), capacity declaration. Calls `NodeEnrollmentServiceClient::enroll_node`. Handles rejection (accepted=false → error with rejection_reason). MUST NOT log or include the token value in any error message or tracing field
+- [ ] T014 [US1] Wire `enroll` subcommand in `node-agent/src/main.rs` — parse Enroll args (control_plane_url, token/ORTHANC_ENROLL_TOKEN, ca_cert, credential_dir, hostname), call `create_enrollment_channel`, call `enroll`, call `CredentialStore::save`, log success with node_id and project_id, exit 0 on success / exit 1 on error (including disk write failures)
 
 **Checkpoint**: `orthanc-agent enroll` works end-to-end against the control plane
 
@@ -67,12 +69,18 @@
 
 **Independent Test**: Run `orthanc-agent enroll` then `orthanc-agent run`. Verify heartbeats appear in control-plane logs. Send SIGTERM and verify clean shutdown. Set node to DRAINING in control plane and verify agent stops.
 
+### Tests for User Story 2
+
+- [ ] T015 [P] [US2] Contract test in `node-agent/tests/contract_test.rs` — verify `HeartbeatRequest` and `HeartbeatResponse` proto round-trip serialization via prost `encode`/`decode`. Verify `Directive` with all `DirectiveType` variants (DRAIN_NODE, UNENROLL_PROJECT, CANCEL_TASK) deserializes correctly. This validates the gRPC boundary contract per Constitution Principle II
+- [ ] T016 [P] [US2] Unit test in `node-agent/tests/heartbeat_test.rs` — test `process_directives` with DRAIN_NODE returns Shutdown; test UNENROLL_PROJECT returns Unenroll; test CANCEL_TASK returns Continue (ignored, no tasks); test empty directives returns Continue; test duplicate directive_ids are logged but not re-processed
+
 ### Implementation for User Story 2
 
-- [ ] T013 [US2] Add `create_mtls_channel(credential: &ProjectCredential, control_plane_url: &str) -> Result<Channel>` to `node-agent/src/connection.rs` — loads client cert + key via `Identity::from_pem`, CA cert via `Certificate::from_pem`, builds `ClientTlsConfig` with `.ca_certificate()` and `.identity()`, connects channel
-- [ ] T014 [US2] Implement `node-agent/src/heartbeat.rs` — `heartbeat_loop(credential: ProjectCredential, channel: Channel, interval: Duration, mut shutdown: ShutdownSignal)` async function. Builds `ObservabilityServiceClient`. Loop: `tokio::select!` on interval tick vs shutdown signal. Sends `HeartbeatRequest` with node_id, project_id, timestamp, IDLE state. On response: check directives — if DRAIN_NODE or UNENROLL_PROJECT, log and break loop. If CANCEL_TASK, log and ignore (no tasks yet). Log each heartbeat at DEBUG, directives at INFO
-- [ ] T015 [US2] Wire `run` subcommand in `node-agent/src/main.rs` — parse Run args, init `ShutdownCoordinator`, load single project credential via `CredentialStore::load_all` (take first for now), resolve URL, create mTLS channel, spawn `heartbeat_loop` as tokio task, await shutdown signal, log shutdown, exit 0
-- [ ] T016 [US2] Wire `status` subcommand in `node-agent/src/main.rs` — load all credentials via `CredentialStore::load_all`, print table: project_id, node_id, enrolled_at, control_plane_url. Exit 0
+- [ ] T017 [US2] Add `create_mtls_channel(credential: &ProjectCredential, control_plane_url: &str) -> Result<Channel>` to `node-agent/src/connection.rs` — loads client cert + key via `Identity::from_pem`, CA cert via `Certificate::from_pem`, builds `ClientTlsConfig` with `.ca_certificate()` and `.identity()`, connects channel
+- [ ] T018 [US2] Implement `node-agent/src/heartbeat.rs` — `heartbeat_loop(credential: ProjectCredential, channel: Channel, interval: Duration, mut shutdown: ShutdownSignal)` async function. Builds `ObservabilityServiceClient`. Loop: `tokio::select!` on interval tick vs shutdown signal. Sends `HeartbeatRequest` with node_id, project_id, timestamp, current_state=IDLE; set uruk_id, task_id, fencing_token to empty/zero (no task execution in this feature). Extract `process_directives(directives: &[Directive]) -> HeartbeatAction` as a testable pure function. On DRAIN_NODE or UNENROLL_PROJECT: log and break loop. On CANCEL_TASK: log and ignore. Log each heartbeat at DEBUG, directives at INFO
+- [ ] T019 [US2] Handle heartbeat rejection in `node-agent/src/heartbeat.rs` — on gRPC NOT_FOUND or PERMISSION_DENIED from Heartbeat RPC: log error with project_id, call `CredentialStore::remove(project_id)` to clean up invalid credentials, break this project's heartbeat loop, continue with other projects. This implements the recovery strategy per Constitution Principle V (Distributed Resilience)
+- [ ] T020 [US2] Wire `run` subcommand in `node-agent/src/main.rs` — parse Run args, init `ShutdownCoordinator`, load single project credential via `CredentialStore::load_all` (take first for now), resolve URL, create mTLS channel, spawn `heartbeat_loop` as tokio task, await shutdown signal, log shutdown, exit 0
+- [ ] T021 [US2] Wire `status` subcommand in `node-agent/src/main.rs` — load all credentials via `CredentialStore::load_all`, print table: project_id, node_id, enrolled_at, control_plane_url. Exit 0
 
 **Checkpoint**: `orthanc-agent run` heartbeats to control plane and shuts down on signal or directive
 
@@ -86,8 +94,8 @@
 
 ### Implementation for User Story 3
 
-- [ ] T017 [US3] Refactor `run` subcommand in `node-agent/src/main.rs` — load ALL credentials via `CredentialStore::load_all`, skip credentials that fail to load (log WARN, continue). For each valid credential: resolve URL, create mTLS channel, spawn independent `heartbeat_loop` task. Use `tokio::JoinSet` to manage all tasks. Await shutdown or all tasks completing. Log per-project lifecycle at INFO
-- [ ] T018 [US3] Handle per-project UNENROLL_PROJECT directive in `node-agent/src/heartbeat.rs` — when UNENROLL_PROJECT received for this project, break this project's heartbeat loop only (other projects continue). Log which project is being unenrolled. Optionally call `CredentialStore::remove` for that project
+- [ ] T022 [US3] Refactor `run` subcommand in `node-agent/src/main.rs` — load ALL credentials via `CredentialStore::load_all`, skip credentials that fail to load (log WARN, continue). For each valid credential: resolve URL, create mTLS channel, spawn independent `heartbeat_loop` task. Use `tokio::JoinSet` to manage all tasks. Await shutdown or all tasks completing. Log per-project lifecycle at INFO
+- [ ] T023 [US3] Handle per-project UNENROLL_PROJECT directive in `node-agent/src/heartbeat.rs` — when UNENROLL_PROJECT received for this project, break this project's heartbeat loop only (other projects continue). Log which project is being unenrolled. Optionally call `CredentialStore::remove` for that project
 
 **Checkpoint**: `orthanc-agent run` handles N projects concurrently, each with independent lifecycle
 
@@ -101,12 +109,12 @@
 
 ### Tests for User Story 4
 
-- [ ] T019 [P] [US4] Unit test in `node-agent/tests/enrollment_test.rs` — test backoff calculation: 1s, 2s, 4s, 8s, 16s, 32s, capped at 60s; test jitter stays within ±20% bounds; test retry_count resets on success
+- [ ] T024 [P] [US4] Unit test in `node-agent/tests/backoff_test.rs` — test `backoff_duration` calculation: 1s, 2s, 4s, 8s, 16s, 32s, capped at 60s; test jitter stays within ±20% bounds; test retry_count resets on success
 
 ### Implementation for User Story 4
 
-- [ ] T020 [US4] Add reconnection logic to `node-agent/src/heartbeat.rs` — on gRPC error (UNAVAILABLE, DEADLINE_EXCEEDED, connection refused): log WARN with retry count, compute backoff delay = min(2^retry_count * 1s, 60s) ± 20% jitter, sleep, rebuild channel via `create_mtls_channel`, retry heartbeat. Reset retry_count on success. Use `tokio::select!` to respect shutdown signal during sleep. Extract `backoff_duration(retry_count: u32) -> Duration` as a testable pure function
-- [ ] T021 [US4] Add `ConnectionStatus` enum to `node-agent/src/connection.rs` — CONNECTED, RECONNECTING, DRAINING, DISCONNECTED. Log state transitions at INFO. Used by heartbeat loop to track per-project connection state
+- [ ] T025 [US4] Add reconnection logic to `node-agent/src/heartbeat.rs` — on gRPC error (UNAVAILABLE, DEADLINE_EXCEEDED, connection refused): log WARN with retry count, compute backoff delay = min(2^retry_count * 1s, 60s) ± 20% jitter, sleep, rebuild channel via `create_mtls_channel`, retry heartbeat. Reset retry_count on success. Use `tokio::select!` to respect shutdown signal during sleep. Extract `backoff_duration(retry_count: u32) -> Duration` as a testable pure function
+- [ ] T026 [US4] Add `ConnectionStatus` enum to `node-agent/src/connection.rs` — CONNECTED, RECONNECTING, DRAINING, DISCONNECTED. Log state transitions at INFO. Used by heartbeat loop to track per-project connection state
 
 **Checkpoint**: Agent survives transient failures and reconnects with backoff
 
@@ -116,12 +124,12 @@
 
 **Purpose**: CI integration, lint compliance, final validation
 
-- [ ] T022 [P] Add `node-agent` to `.gitlab-ci.yml` — new `rust:build` job: image `rust:1.85`, install protobuf-compiler, `cargo build --release`, `cargo clippy -- -D warnings`, `cargo fmt --check`. Rules: `changes: [node-agent/**/*]`
-- [ ] T023 [P] Add `rust:test` job to `.gitlab-ci.yml` — same image, `cargo test` in `node-agent/`. Rules: `changes: [node-agent/**/*]`
-- [ ] T024 Verify `cargo clippy -- -D warnings` passes with zero warnings in `node-agent/`
-- [ ] T025 Run `cargo fmt --check` and fix any formatting issues in `node-agent/`
-- [ ] T026 Run full test suite: `cargo test` in `node-agent/` — all unit tests pass
-- [ ] T027 Validate quickstart.md steps: build, enroll (requires running CP), run, status
+- [ ] T027 [P] Add `node-agent` to `.gitlab-ci.yml` — new `rust:build` job: image `rust:1.85`, install protobuf-compiler, `cargo build --release`, `cargo clippy -- -D warnings`, `cargo fmt --check`. Rules: `changes: [node-agent/**/*]`
+- [ ] T028 [P] Add `rust:test` job to `.gitlab-ci.yml` — same image, `cargo test` in `node-agent/`. Rules: `changes: [node-agent/**/*]`
+- [ ] T029 Verify `cargo clippy -- -D warnings` passes with zero warnings in `node-agent/`
+- [ ] T030 Run `cargo fmt --check` and fix any formatting issues in `node-agent/`
+- [ ] T031 Run full test suite: `cargo test` in `node-agent/` — all unit tests pass
+- [ ] T032 Validate quickstart.md steps: build, enroll (requires running CP), run, status
 
 ---
 
@@ -166,9 +174,10 @@ Phase 1 (Setup) → Phase 2 (Foundation)
 ### Parallel Opportunities
 
 - **Phase 2**: T006 (credential.rs) and T007 (shutdown.rs) are independent — run in parallel
-- **Phase 3**: T008 and T009 (tests) are independent — run in parallel
+- **Phase 3**: T008, T009, T010, T011 (tests) are all independent — run in parallel
+- **Phase 4**: T015 and T016 (tests) are independent — run in parallel
 - **Phase 5 & 6**: US3 (multi-project) and US4 (reconnection) can run in parallel after US2
-- **Phase 7**: T022 and T023 (CI jobs) are independent — run in parallel
+- **Phase 7**: T027 and T028 (CI jobs) are independent — run in parallel
 
 ---
 
