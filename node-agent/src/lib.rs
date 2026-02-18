@@ -2,6 +2,7 @@ pub mod config;
 pub mod connection;
 pub mod credential;
 pub mod enrollment;
+pub mod health;
 pub mod heartbeat;
 pub mod shutdown;
 

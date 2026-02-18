@@ -230,38 +230,47 @@ async fn heartbeat_loop(
     tracing::info!(project_id = %project_id, "heartbeat loop ended");
 }
 
-/// Run the daemon: load all credentials, spawn heartbeat loops, wait for shutdown.
+/// Run the daemon: start health server, load all credentials, spawn heartbeat loops, wait for shutdown.
 pub async fn run_daemon(config: AgentConfig) -> Result<(), String> {
+    let (coordinator, signal) = crate::shutdown::ShutdownCoordinator::new();
+
+    // Start health server first (FR-002: available before gRPC connections)
+    let health_signal = signal.clone();
+    let health_port = config.health_port;
+    let health_handle = tokio::spawn(async move {
+        if let Err(e) = crate::health::run_health_server(health_port, health_signal).await {
+            tracing::error!(error = %e, "health server failed");
+        }
+    });
+
     let store = CredentialStore::new(&config.credential_dir);
     let credentials = store.load_all();
 
-    if credentials.is_empty() {
-        return Err(format!(
-            "no enrolled projects found in {}",
-            config.credential_dir.display()
-        ));
-    }
-
-    tracing::info!(
-        projects = credentials.len(),
-        dir = %config.credential_dir.display(),
-        "loaded enrolled projects"
-    );
-
-    let (coordinator, signal) = crate::shutdown::ShutdownCoordinator::new();
-
     let mut join_set = tokio::task::JoinSet::new();
 
-    for cred in credentials {
-        let url = config.resolve_url(&cred.metadata.control_plane_url);
-        let interval = config.heartbeat_interval;
-        let sig = signal.clone();
-        let cred_dir = config.credential_dir.clone();
+    if credentials.is_empty() {
+        tracing::warn!(
+            dir = %config.credential_dir.display(),
+            "no enrolled projects found — running health server only"
+        );
+    } else {
+        tracing::info!(
+            projects = credentials.len(),
+            dir = %config.credential_dir.display(),
+            "loaded enrolled projects"
+        );
 
-        join_set.spawn(async move {
-            let store = CredentialStore::new(&cred_dir);
-            heartbeat_loop(cred, url, interval, sig, &store).await;
-        });
+        for cred in credentials {
+            let url = config.resolve_url(&cred.metadata.control_plane_url);
+            let interval = config.heartbeat_interval;
+            let sig = signal.clone();
+            let cred_dir = config.credential_dir.clone();
+
+            join_set.spawn(async move {
+                let store = CredentialStore::new(&cred_dir);
+                heartbeat_loop(cred, url, interval, sig, &store).await;
+            });
+        }
     }
 
     // Wait for shutdown signal from OS
@@ -270,6 +279,9 @@ pub async fn run_daemon(config: AgentConfig) -> Result<(), String> {
     // Wait for all heartbeat loops to finish (they'll see the shutdown signal)
     while join_set.join_next().await.is_some() {}
 
-    tracing::info!("all heartbeat loops stopped, daemon exiting");
+    // Wait for health server to finish
+    let _ = health_handle.await;
+
+    tracing::info!("all tasks stopped, daemon exiting");
     Ok(())
 }
