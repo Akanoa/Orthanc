@@ -142,7 +142,9 @@ pub fn create_mtls_svc(
             .with_root_certificates(RootCertStore::empty())
             .with_no_client_auth()
     } else {
-        let root_store = load_ca_certs(&credential.ca_cert_pem)?;
+        // Use native root store to verify the server (e.g. Let's Encrypt behind a reverse proxy).
+        // The stored CA cert is the internal Orthanc CA for signing client certs, not a server trust anchor.
+        let root_store = load_native_root_store()?;
 
         let client_certs: Vec<CertificateDer<'static>> =
             rustls_pemfile::certs(&mut BufReader::new(credential.client_cert_pem.as_slice()))
