@@ -8,7 +8,7 @@ const AGENT_BIN =
   process.env.ORTHANC_AGENT_BIN ||
   path.resolve(__dirname, "../node-agent/target/release/orthanc-agent");
 
-const GRPC_URL = process.env.ORTHANC_GRPC_URL || "http://localhost:9090";
+const GRPC_URL = process.env.ORTHANC_GRPC_URL || "http://localhost:8080";
 
 async function setupAndRegister(page: Page) {
   const cdpSession = await page.context().newCDPSession(page);
