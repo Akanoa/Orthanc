@@ -21,6 +21,11 @@ final case class WebAuthnConfig(
     if rpId == "localhost" then "http://localhost:8080"
     else s"https://$rpId"
 
+final case class GrpcConfig(
+    host: String,
+    port: Int
+)
+
 final case class CaConfig(
     keyPath: String,
     certPath: String,
@@ -31,6 +36,7 @@ final case class CaConfig(
 final case class AppConfig(
     httpHost: String,
     httpPort: Int,
+    grpc: GrpcConfig,
     shutdownTimeout: FiniteDuration,
     db: DbConfig,
     webauthn: WebAuthnConfig,
@@ -41,16 +47,13 @@ object AppConfig extends LazyLogging:
   def load(config: Config): AppConfig =
     val orthanc = config.getConfig("orthanc")
 
-    // Deprecation warning for removed gRPC config
-    if orthanc.hasPath("grpc") then
-      logger.warn(
-        "Deprecated config 'orthanc.grpc' detected; gRPC is now served on the HTTP port. " +
-          "Remove ORTHANC_GRPC_HOST/ORTHANC_GRPC_PORT from your configuration."
-      )
-
     AppConfig(
       httpHost = orthanc.getString("http.host"),
       httpPort = orthanc.getInt("http.port"),
+      grpc = GrpcConfig(
+        host = orthanc.getString("grpc.host"),
+        port = orthanc.getInt("grpc.port")
+      ),
       shutdownTimeout = orthanc.getDuration("shutdown.timeout").toMillis.millis,
       db = DbConfig(
         host = orthanc.getString("db.host"),

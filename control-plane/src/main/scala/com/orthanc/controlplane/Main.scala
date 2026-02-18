@@ -3,7 +3,7 @@ package com.orthanc.controlplane
 import org.apache.pekko.actor.CoordinatedShutdown
 import org.apache.pekko.actor.typed.ActorSystem
 import org.apache.pekko.actor.typed.scaladsl.Behaviors
-import org.apache.pekko.http.scaladsl.Http
+import org.apache.pekko.http.scaladsl.{ConnectionContext, Http}
 import org.apache.pekko.http.scaladsl.model.{
   HttpRequest,
   HttpResponse,
@@ -80,9 +80,11 @@ object Main extends LazyLogging:
 
     val config = AppConfig.load(system.settings.config)
     logger.info(
-      "Configuration loaded: http={}:{}",
+      "Configuration loaded: http={}:{}, grpc={}:{}",
       config.httpHost,
-      config.httpPort
+      config.httpPort,
+      config.grpc.host,
+      config.grpc.port
     )
 
     // Database initialization
@@ -254,59 +256,72 @@ object Main extends LazyLogging:
       openApiEndpoints.routes
     )
 
-    // Combine gRPC-Web and REST at the binding level.
-    // WebHandler.grpcWebHandler returns NotFound for non-gRPC requests,
-    // so we fall back to the REST handler in that case.
+    // --- Port 8080: REST only (plain HTTP, behind Clever Cloud reverse proxy) ---
     val restHandler = Route.toFunction(restRoute)
-    val combinedHandler: HttpRequest => Future[HttpResponse] = { request =>
-      grpcHandler(request).flatMap { response =>
-        if response.status == StatusCodes.NotFound then restHandler(request)
-        else Future.successful(response)
-      }
-    }
 
     Http()
       .newServerAt(config.httpHost, config.httpPort)
-      .bind(combinedHandler)
+      .bind(restHandler)
       .onComplete {
         case Success(binding) =>
           val address = binding.localAddress
-          val base = s"http://${address.getHostString}:${address.getPort}"
           logger.info(
-            s"Orthanc control-plane started on $base (REST + gRPC-Web on single port, HTTP/2 enabled)"
+            s"REST server started on http://${address.getHostString}:${address.getPort}"
           )
-
-          val classicSystem = system.classicSystem
-
-          // Register HTTP server with CoordinatedShutdown for graceful drain.
-          // This covers both REST and gRPC since both are served by the same binding.
           binding.addToCoordinatedShutdown(config.shutdownTimeout)(
-            classicSystem
+            system.classicSystem
           )
-
-          // Close DB connection pool on shutdown
-          CoordinatedShutdown(classicSystem).addTask(
-            CoordinatedShutdown.PhaseBeforeActorSystemTerminate,
-            "close-db-pool"
-          ) { () =>
-            logger.info("Closing database connection pool...")
-            ConnectionPool.closeAll()
-            Future.successful(org.apache.pekko.Done)
-          }
-
-          // Set health status to ShuttingDown before unbinding
-          CoordinatedShutdown(classicSystem).addTask(
-            CoordinatedShutdown.PhaseBeforeServiceUnbind,
-            "health-status-shutting-down"
-          ) { () =>
-            logger.info("Shutting down Orthanc control-plane...")
-            healthStatus.set(HealthStatus.ShuttingDown)
-            Future.successful(org.apache.pekko.Done)
-          }
-
         case Failure(ex) =>
-          logger.error(s"Failed to bind HTTP server: ${ex.getMessage}", ex)
+          logger.error(s"Failed to bind REST server: ${ex.getMessage}", ex)
           system.terminate()
       }
+
+    // --- Port 4040: gRPC with mTLS (in-app TLS termination, raw TCP from CC) ---
+    val grpcSslContext = certificateService.buildGrpcSslContext()
+    val httpsContext = ConnectionContext.httpsServer(() => {
+      val engine = grpcSslContext.createSSLEngine()
+      engine.setUseClientMode(false)
+      engine.setNeedClientAuth(true)
+      engine
+    })
+
+    Http()
+      .newServerAt(config.grpc.host, config.grpc.port)
+      .enableHttps(httpsContext)
+      .bind(grpcHandler)
+      .onComplete {
+        case Success(binding) =>
+          val address = binding.localAddress
+          logger.info(
+            s"gRPC server started on https://${address.getHostString}:${address.getPort} (mTLS enabled)"
+          )
+          binding.addToCoordinatedShutdown(config.shutdownTimeout)(
+            system.classicSystem
+          )
+        case Failure(ex) =>
+          logger.error(s"Failed to bind gRPC server: ${ex.getMessage}", ex)
+          system.terminate()
+      }
+
+    // --- Shared shutdown tasks ---
+    val classicSystem = system.classicSystem
+
+    CoordinatedShutdown(classicSystem).addTask(
+      CoordinatedShutdown.PhaseBeforeServiceUnbind,
+      "health-status-shutting-down"
+    ) { () =>
+      logger.info("Shutting down Orthanc control-plane...")
+      healthStatus.set(HealthStatus.ShuttingDown)
+      Future.successful(org.apache.pekko.Done)
+    }
+
+    CoordinatedShutdown(classicSystem).addTask(
+      CoordinatedShutdown.PhaseBeforeActorSystemTerminate,
+      "close-db-pool"
+    ) { () =>
+      logger.info("Closing database connection pool...")
+      ConnectionPool.closeAll()
+      Future.successful(org.apache.pekko.Done)
+    }
 
     Await.result(system.whenTerminated, Duration.Inf)

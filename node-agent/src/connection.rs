@@ -5,7 +5,7 @@ use hyper_rustls::HttpsConnector;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::client::legacy::Client as HyperClient;
 use hyper_util::rt::TokioExecutor;
-use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use rustls::pki_types::CertificateDer;
 use rustls::{ClientConfig, RootCertStore};
 use tonic_web::{GrpcWebCall, GrpcWebClientLayer, GrpcWebClientService};
 use tower::ServiceBuilder;
@@ -126,41 +126,41 @@ pub fn create_enrollment_svc(
     Ok((build_grpc_web_svc(tls_config), uri))
 }
 
-/// Create a gRPC-Web service with mTLS using stored project credentials.
-/// Uses CA cert to verify the server and client cert+key for mutual authentication.
-/// For `http://` URLs (local dev), TLS is bypassed by the connector.
-pub fn create_mtls_svc(
+/// Create a native gRPC channel with mTLS using stored project credentials.
+///
+/// Uses the stored Orthanc CA cert to verify the server (the gRPC server presents
+/// an ephemeral cert signed by the same CA). Uses the stored client cert + key
+/// for mutual TLS authentication.
+///
+/// For `http://` URLs (local dev), connects without TLS.
+pub async fn create_mtls_channel(
     credential: &ProjectCredential,
     control_plane_url: &str,
-) -> Result<(GrpcWebSvc, Uri), String> {
-    let uri: Uri = control_plane_url
-        .parse()
-        .map_err(|e| format!("invalid URL: {}", e))?;
+) -> Result<tonic::transport::Channel, String> {
+    use tonic::transport::{Certificate, ClientTlsConfig, Endpoint, Identity};
 
-    let tls_config = if control_plane_url.starts_with("http://") {
-        ClientConfig::builder()
-            .with_root_certificates(RootCertStore::empty())
-            .with_no_client_auth()
+    let endpoint: Endpoint = control_plane_url
+        .parse::<Endpoint>()
+        .map_err(|e| format!("invalid gRPC URL: {}", e))?;
+
+    let endpoint = if control_plane_url.starts_with("http://") {
+        endpoint
     } else {
-        // Use native root store to verify the server (e.g. Let's Encrypt behind a reverse proxy).
-        // The stored CA cert is the internal Orthanc CA for signing client certs, not a server trust anchor.
-        let root_store = load_native_root_store()?;
+        let ca_cert = Certificate::from_pem(&credential.ca_cert_pem);
+        let client_identity =
+            Identity::from_pem(&credential.client_cert_pem, &credential.client_key_pem);
 
-        let client_certs: Vec<CertificateDer<'static>> =
-            rustls_pemfile::certs(&mut BufReader::new(credential.client_cert_pem.as_slice()))
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|e| format!("failed to parse client cert PEM: {}", e))?;
+        let tls_config = ClientTlsConfig::new()
+            .ca_certificate(ca_cert)
+            .identity(client_identity);
 
-        let client_key: PrivateKeyDer<'static> =
-            rustls_pemfile::private_key(&mut BufReader::new(credential.client_key_pem.as_slice()))
-                .map_err(|e| format!("failed to parse client key PEM: {}", e))?
-                .ok_or_else(|| "no private key found in client key PEM".to_string())?;
-
-        ClientConfig::builder()
-            .with_root_certificates(root_store)
-            .with_client_auth_cert(client_certs, client_key)
-            .map_err(|e| format!("client auth cert error: {}", e))?
+        endpoint
+            .tls_config(tls_config)
+            .map_err(|e| format!("TLS config error: {}", e))?
     };
 
-    Ok((build_grpc_web_svc(tls_config), uri))
+    endpoint
+        .connect()
+        .await
+        .map_err(|e| format!("gRPC connect error: {}", e))
 }
