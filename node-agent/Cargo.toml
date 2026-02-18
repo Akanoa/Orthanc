@@ -9,6 +9,7 @@ license = "MIT"
 [dependencies]
 tonic = { version = "0.14", features = ["tls-ring"] }
 tonic-prost = "0.14"
+tonic-web = "0.14"
 prost = "0.14"
 prost-types = "0.14"
 tokio = { version = "1", features = ["full"] }
@@ -21,12 +22,18 @@ uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 gethostname = "1"
 hyper = { version = "1", features = ["http1", "server"] }
-hyper-util = { version = "0.1", features = ["tokio", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio", "http1", "client-legacy"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["ring", "http1", "tls12", "logging"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std"] }
+rustls-pemfile = "2"
+rustls-native-certs = "0.8"
+webpki-roots = "0.26"
 http-body-util = "0.1"
+tower = "0.5"
 
 [build-dependencies]
 tonic-prost-build = "0.14"
 
 [dev-dependencies]
 tempfile = "3"
-reqwest = { version = "0.12", features = ["blocking"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }

@@ -5,7 +5,11 @@ import com.typesafe.scalalogging.LazyLogging
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.asn1.x509.{
   BasicConstraints,
+  ExtendedKeyUsage,
   Extension,
+  GeneralName,
+  GeneralNames,
+  KeyPurposeId,
   KeyUsage,
   SubjectKeyIdentifier
 }
@@ -29,12 +33,14 @@ import java.security.cert.X509Certificate
 import java.security.{
   KeyPair,
   KeyPairGenerator,
+  KeyStore,
   MessageDigest,
   SecureRandom,
   Security
 }
 import java.time.Instant
 import java.util.{Date, UUID}
+import javax.net.ssl.{KeyManagerFactory, SSLContext, TrustManagerFactory}
 
 /** Service for issuing X.509 client certificates for enrolled nodes.
   *
@@ -140,6 +146,100 @@ class CertificateService(caConfig: CaConfig) extends LazyLogging:
     */
   def asCertificateIssuer: (UUID, UUID) => CertificateResult =
     (nodeId, projectId) => issueCertificate(nodeId, projectId)
+
+  /** Build an SSLContext for the gRPC server with mTLS.
+    *
+    * Issues an ephemeral server certificate signed by the Orthanc CA
+    * (regenerated each boot). The trust store contains only the Orthanc CA so
+    * only clients with certificates signed by this CA are accepted.
+    */
+  def buildGrpcSslContext(serverName: String): SSLContext =
+    val serverKeyPair = {
+      val keyGen = KeyPairGenerator.getInstance("EC", "BC")
+      keyGen.initialize(256, secureRandom)
+      keyGen.generateKeyPair()
+    }
+
+    val now = Instant.now()
+    val serial = new BigInteger(128, secureRandom)
+
+    val certBuilder = new JcaX509v3CertificateBuilder(
+      caCert.getSubject, // issuer
+      serial,
+      Date.from(now),
+      Date.from(now.plusSeconds(90L * 24 * 3600)),
+      new X500Name("CN=orthanc-grpc-server, O=orthanc"),
+      serverKeyPair.getPublic
+    )
+
+    certBuilder.addExtension(
+      Extension.basicConstraints,
+      true,
+      new BasicConstraints(false)
+    )
+    certBuilder.addExtension(
+      Extension.keyUsage,
+      true,
+      new KeyUsage(KeyUsage.digitalSignature | KeyUsage.keyEncipherment)
+    )
+    certBuilder.addExtension(
+      Extension.extendedKeyUsage,
+      false,
+      new ExtendedKeyUsage(KeyPurposeId.id_kp_serverAuth)
+    )
+    val sanName = serverName.trim.stripPrefix("\"").stripSuffix("\"").trim
+    certBuilder.addExtension(
+      Extension.subjectAlternativeName,
+      false,
+      new GeneralNames(new GeneralName(GeneralName.dNSName, sanName))
+    )
+
+    val signer =
+      new JcaContentSignerBuilder("SHA256withECDSA")
+        .setProvider("BC")
+        .build(caKeyPair.getPrivate)
+
+    val serverCertHolder = certBuilder.build(signer)
+    val serverCert =
+      new JcaX509CertificateConverter()
+        .setProvider("BC")
+        .getCertificate(serverCertHolder)
+
+    logger.info(
+      s"Issued ephemeral gRPC server certificate serial=${serial.toString(16)} SAN=$sanName"
+    )
+
+    // KeyStore with server cert + key
+    val keyStore = KeyStore.getInstance("PKCS12")
+    keyStore.load(null, null)
+    keyStore.setKeyEntry(
+      "server",
+      serverKeyPair.getPrivate,
+      Array.empty[Char],
+      Array(serverCert)
+    )
+
+    val kmf =
+      KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm)
+    kmf.init(keyStore, Array.empty[Char])
+
+    // TrustStore with the Orthanc CA (for verifying client certs)
+    val caCertX509 =
+      new JcaX509CertificateConverter()
+        .setProvider("BC")
+        .getCertificate(caCert)
+
+    val trustStore = KeyStore.getInstance("PKCS12")
+    trustStore.load(null, null)
+    trustStore.setCertificateEntry("orthanc-ca", caCertX509)
+
+    val tmf =
+      TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm)
+    tmf.init(trustStore)
+
+    val sslContext = SSLContext.getInstance("TLS")
+    sslContext.init(kmf.getKeyManagers, tmf.getTrustManagers, secureRandom)
+    sslContext
 
   // --- Internal helpers ---
 

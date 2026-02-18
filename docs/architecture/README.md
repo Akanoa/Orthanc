@@ -9,6 +9,7 @@ This directory contains the high-level architecture documentation for Orthanc, s
 | [00-overview.md](00-overview.md) | System architecture overview -- hybrid architecture, communication layers, storage, authentication |
 | [01-agent-model.md](01-agent-model.md) | Agent model and collaboration -- role taxonomy, capability tiers, task lifecycle, human-workflow interaction, git integration |
 | [02-design-philosophy.md](02-design-philosophy.md) | Design philosophy -- the six constitutional principles that govern every design decision |
+| [03-mtls-and-transport-security.md](03-mtls-and-transport-security.md) | mTLS and transport security -- dual-port architecture, certificate hierarchy, enrollment and heartbeat trust chains |
 
 ## Technology Decisions
 

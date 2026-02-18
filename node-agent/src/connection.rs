@@ -1,7 +1,22 @@
-use std::time::Duration;
-use tonic::transport::{Certificate, Channel, ClientTlsConfig, Identity};
+use std::io::BufReader;
+
+use hyper::Uri;
+use hyper_rustls::HttpsConnector;
+use hyper_util::client::legacy::connect::HttpConnector;
+use hyper_util::client::legacy::Client as HyperClient;
+use hyper_util::rt::TokioExecutor;
+use rustls::pki_types::CertificateDer;
+use rustls::{ClientConfig, RootCertStore};
+use tonic_web::{GrpcWebCall, GrpcWebClientLayer, GrpcWebClientService};
+use tower::ServiceBuilder;
 
 use crate::credential::ProjectCredential;
+
+/// The concrete gRPC-Web service type used by all tonic clients.
+/// Wraps a hyper HTTPS client (which also handles plaintext http://) with `GrpcWebClientLayer`.
+pub type GrpcWebSvc = GrpcWebClientService<
+    HyperClient<HttpsConnector<HttpConnector>, GrpcWebCall<tonic::body::Body>>,
+>;
 
 /// Connection lifecycle states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,69 +38,123 @@ impl std::fmt::Display for ConnectionStatus {
     }
 }
 
-/// Create a TLS channel for the initial enrollment call (no client cert yet).
-/// Uses the provided CA cert PEM bytes to verify the control plane.
-pub async fn create_enrollment_channel(
-    control_plane_url: &str,
-    ca_pem: &[u8],
-) -> Result<Channel, String> {
-    if control_plane_url.starts_with("http://") {
-        // Plaintext for local dev
-        let channel = Channel::from_shared(control_plane_url.to_string())
-            .map_err(|e| format!("invalid URL: {}", e))?
-            .connect_timeout(Duration::from_secs(10))
-            .connect()
-            .await
-            .map_err(|e| format!("failed to connect to {}: {}", control_plane_url, e))?;
-        return Ok(channel);
-    }
+/// Build a gRPC-Web service from a rustls `ClientConfig`.
+/// The resulting service handles both `http://` and `https://` URLs.
+fn build_grpc_web_svc(tls_config: ClientConfig) -> GrpcWebSvc {
+    let https_connector = hyper_rustls::HttpsConnectorBuilder::new()
+        .with_tls_config(tls_config)
+        .https_or_http()
+        .enable_http1()
+        .build();
 
-    let ca_cert = Certificate::from_pem(ca_pem);
+    let hyper_client = HyperClient::builder(TokioExecutor::new()).build(https_connector);
 
-    let tls = ClientTlsConfig::new().ca_certificate(ca_cert);
-
-    let channel = Channel::from_shared(control_plane_url.to_string())
-        .map_err(|e| format!("invalid URL: {}", e))?
-        .tls_config(tls)
-        .map_err(|e| format!("TLS config error: {}", e))?
-        .connect_timeout(Duration::from_secs(10))
-        .connect()
-        .await
-        .map_err(|e| format!("failed to connect to {}: {}", control_plane_url, e))?;
-
-    Ok(channel)
+    ServiceBuilder::new()
+        .layer(GrpcWebClientLayer::new())
+        .service(hyper_client)
 }
 
-/// Create an mTLS channel using stored project credentials.
+/// Load CA certificates from PEM bytes into a `RootCertStore`.
+fn load_ca_certs(ca_pem: &[u8]) -> Result<RootCertStore, String> {
+    let mut store = RootCertStore::empty();
+    let certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut BufReader::new(ca_pem))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("failed to parse CA PEM: {}", e))?;
+
+    if certs.is_empty() {
+        return Err("no certificates found in CA PEM".to_string());
+    }
+
+    for cert in certs {
+        store
+            .add(cert)
+            .map_err(|e| format!("failed to add CA cert: {}", e))?;
+    }
+    Ok(store)
+}
+
+/// Load root certificates: bundled Mozilla roots + native OS certs (if available).
+fn load_native_root_store() -> Result<RootCertStore, String> {
+    let mut store = RootCertStore::empty();
+    // Always include bundled Mozilla roots as a reliable baseline
+    store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let bundled = store.len();
+    // Add native OS certs on top (may include corporate/internal CAs)
+    let certs = rustls_native_certs::load_native_certs();
+    for cert in certs.certs {
+        let _ = store.add(cert);
+    }
+    tracing::debug!(bundled, total = store.len(), "loaded root certificates");
+    Ok(store)
+}
+
+/// Create a gRPC-Web service for enrollment (server-verify only, no client cert).
+/// When `ca_pem` is non-empty, uses it as the trust anchor.
+/// When `ca_pem` is empty and the URL is `https://`, falls back to the platform's native root store.
+/// For `http://` URLs (local dev), TLS is bypassed by the connector.
+pub fn create_enrollment_svc(
+    control_plane_url: &str,
+    ca_pem: &[u8],
+) -> Result<(GrpcWebSvc, Uri), String> {
+    let uri: Uri = control_plane_url
+        .parse()
+        .map_err(|e| format!("invalid URL: {}", e))?;
+
+    let tls_config = if control_plane_url.starts_with("http://") {
+        // Plaintext — build a config with empty root store (won't be used for http://)
+        ClientConfig::builder()
+            .with_root_certificates(RootCertStore::empty())
+            .with_no_client_auth()
+    } else if ca_pem.is_empty() {
+        let root_store = load_native_root_store()?;
+        ClientConfig::builder()
+            .with_root_certificates(root_store)
+            .with_no_client_auth()
+    } else {
+        let root_store = load_ca_certs(ca_pem)?;
+        ClientConfig::builder()
+            .with_root_certificates(root_store)
+            .with_no_client_auth()
+    };
+
+    Ok((build_grpc_web_svc(tls_config), uri))
+}
+
+/// Create a native gRPC channel with mTLS using stored project credentials.
+///
+/// Uses the stored Orthanc CA cert to verify the server (the gRPC server presents
+/// an ephemeral cert signed by the same CA). Uses the stored client cert + key
+/// for mutual TLS authentication.
+///
+/// For `http://` URLs (local dev), connects without TLS.
 pub async fn create_mtls_channel(
     credential: &ProjectCredential,
     control_plane_url: &str,
-) -> Result<Channel, String> {
-    if control_plane_url.starts_with("http://") {
-        let channel = Channel::from_shared(control_plane_url.to_string())
-            .map_err(|e| format!("invalid URL: {}", e))?
-            .connect_timeout(Duration::from_secs(10))
-            .connect()
-            .await
-            .map_err(|e| format!("failed to connect to {}: {}", control_plane_url, e))?;
-        return Ok(channel);
-    }
+) -> Result<tonic::transport::Channel, String> {
+    use tonic::transport::{Certificate, ClientTlsConfig, Endpoint, Identity};
 
-    let ca_cert = Certificate::from_pem(&credential.ca_cert_pem);
-    let identity = Identity::from_pem(&credential.client_cert_pem, &credential.client_key_pem);
+    let endpoint: Endpoint = control_plane_url
+        .parse::<Endpoint>()
+        .map_err(|e| format!("invalid gRPC URL: {}", e))?;
 
-    let tls = ClientTlsConfig::new()
-        .ca_certificate(ca_cert)
-        .identity(identity);
+    let endpoint = if control_plane_url.starts_with("http://") {
+        endpoint
+    } else {
+        let ca_cert = Certificate::from_pem(&credential.ca_cert_pem);
+        let client_identity =
+            Identity::from_pem(&credential.client_cert_pem, &credential.client_key_pem);
 
-    let channel = Channel::from_shared(control_plane_url.to_string())
-        .map_err(|e| format!("invalid URL: {}", e))?
-        .tls_config(tls)
-        .map_err(|e| format!("TLS config error: {}", e))?
-        .connect_timeout(Duration::from_secs(10))
+        let tls_config = ClientTlsConfig::new()
+            .ca_certificate(ca_cert)
+            .identity(client_identity);
+
+        endpoint
+            .tls_config(tls_config)
+            .map_err(|e| format!("TLS config error: {}", e))?
+    };
+
+    endpoint
         .connect()
         .await
-        .map_err(|e| format!("failed to connect to {}: {}", control_plane_url, e))?;
-
-    Ok(channel)
+        .map_err(|e| format!("gRPC connect error: {}", e))
 }

@@ -26,8 +26,10 @@ enum Command {
         #[arg(long)]
         ca_cert: Option<PathBuf>,
 
-        /// Inline CA certificate PEM content (takes precedence over --ca-cert)
-        #[arg(long, env = "ORTHANC_CA_CERT")]
+        /// Inline CA certificate PEM content (takes precedence over --ca-cert).
+        /// Only needed when the control plane uses a self-signed/private CA.
+        /// Do NOT set for public CAs (Let's Encrypt) — use native/bundled roots instead.
+        #[arg(long)]
         ca_cert_pem: Option<String>,
 
         /// Directory to store credentials
@@ -52,9 +54,13 @@ enum Command {
         )]
         credential_dir: PathBuf,
 
-        /// Override control plane URL for all projects
+        /// Override control plane URL (fallback for gRPC if --grpc-url is not set)
         #[arg(long, env = "ORTHANC_CONTROL_PLANE_URL")]
         control_plane_url: Option<String>,
+
+        /// gRPC URL for heartbeat mTLS (e.g. https://host:5526)
+        #[arg(long, env = "ORTHANC_GRPC_URL")]
+        grpc_url: Option<String>,
 
         /// Heartbeat interval in seconds
         #[arg(long, default_value = "10")]
@@ -88,12 +94,9 @@ fn hostname() -> String {
     gethostname::gethostname().to_string_lossy().into_owned()
 }
 
-/// Resolve CA certificate PEM bytes from inline content, file path, or empty (for http://).
-fn resolve_ca_pem(
-    ca_cert_pem: Option<String>,
-    ca_cert: Option<PathBuf>,
-    control_plane_url: &str,
-) -> Vec<u8> {
+/// Resolve CA certificate PEM bytes from inline content or file path.
+/// Returns empty `Vec` when no custom CA is provided (native roots will be used).
+fn resolve_ca_pem(ca_cert_pem: Option<String>, ca_cert: Option<PathBuf>) -> Vec<u8> {
     // Inline PEM takes precedence
     if let Some(pem) = ca_cert_pem {
         return pem.replace("\\n", "\n").into_bytes();
@@ -108,15 +111,8 @@ fn resolve_ca_pem(
             }
         }
     }
-    // For http:// URLs, CA cert is not needed
-    if control_plane_url.starts_with("http://") {
-        return Vec::new();
-    }
-    eprintln!(
-        "Error: CA certificate required for https:// URLs. \
-         Set --ca-cert <path> or ORTHANC_CA_CERT (inline PEM)."
-    );
-    std::process::exit(1);
+    // No custom CA provided — return empty to use native root store fallback
+    Vec::new()
 }
 
 fn init_tracing(level: &str, format: &str) {
@@ -139,6 +135,10 @@ fn init_tracing(level: &str, format: &str) {
 
 #[tokio::main]
 async fn main() {
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .expect("failed to install rustls CryptoProvider");
+
     let cli = Cli::parse();
 
     match cli.command {
@@ -152,7 +152,7 @@ async fn main() {
         } => {
             init_tracing("info", "text");
 
-            let ca_pem = resolve_ca_pem(ca_cert_pem, ca_cert, &control_plane_url);
+            let ca_pem = resolve_ca_pem(ca_cert_pem, ca_cert);
 
             if let Err(e) = enrollment::run_enroll(
                 &control_plane_url,
@@ -170,6 +170,7 @@ async fn main() {
         Command::Run {
             credential_dir,
             control_plane_url,
+            grpc_url,
             heartbeat_interval,
             log_level,
             log_format,
@@ -179,6 +180,7 @@ async fn main() {
             let cfg = config::AgentConfig {
                 credential_dir: credential::expand_path(&credential_dir),
                 control_plane_url,
+                grpc_url,
                 heartbeat_interval: std::time::Duration::from_secs(heartbeat_interval),
                 health_port,
             };
