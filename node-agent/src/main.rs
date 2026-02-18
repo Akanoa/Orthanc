@@ -88,12 +88,9 @@ fn hostname() -> String {
     gethostname::gethostname().to_string_lossy().into_owned()
 }
 
-/// Resolve CA certificate PEM bytes from inline content, file path, or empty (for http://).
-fn resolve_ca_pem(
-    ca_cert_pem: Option<String>,
-    ca_cert: Option<PathBuf>,
-    control_plane_url: &str,
-) -> Vec<u8> {
+/// Resolve CA certificate PEM bytes from inline content or file path.
+/// Returns empty `Vec` when no custom CA is provided (native roots will be used).
+fn resolve_ca_pem(ca_cert_pem: Option<String>, ca_cert: Option<PathBuf>) -> Vec<u8> {
     // Inline PEM takes precedence
     if let Some(pem) = ca_cert_pem {
         return pem.replace("\\n", "\n").into_bytes();
@@ -108,15 +105,8 @@ fn resolve_ca_pem(
             }
         }
     }
-    // For http:// URLs, CA cert is not needed
-    if control_plane_url.starts_with("http://") {
-        return Vec::new();
-    }
-    eprintln!(
-        "Error: CA certificate required for https:// URLs. \
-         Set --ca-cert <path> or ORTHANC_CA_CERT (inline PEM)."
-    );
-    std::process::exit(1);
+    // No custom CA provided — return empty to use native root store fallback
+    Vec::new()
 }
 
 fn init_tracing(level: &str, format: &str) {
@@ -156,7 +146,7 @@ async fn main() {
         } => {
             init_tracing("info", "text");
 
-            let ca_pem = resolve_ca_pem(ca_cert_pem, ca_cert, &control_plane_url);
+            let ca_pem = resolve_ca_pem(ca_cert_pem, ca_cert);
 
             if let Err(e) = enrollment::run_enroll(
                 &control_plane_url,

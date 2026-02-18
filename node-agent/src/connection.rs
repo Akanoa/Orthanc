@@ -73,8 +73,30 @@ fn load_ca_certs(ca_pem: &[u8]) -> Result<RootCertStore, String> {
     Ok(store)
 }
 
+/// Load the platform's native root certificate store.
+fn load_native_root_store() -> Result<RootCertStore, String> {
+    let mut store = RootCertStore::empty();
+    let certs = rustls_native_certs::load_native_certs();
+    if !certs.errors.is_empty() {
+        tracing::warn!(
+            errors = ?certs.errors,
+            "some native root certs could not be loaded"
+        );
+    }
+    for cert in certs.certs {
+        store
+            .add(cert)
+            .map_err(|e| format!("failed to add native root cert: {}", e))?;
+    }
+    if store.is_empty() {
+        return Err("no native root certificates found".to_string());
+    }
+    Ok(store)
+}
+
 /// Create a gRPC-Web service for enrollment (server-verify only, no client cert).
-/// Uses the provided CA cert PEM bytes to verify the control plane over HTTPS.
+/// When `ca_pem` is non-empty, uses it as the trust anchor.
+/// When `ca_pem` is empty and the URL is `https://`, falls back to the platform's native root store.
 /// For `http://` URLs (local dev), TLS is bypassed by the connector.
 pub fn create_enrollment_svc(
     control_plane_url: &str,
@@ -88,6 +110,11 @@ pub fn create_enrollment_svc(
         // Plaintext — build a config with empty root store (won't be used for http://)
         ClientConfig::builder()
             .with_root_certificates(RootCertStore::empty())
+            .with_no_client_auth()
+    } else if ca_pem.is_empty() {
+        let root_store = load_native_root_store()?;
+        ClientConfig::builder()
+            .with_root_certificates(root_store)
             .with_no_client_auth()
     } else {
         let root_store = load_ca_certs(ca_pem)?;

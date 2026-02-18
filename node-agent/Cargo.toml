@@ -26,6 +26,7 @@ hyper-util = { version = "0.1", features = ["tokio", "http1", "client-legacy"] }
 hyper-rustls = { version = "0.27", default-features = false, features = ["ring", "http1", "tls12", "logging"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std"] }
 rustls-pemfile = "2"
+rustls-native-certs = "0.8"
 http-body-util = "0.1"
 tower = "0.5"
 
