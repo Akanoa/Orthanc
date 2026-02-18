@@ -119,11 +119,10 @@ lazy val root = (project in file("."))
     // On Linux (CI), pekko-grpc runs codegen automatically during compilation.
     Compile / unmanagedSourceDirectories += baseDirectory.value / "src" / "main" / "scala-protobuf",
 
-    // Skip codegen on Windows — use Docker to regenerate
-    Compile / PB.targets := {
-      if (sys.props("os.name").toLowerCase.contains("win"))
-        Nil
-      else
-        Nil // pekko-grpc plugin manages its own targets; this disables duplicate ScalaPB codegen
+    // Skip codegen on Windows — use Docker to regenerate.
+    // On Linux, pekko-grpc plugin injects its own PB.targets automatically.
+    Compile / PB.targets ~= { targets =>
+      if (sys.props("os.name").toLowerCase.contains("win")) Nil
+      else targets
     }
   )
