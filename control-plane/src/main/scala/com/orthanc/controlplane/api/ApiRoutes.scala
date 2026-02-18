@@ -3,7 +3,6 @@ package com.orthanc.controlplane.api
 import org.apache.pekko.http.scaladsl.model.{
   ContentTypes,
   HttpEntity,
-  HttpRequest,
   HttpResponse,
   StatusCodes
 }
@@ -82,8 +81,7 @@ object ApiRoutes extends LazyLogging:
   def create(
       endpointRoutes: List[Route],
       allEndpoints: List[AnyEndpoint],
-      openApiRoutes: List[Route] = Nil,
-      grpcHandler: Option[HttpRequest => Future[HttpResponse]] = None
+      openApiRoutes: List[Route] = Nil
   )(using ec: ExecutionContext): Route =
     val swaggerRoutes = SwaggerInterpreter()
       .fromEndpoints[Future](allEndpoints, "Orthanc Control-Plane API", "0.1.0")
@@ -92,9 +90,6 @@ object ApiRoutes extends LazyLogging:
     // Wrap OpenAPI doc routes with CORS
     val corsWrappedOpenApiRoutes: List[Route] =
       openApiRoutes.map(route => cors(openApiCorsSettings)(route))
-
-    // gRPC handler as a Pekko HTTP Route (if provided)
-    val grpcRoute: List[Route] = grpcHandler.toList.map(h => handle(h))
 
     extractRequest { request =>
       val startTime = System.nanoTime()
@@ -108,7 +103,7 @@ object ApiRoutes extends LazyLogging:
         handleRejections(rejectionHandler) {
           handleExceptions(exceptionHandler) {
             concat(
-              (grpcRoute ++ corsWrappedOpenApiRoutes ++ endpointRoutes :+ swaggerPekkoRoutes)*
+              (corsWrappedOpenApiRoutes ++ endpointRoutes :+ swaggerPekkoRoutes)*
             )
           }
         }

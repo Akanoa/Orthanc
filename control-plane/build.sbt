@@ -15,6 +15,9 @@ lazy val root = (project in file("."))
     organization := "com.orthanc",
     scalaVersion := "3.3.4",
     Compile / mainClass := Some("com.orthanc.controlplane.Main"),
+    // Prevent GenerateCa from being packaged as a second binary by native-packager.
+    // Clever Cloud picks the first binary alphabetically, which would be generate-ca.
+    Compile / discoveredMainClasses := Seq("com.orthanc.controlplane.Main"),
 
     scalacOptions ++= Seq(
       "-encoding",
@@ -62,6 +65,10 @@ lazy val root = (project in file("."))
       "org.apache.pekko" %% "pekko-stream" % PekkoVersion,
       "org.apache.pekko" %% "pekko-http" % PekkoHttpVersion,
       "org.apache.pekko" %% "pekko-http-cors" % PekkoHttpVersion,
+
+      // pekko-discovery: pekko-grpc-runtime pulls 1.1.2 transitively;
+      // pin to PekkoVersion to satisfy Pekko's same-version check.
+      "org.apache.pekko" %% "pekko-discovery" % PekkoVersion,
 
       // Pekko gRPC runtime (explicit dep ensures classpath availability
       // even when codegen is skipped on Windows)
