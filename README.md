@@ -19,7 +19,7 @@ Orthanc has moved from pure design into **active implementation**. The architect
 
 ### What's running
 
-- **Control Plane REST API** (`control-plane/`) -- a Scala 3 / Pekko HTTP + Tapir service exposing health, version, and OpenAPI documentation endpoints. See [Getting Started](#getting-started) below.
+- **Control Plane API** (`control-plane/`) -- a Scala 3 / Pekko HTTP + Tapir service exposing REST and gRPC endpoints on a single port. Includes health, version, OpenAPI documentation, and node enrollment/heartbeat gRPC services. See [Getting Started](#getting-started) below.
 
 ### What's designed
 
@@ -88,11 +88,9 @@ sbt test
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `ORTHANC_HTTP_HOST` | HTTP server bind address | `0.0.0.0` |
-| `ORTHANC_HTTP_PORT` | HTTP server port | `8080` |
+| `ORTHANC_HTTP_HOST` | HTTP server bind address (serves both REST and gRPC) | `0.0.0.0` |
+| `ORTHANC_HTTP_PORT` | HTTP server port (serves both REST and gRPC) | `8080` |
 | `ORTHANC_SHUTDOWN_TIMEOUT` | Graceful shutdown timeout (seconds) | `30` |
-| `ORTHANC_GRPC_HOST` | gRPC server bind address | `0.0.0.0` |
-| `ORTHANC_GRPC_PORT` | gRPC server port | `9090` |
 | `POSTGRESQL_ADDON_HOST` | PostgreSQL host | `localhost` |
 | `POSTGRESQL_ADDON_PORT` | PostgreSQL port | `5432` |
 | `POSTGRESQL_ADDON_DB` | PostgreSQL database name | `orthanc` |

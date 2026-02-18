@@ -2,32 +2,35 @@ package com.orthanc.controlplane.grpc
 
 import com.google.protobuf.timestamp.Timestamp
 import com.orthanc.controlplane.service.{CertificateResult, EnrollmentService}
-import com.orthanc.enrollment.v1.node_enrollment.*
+import com.orthanc.enrollment.v1.*
 import com.typesafe.scalalogging.LazyLogging
 import io.grpc.Status
+import org.apache.pekko.grpc.scaladsl.Metadata
 
 import java.time.Instant
 import java.util.UUID
 import scala.concurrent.{ExecutionContext, Future}
 
-/** gRPC implementation of NodeEnrollmentService.
+/** gRPC implementation of NodeEnrollmentService (pekko-grpc Power API).
   *
   * Management RPCs (create/list/revoke tokens, unenroll, list nodes) require a
-  * session-authenticated accountId from GrpcSessionInterceptor. EnrollNode uses
-  * token-in-body authentication. RotateCredential and RevokeCredential return
-  * UNIMPLEMENTED for now.
+  * session-authenticated accountId extracted from request metadata via
+  * GrpcSessionInterceptor. EnrollNode uses token-in-body authentication.
+  * RotateCredential and RevokeCredential return UNIMPLEMENTED for now.
   */
 class NodeEnrollmentServiceImpl(
     enrollmentService: EnrollmentService,
-    certificateIssuer: (UUID, UUID) => CertificateResult
+    certificateIssuer: (UUID, UUID) => CertificateResult,
+    sessionInterceptor: GrpcSessionInterceptor
 )(using ec: ExecutionContext)
-    extends NodeEnrollmentServiceGrpc.NodeEnrollmentService
+    extends NodeEnrollmentServicePowerApi
     with LazyLogging:
 
   override def createEnrollmentToken(
-      request: CreateEnrollmentTokenRequest
+      request: CreateEnrollmentTokenRequest,
+      metadata: Metadata
   ): Future[CreateEnrollmentTokenResponse] = Future {
-    val accountId = GrpcSessionInterceptor.accountId
+    val accountId = sessionInterceptor.validateSession(metadata)
     val resources =
       request.requestedResources.getOrElse(ResourceEnvelopeRequest())
     val usageMode = request.usageMode match
@@ -51,7 +54,7 @@ class NodeEnrollmentServiceImpl(
         CreateEnrollmentTokenResponse(
           tokenId = tokenId.toString,
           tokenSecret = rawSecret,
-          controlPlaneUrl = "", // populated by GrpcServer from config
+          controlPlaneUrl = "", // populated by caller from config
           expiresAt = expiresAt.map(toTimestamp)
         )
       case Left(error) =>
@@ -61,9 +64,10 @@ class NodeEnrollmentServiceImpl(
   }
 
   override def listEnrollmentTokens(
-      request: ListEnrollmentTokensRequest
+      request: ListEnrollmentTokensRequest,
+      metadata: Metadata
   ): Future[ListEnrollmentTokensResponse] = Future {
-    val _ = GrpcSessionInterceptor.accountId // enforce auth
+    val _ = sessionInterceptor.validateSession(metadata) // enforce auth
     val statusFilter = request.statusFilter match
       case TokenStatus.TOKEN_STATUS_UNSPECIFIED => None
       case s => Some(s.name.stripPrefix("TOKEN_STATUS_"))
@@ -81,9 +85,10 @@ class NodeEnrollmentServiceImpl(
   }
 
   override def revokeEnrollmentToken(
-      request: RevokeEnrollmentTokenRequest
+      request: RevokeEnrollmentTokenRequest,
+      metadata: Metadata
   ): Future[RevokeEnrollmentTokenResponse] = Future {
-    val accountId = GrpcSessionInterceptor.accountId
+    val accountId = sessionInterceptor.validateSession(metadata)
 
     enrollmentService.revokeToken(
       tokenId = UUID.fromString(request.tokenId),
@@ -99,7 +104,8 @@ class NodeEnrollmentServiceImpl(
   }
 
   override def enrollNode(
-      request: EnrollNodeRequest
+      request: EnrollNodeRequest,
+      metadata: Metadata
   ): Future[EnrollNodeResponse] = Future {
     // No session auth — token-in-body authentication
     val capacity = request.nodeCapacity.getOrElse(NodeCapacityDeclaration())
@@ -141,9 +147,10 @@ class NodeEnrollmentServiceImpl(
   }
 
   override def unenrollNode(
-      request: UnenrollNodeRequest
+      request: UnenrollNodeRequest,
+      metadata: Metadata
   ): Future[UnenrollNodeResponse] = Future {
-    val accountId = GrpcSessionInterceptor.accountId
+    val accountId = sessionInterceptor.validateSession(metadata)
 
     enrollmentService.unenrollNode(
       nodeId = UUID.fromString(request.nodeId),
@@ -160,9 +167,10 @@ class NodeEnrollmentServiceImpl(
   }
 
   override def listEnrolledNodes(
-      request: ListEnrolledNodesRequest
+      request: ListEnrolledNodesRequest,
+      metadata: Metadata
   ): Future[ListEnrolledNodesResponse] = Future {
-    val _ = GrpcSessionInterceptor.accountId // enforce auth
+    val _ = sessionInterceptor.validateSession(metadata) // enforce auth
     val statusFilter = request.statusFilter match
       case RegistrationStatus.REGISTRATION_STATUS_UNSPECIFIED => None
       case s => Some(s.name.stripPrefix("REGISTRATION_STATUS_"))
@@ -180,7 +188,8 @@ class NodeEnrollmentServiceImpl(
   }
 
   override def rotateCredential(
-      request: RotateCredentialRequest
+      request: RotateCredentialRequest,
+      metadata: Metadata
   ): Future[RotateCredentialResponse] =
     Future.failed(
       Status.UNIMPLEMENTED
@@ -189,7 +198,8 @@ class NodeEnrollmentServiceImpl(
     )
 
   override def revokeCredential(
-      request: RevokeCredentialRequest
+      request: RevokeCredentialRequest,
+      metadata: Metadata
   ): Future[RevokeCredentialResponse] =
     Future.failed(
       Status.UNIMPLEMENTED

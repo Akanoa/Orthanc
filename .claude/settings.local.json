@@ -21,7 +21,11 @@
       "WebFetch(domain:raw.githubusercontent.com)",
       "WebFetch(domain:search.maven.org)",
       "WebFetch(domain:repo1.maven.org)",
-      "WebFetch(domain:www.javadoc.io)"
+      "WebFetch(domain:www.javadoc.io)",
+      "WebFetch(domain:doc.akka.io)",
+      "WebFetch(domain:scalapb.github.io)",
+      "WebFetch(domain:docs.rs)",
+      "WebFetch(domain:crates.io)"
     ]
   }
 }
