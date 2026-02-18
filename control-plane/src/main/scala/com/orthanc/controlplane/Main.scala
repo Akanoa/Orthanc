@@ -261,10 +261,8 @@ object Main extends LazyLogging:
     // --- Port 8080: REST + gRPC-Web enrollment (plain HTTP, behind CC reverse proxy) ---
     val restHandler = Route.toFunction(restRoute)
     val httpHandler: HttpRequest => Future[HttpResponse] = request =>
-      grpcWebHandler(request).flatMap { response =>
-        if response.status == StatusCodes.NotFound then restHandler(request)
-        else Future.successful(response)
-      }
+      try grpcWebHandler(request)
+      catch case _: MatchError => restHandler(request)
 
     Http()
       .newServerAt(config.httpHost, config.httpPort)
