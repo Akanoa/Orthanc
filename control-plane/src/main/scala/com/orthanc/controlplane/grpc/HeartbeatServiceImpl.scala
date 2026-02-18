@@ -5,7 +5,7 @@ import io.grpc.Status
 import org.apache.pekko.NotUsed
 import org.apache.pekko.grpc.scaladsl.Metadata
 import org.apache.pekko.stream.scaladsl.Source
-import orthanc.uruk.v1.uruk_observability.*
+import orthanc.uruk.v1.*
 
 import java.util.UUID
 import scala.concurrent.{ExecutionContext, Future}

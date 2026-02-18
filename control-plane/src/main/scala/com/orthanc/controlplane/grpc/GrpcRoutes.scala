@@ -3,11 +3,11 @@ package com.orthanc.controlplane.grpc
 import org.apache.pekko.actor.typed.ActorSystem
 import org.apache.pekko.grpc.scaladsl.ServiceHandler
 import org.apache.pekko.http.scaladsl.model.{HttpRequest, HttpResponse}
-import com.orthanc.enrollment.v1.node_enrollment.{
+import com.orthanc.enrollment.v1.{
   NodeEnrollmentService,
   NodeEnrollmentServicePowerApiHandler
 }
-import orthanc.uruk.v1.uruk_observability.{
+import orthanc.uruk.v1.{
   ObservabilityService,
   ObservabilityServicePowerApiHandler
 }

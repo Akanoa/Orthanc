@@ -2,7 +2,7 @@ package com.orthanc.controlplane.grpc
 
 import com.google.protobuf.timestamp.Timestamp
 import com.orthanc.controlplane.service.{CertificateResult, EnrollmentService}
-import com.orthanc.enrollment.v1.node_enrollment.*
+import com.orthanc.enrollment.v1.*
 import com.typesafe.scalalogging.LazyLogging
 import io.grpc.Status
 import org.apache.pekko.grpc.scaladsl.Metadata
