@@ -187,10 +187,11 @@ class CertificateService(caConfig: CaConfig) extends LazyLogging:
       false,
       new ExtendedKeyUsage(KeyPurposeId.id_kp_serverAuth)
     )
+    val sanName = serverName.trim.stripPrefix("\"").stripSuffix("\"").trim
     certBuilder.addExtension(
       Extension.subjectAlternativeName,
       false,
-      new GeneralNames(new GeneralName(GeneralName.dNSName, serverName))
+      new GeneralNames(new GeneralName(GeneralName.dNSName, sanName))
     )
 
     val signer =
@@ -205,7 +206,7 @@ class CertificateService(caConfig: CaConfig) extends LazyLogging:
         .getCertificate(serverCertHolder)
 
     logger.info(
-      s"Issued ephemeral gRPC server certificate serial=${serial.toString(16)}"
+      s"Issued ephemeral gRPC server certificate serial=${serial.toString(16)} SAN=$sanName"
     )
 
     // KeyStore with server cert + key
