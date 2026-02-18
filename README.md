@@ -115,6 +115,26 @@ sbt test
 | `ORTHANC_CREDENTIAL_DIR` | Directory for storing enrollment credentials | `~/.orthanc` |
 | `ORTHANC_HEALTH_PORT` | HTTP liveness probe port (for hosting provider health checks) | `8080` |
 | `ORTHANC_LOG_FORMAT` | Log output format (`text` or `json`) | `text` |
+| `ORTHANC_AGENT_BIN` | Path to the `orthanc-agent` binary | `orthanc-agent` |
+
+### Enrollment Entrypoint Script
+
+The script `node-agent/scripts/enrollment.sh` conditionally enrolls the node agent using environment variables. It is intended to run before the daemon starts (e.g., in a container entrypoint or init script):
+
+- If `ORTHANC_ENROLL_TOKEN` is set and non-empty, the script attempts enrollment via `orthanc-agent enroll`.
+- If `ORTHANC_ENROLL_TOKEN` is unset or empty, the script does nothing.
+- Enrollment failure is logged but does not cause a non-zero exit.
+
+```bash
+# Enroll the agent
+ORTHANC_ENROLL_TOKEN="tok_..." ORTHANC_CONTROL_PLANE_URL="https://..." enrollment.sh
+```
+
+Use in a container entrypoint before starting the daemon:
+
+```dockerfile
+RUN enrollment.sh && exec orthanc-agent run
+```
 
 ## Key Concepts
 
@@ -176,6 +196,9 @@ orthanc/
 │   └── verification/           # TLA+ and Dafny specifications
 │       ├── tlaplus/            # TLA+ specs and model configs
 │       └── dafny/              # Dafny verified modules
+├── node-agent/                 # Rust node agent
+│   └── scripts/
+│       └── enrollment.sh       # Container entrypoint with conditional enrollment
 ├── proto/orthanc/              # Protobuf contract definitions
 ├── specs/                      # 19 feature specifications (speckit workflow)
 ├── .gitlab-ci.yml              # CI pipeline (tests + verification)
