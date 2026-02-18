@@ -67,6 +67,10 @@ enum Command {
         /// Log format: "text" or "json"
         #[arg(long, env = "ORTHANC_LOG_FORMAT", default_value = "text")]
         log_format: String,
+
+        /// Port for the HTTP health/liveness endpoint
+        #[arg(long, env = "ORTHANC_HEALTH_PORT", default_value = "8080")]
+        health_port: u16,
     },
     /// Show enrolled projects and their status
     Status {
@@ -169,12 +173,14 @@ async fn main() {
             heartbeat_interval,
             log_level,
             log_format,
+            health_port,
         } => {
             init_tracing(&log_level, &log_format);
             let cfg = config::AgentConfig {
                 credential_dir: credential::expand_path(&credential_dir),
                 control_plane_url,
                 heartbeat_interval: std::time::Duration::from_secs(heartbeat_interval),
+                health_port,
             };
             if let Err(e) = heartbeat::run_daemon(cfg).await {
                 tracing::error!(error = %e, "agent daemon failed");
