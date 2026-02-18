@@ -185,7 +185,9 @@ object Main extends LazyLogging:
       grpcSessionInterceptor
     )
     val heartbeatGrpcImpl = HeartbeatServiceImpl(heartbeatService)
-    val grpcHandler = GrpcRoutes.handler(enrollmentGrpcImpl, heartbeatGrpcImpl)
+    val grpcNativeHandler =
+      GrpcRoutes.nativeHandler(enrollmentGrpcImpl, heartbeatGrpcImpl)
+    val grpcWebHandler = GrpcRoutes.webHandler(enrollmentGrpcImpl)
 
     // Endpoints
     val healthEndpoint = HealthEndpoint(healthStatus)
@@ -256,12 +258,17 @@ object Main extends LazyLogging:
       openApiEndpoints.routes
     )
 
-    // --- Port 8080: REST only (plain HTTP, behind Clever Cloud reverse proxy) ---
+    // --- Port 8080: REST + gRPC-Web enrollment (plain HTTP, behind CC reverse proxy) ---
     val restHandler = Route.toFunction(restRoute)
+    val httpHandler: HttpRequest => Future[HttpResponse] = request =>
+      grpcWebHandler(request).flatMap { response =>
+        if response.status == StatusCodes.NotFound then restHandler(request)
+        else Future.successful(response)
+      }
 
     Http()
       .newServerAt(config.httpHost, config.httpPort)
-      .bind(restHandler)
+      .bind(httpHandler)
       .onComplete {
         case Success(binding) =>
           val address = binding.localAddress
@@ -289,7 +296,7 @@ object Main extends LazyLogging:
     Http()
       .newServerAt(config.grpc.host, config.grpc.port)
       .enableHttps(httpsContext)
-      .bind(grpcHandler)
+      .bind(grpcNativeHandler)
       .onComplete {
         case Success(binding) =>
           val address = binding.localAddress

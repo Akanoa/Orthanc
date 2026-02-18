@@ -1,7 +1,7 @@
 package com.orthanc.controlplane.grpc
 
 import org.apache.pekko.actor.typed.ActorSystem
-import org.apache.pekko.grpc.scaladsl.ServiceHandler
+import org.apache.pekko.grpc.scaladsl.{ServiceHandler, WebHandler}
 import org.apache.pekko.http.scaladsl.model.{HttpRequest, HttpResponse}
 import com.orthanc.enrollment.v1.{
   NodeEnrollmentService,
@@ -15,17 +15,12 @@ import org.apache.pekko.grpc.scaladsl.ServerReflection
 
 import scala.concurrent.Future
 
-/** Composes all gRPC service handlers into a single handler function suitable
-  * for integration with Pekko HTTP.
-  *
-  * Uses `ServiceHandler.concatOrNotFound` to multiplex multiple native gRPC
-  * services on a dedicated HTTPS port (HTTP/2). The gRPC port does its own TLS
-  * termination with mTLS, so gRPC-Web framing is not needed. Includes gRPC
-  * server reflection.
-  */
 object GrpcRoutes:
 
-  def handler(
+  /** Native gRPC handler for port 4040 (mTLS, HTTP/2). Serves both enrollment
+    * and heartbeat over native gRPC.
+    */
+  def nativeHandler(
       enrollmentImpl: NodeEnrollmentServiceImpl,
       heartbeatImpl: HeartbeatServiceImpl
   )(using system: ActorSystem[?]): HttpRequest => Future[HttpResponse] =
@@ -34,5 +29,18 @@ object GrpcRoutes:
       ObservabilityServicePowerApiHandler.partial(heartbeatImpl),
       ServerReflection.partial(
         List(NodeEnrollmentService, ObservabilityService)
+      )
+    )
+
+  /** gRPC-Web handler for port 8080 (behind HTTP/1.1 reverse proxy). Serves
+    * enrollment only — heartbeat uses the mTLS port.
+    */
+  def webHandler(
+      enrollmentImpl: NodeEnrollmentServiceImpl
+  )(using system: ActorSystem[?]): HttpRequest => Future[HttpResponse] =
+    WebHandler.grpcWebHandler(
+      NodeEnrollmentServicePowerApiHandler.partial(enrollmentImpl),
+      ServerReflection.partial(
+        List(NodeEnrollmentService)
       )
     )
