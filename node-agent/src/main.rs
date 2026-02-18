@@ -26,8 +26,10 @@ enum Command {
         #[arg(long)]
         ca_cert: Option<PathBuf>,
 
-        /// Inline CA certificate PEM content (takes precedence over --ca-cert)
-        #[arg(long, env = "ORTHANC_CA_CERT")]
+        /// Inline CA certificate PEM content (takes precedence over --ca-cert).
+        /// Only needed when the control plane uses a self-signed/private CA.
+        /// Do NOT set for public CAs (Let's Encrypt) — use native/bundled roots instead.
+        #[arg(long)]
         ca_cert_pem: Option<String>,
 
         /// Directory to store credentials

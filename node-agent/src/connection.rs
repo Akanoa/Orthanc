@@ -78,11 +78,13 @@ fn load_native_root_store() -> Result<RootCertStore, String> {
     let mut store = RootCertStore::empty();
     // Always include bundled Mozilla roots as a reliable baseline
     store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let bundled = store.len();
     // Add native OS certs on top (may include corporate/internal CAs)
     let certs = rustls_native_certs::load_native_certs();
     for cert in certs.certs {
         let _ = store.add(cert);
     }
+    tracing::debug!(bundled, total = store.len(), "loaded root certificates");
     Ok(store)
 }
 
