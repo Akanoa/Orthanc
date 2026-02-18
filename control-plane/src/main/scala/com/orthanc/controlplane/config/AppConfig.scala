@@ -23,7 +23,8 @@ final case class WebAuthnConfig(
 
 final case class GrpcConfig(
     host: String,
-    port: Int
+    port: Int,
+    serverName: String
 )
 
 final case class CaConfig(
@@ -52,7 +53,8 @@ object AppConfig extends LazyLogging:
       httpPort = orthanc.getInt("http.port"),
       grpc = GrpcConfig(
         host = orthanc.getString("grpc.host"),
-        port = orthanc.getInt("grpc.port")
+        port = orthanc.getInt("grpc.port"),
+        serverName = orthanc.getString("grpc.server-name")
       ),
       shutdownTimeout = orthanc.getDuration("shutdown.timeout").toMillis.millis,
       db = DbConfig(

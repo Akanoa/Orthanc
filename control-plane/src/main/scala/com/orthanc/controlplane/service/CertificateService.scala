@@ -7,6 +7,8 @@ import org.bouncycastle.asn1.x509.{
   BasicConstraints,
   ExtendedKeyUsage,
   Extension,
+  GeneralName,
+  GeneralNames,
   KeyPurposeId,
   KeyUsage,
   SubjectKeyIdentifier
@@ -151,7 +153,7 @@ class CertificateService(caConfig: CaConfig) extends LazyLogging:
     * (regenerated each boot). The trust store contains only the Orthanc CA so
     * only clients with certificates signed by this CA are accepted.
     */
-  def buildGrpcSslContext(): SSLContext =
+  def buildGrpcSslContext(serverName: String): SSLContext =
     val serverKeyPair = {
       val keyGen = KeyPairGenerator.getInstance("EC", "BC")
       keyGen.initialize(256, secureRandom)
@@ -184,6 +186,11 @@ class CertificateService(caConfig: CaConfig) extends LazyLogging:
       Extension.extendedKeyUsage,
       false,
       new ExtendedKeyUsage(KeyPurposeId.id_kp_serverAuth)
+    )
+    certBuilder.addExtension(
+      Extension.subjectAlternativeName,
+      false,
+      new GeneralNames(new GeneralName(GeneralName.dNSName, serverName))
     )
 
     val signer =

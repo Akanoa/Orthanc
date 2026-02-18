@@ -277,7 +277,8 @@ object Main extends LazyLogging:
       }
 
     // --- Port 4040: gRPC with mTLS (in-app TLS termination, raw TCP from CC) ---
-    val grpcSslContext = certificateService.buildGrpcSslContext()
+    val grpcSslContext =
+      certificateService.buildGrpcSslContext(config.grpc.serverName)
     val httpsContext = ConnectionContext.httpsServer(() => {
       val engine = grpcSslContext.createSSLEngine()
       engine.setUseClientMode(false)
