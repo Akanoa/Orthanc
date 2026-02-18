@@ -52,9 +52,13 @@ enum Command {
         )]
         credential_dir: PathBuf,
 
-        /// Override control plane URL for all projects
+        /// Override control plane URL (fallback for gRPC if --grpc-url is not set)
         #[arg(long, env = "ORTHANC_CONTROL_PLANE_URL")]
         control_plane_url: Option<String>,
+
+        /// gRPC URL for heartbeat mTLS (e.g. https://host:5526)
+        #[arg(long, env = "ORTHANC_GRPC_URL")]
+        grpc_url: Option<String>,
 
         /// Heartbeat interval in seconds
         #[arg(long, default_value = "10")]
@@ -164,6 +168,7 @@ async fn main() {
         Command::Run {
             credential_dir,
             control_plane_url,
+            grpc_url,
             heartbeat_interval,
             log_level,
             log_format,
@@ -173,6 +178,7 @@ async fn main() {
             let cfg = config::AgentConfig {
                 credential_dir: credential::expand_path(&credential_dir),
                 control_plane_url,
+                grpc_url,
                 heartbeat_interval: std::time::Duration::from_secs(heartbeat_interval),
                 health_port,
             };
