@@ -4,7 +4,13 @@ import org.apache.pekko.actor.CoordinatedShutdown
 import org.apache.pekko.actor.typed.ActorSystem
 import org.apache.pekko.actor.typed.scaladsl.Behaviors
 import org.apache.pekko.http.scaladsl.Http
-import org.apache.pekko.http.scaladsl.server.Directives.*
+import org.apache.pekko.http.scaladsl.model.{
+  HttpRequest,
+  HttpResponse,
+  StatusCodes
+}
+import org.apache.pekko.http.scaladsl.server.{Directives, Route}
+import Directives.*
 import com.orthanc.controlplane.api.{
   AccountEndpoints,
   ApiRoutes,
@@ -237,16 +243,26 @@ object Main extends LazyLogging:
       getFromResource("static/index.html")
     } ~ getFromResourceDirectory("static")
 
-    val routes = staticRoute ~ ApiRoutes.create(
+    val restRoute = staticRoute ~ ApiRoutes.create(
       allRoutes,
       allEndpoints,
-      openApiEndpoints.routes,
-      grpcHandler = Some(grpcHandler)
+      openApiEndpoints.routes
     )
+
+    // Combine gRPC and REST at the binding level.
+    // ServiceHandler.concatOrNotFound returns NotFound for non-gRPC requests,
+    // so we fall back to the REST handler in that case.
+    val restHandler = Route.toFunction(restRoute)
+    val combinedHandler: HttpRequest => Future[HttpResponse] = { request =>
+      grpcHandler(request).flatMap { response =>
+        if response.status == StatusCodes.NotFound then restHandler(request)
+        else Future.successful(response)
+      }
+    }
 
     Http()
       .newServerAt(config.httpHost, config.httpPort)
-      .bind(routes)
+      .bind(combinedHandler)
       .onComplete {
         case Success(binding) =>
           val address = binding.localAddress
