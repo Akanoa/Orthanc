@@ -1,5 +1,6 @@
 val PekkoVersion = "1.1.3"
 val PekkoHttpVersion = "1.1.0"
+val PekkoGrpcVersion = "1.1.1"
 val TapirVersion = "1.11.11"
 val LogbackVersion = "1.5.16"
 val ScalikeJdbcVersion = "4.3.2"
@@ -7,7 +8,7 @@ val FlywayVersion = "11.3.0"
 val BouncyCastleVersion = "1.83"
 
 lazy val root = (project in file("."))
-  .enablePlugins(BuildInfoPlugin, JavaAppPackaging)
+  .enablePlugins(BuildInfoPlugin, JavaAppPackaging, PekkoGrpcPlugin)
   .settings(
     name := "orthanc-control-plane",
     version := "0.1.0",
@@ -62,6 +63,10 @@ lazy val root = (project in file("."))
       "org.apache.pekko" %% "pekko-http" % PekkoHttpVersion,
       "org.apache.pekko" %% "pekko-http-cors" % PekkoHttpVersion,
 
+      // Pekko gRPC runtime (explicit dep ensures classpath availability
+      // even when codegen is skipped on Windows)
+      "org.apache.pekko" %% "pekko-grpc-runtime" % PekkoGrpcVersion,
+
       // Tapir
       "com.softwaremill.sttp.tapir" %% "tapir-pekko-http-server" % TapirVersion,
       "com.softwaremill.sttp.tapir" %% "tapir-json-circe" % TapirVersion,
@@ -82,15 +87,6 @@ lazy val root = (project in file("."))
       "com.typesafe.scala-logging" %% "scala-logging" % "3.9.5",
       "net.logstash.logback" % "logstash-logback-encoder" % "8.0",
 
-      // ScalaPB runtime (proto message classes)
-      // The "protobuf" config extracts google/protobuf/*.proto well-known types for protoc
-      "com.thesamet.scalapb" %% "scalapb-runtime" % scalapb.compiler.Version.scalapbVersion % "compile;protobuf",
-      "com.thesamet.scalapb" %% "scalapb-runtime-grpc" % scalapb.compiler.Version.scalapbVersion,
-
-      // gRPC (Netty transport for gRPC server)
-      "io.grpc" % "grpc-netty-shaded" % scalapb.compiler.Version.grpcJavaVersion,
-      "io.grpc" % "grpc-services" % scalapb.compiler.Version.grpcJavaVersion,
-
       // Bouncy Castle (X.509 certificate generation for node enrollment)
       "org.bouncycastle" % "bcpkix-jdk18on" % BouncyCastleVersion,
       "org.bouncycastle" % "bcprov-jdk18on" % BouncyCastleVersion,
@@ -102,26 +98,32 @@ lazy val root = (project in file("."))
       "org.scalatest" %% "scalatest" % "3.2.19" % Test
     ),
 
-    // ScalaPB proto codegen — generate Scala case classes + gRPC service stubs
-    // Generated sources live in src/main/scala-protobuf/ (gitignored, regenerated on Linux/CI).
-    // Windows: sbt-protoc's JVM code generator plugin fails due to path issues.
+    // Pekko gRPC settings — generates Scala service handlers for Pekko HTTP integration
+    // Server Power APIs enable Metadata access in service implementations
+    pekkoGrpcGeneratedSources := Seq(PekkoGrpc.Server),
+    pekkoGrpcGeneratedLanguages := Seq(PekkoGrpc.Scala),
+    pekkoGrpcCodeGeneratorSettings += "server_power_apis",
+
+    // Proto sources live in the shared proto/ directory at repo root
+    Compile / PB.protoSources := Seq(
+      baseDirectory.value / ".." / "proto"
+    ),
+
+    // Pekko gRPC codegen — generated sources in src/main/scala-protobuf/ (gitignored).
+    // Windows: pekko-grpc codegen may fail due to path issues.
     // Regenerate via Docker when proto files change:
     //   docker run --rm -v "//f/Projets/Lab/Rust/orthanc:/workspace" -w //workspace/control-plane \
     //     eclipse-temurin:21-jdk-jammy bash -c "apt-get update -qq && apt-get install -y -qq curl git > /dev/null 2>&1 && \
     //     curl -fsSL 'https://github.com/sbt/sbt/releases/download/v1.10.7/sbt-1.10.7.tgz' | tar xz -C /usr/local && \
-    //     ln -s /usr/local/sbt/bin/sbt /usr/local/bin/sbt && sbt 'Compile / protocGenerate'"
-    // On Linux (CI), protoc runs and overwrites src/main/scala-protobuf/ during compilation.
+    //     ln -s /usr/local/sbt/bin/sbt /usr/local/bin/sbt && sbt compile"
+    // On Linux (CI), pekko-grpc runs codegen automatically during compilation.
     Compile / unmanagedSourceDirectories += baseDirectory.value / "src" / "main" / "scala-protobuf",
+
+    // Skip codegen on Windows — use Docker to regenerate
     Compile / PB.targets := {
       if (sys.props("os.name").toLowerCase.contains("win"))
-        Nil // Skip on Windows; use Docker to regenerate
+        Nil
       else
-        Seq(
-          scalapb
-            .gen() -> baseDirectory.value / "src" / "main" / "scala-protobuf"
-        )
-    },
-    Compile / PB.protoSources := Seq(
-      baseDirectory.value / ".." / "proto"
-    )
+        Nil // pekko-grpc plugin manages its own targets; this disables duplicate ScalaPB codegen
+    }
   )
