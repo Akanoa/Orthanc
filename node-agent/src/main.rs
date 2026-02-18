@@ -139,6 +139,10 @@ fn init_tracing(level: &str, format: &str) {
 
 #[tokio::main]
 async fn main() {
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .expect("failed to install rustls CryptoProvider");
+
     let cli = Cli::parse();
 
     match cli.command {

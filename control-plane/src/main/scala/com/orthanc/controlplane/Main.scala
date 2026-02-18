@@ -254,8 +254,8 @@ object Main extends LazyLogging:
       openApiEndpoints.routes
     )
 
-    // Combine gRPC and REST at the binding level.
-    // ServiceHandler.concatOrNotFound returns NotFound for non-gRPC requests,
+    // Combine gRPC-Web and REST at the binding level.
+    // WebHandler.grpcWebHandler returns NotFound for non-gRPC requests,
     // so we fall back to the REST handler in that case.
     val restHandler = Route.toFunction(restRoute)
     val combinedHandler: HttpRequest => Future[HttpResponse] = { request =>
@@ -273,7 +273,7 @@ object Main extends LazyLogging:
           val address = binding.localAddress
           val base = s"http://${address.getHostString}:${address.getPort}"
           logger.info(
-            s"Orthanc control-plane started on $base (REST + gRPC on single port, HTTP/2 enabled)"
+            s"Orthanc control-plane started on $base (REST + gRPC-Web on single port, HTTP/2 enabled)"
           )
 
           val classicSystem = system.classicSystem

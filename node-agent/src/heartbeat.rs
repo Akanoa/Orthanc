@@ -114,15 +114,15 @@ async fn heartbeat_loop(
         "starting heartbeat loop"
     );
 
-    let channel = match connection::create_mtls_channel(&credential, &control_plane_url).await {
-        Ok(ch) => ch,
+    let (svc, uri) = match connection::create_mtls_svc(&credential, &control_plane_url) {
+        Ok(s) => s,
         Err(e) => {
-            tracing::error!(project_id = %project_id, error = %e, "failed to create mTLS channel");
+            tracing::error!(project_id = %project_id, error = %e, "failed to create mTLS gRPC-Web service");
             return;
         }
     };
 
-    let mut client = ObservabilityServiceClient::new(channel);
+    let mut client = ObservabilityServiceClient::with_origin(svc, uri);
     let mut tick = tokio::time::interval(interval);
 
     loop {
@@ -210,16 +210,16 @@ async fn heartbeat_loop(
                     }
                 }
 
-                // Rebuild channel on transient errors
-                match connection::create_mtls_channel(&credential, &control_plane_url).await {
-                    Ok(ch) => {
-                        client = ObservabilityServiceClient::new(ch);
+                // Rebuild gRPC-Web service on transient errors
+                match connection::create_mtls_svc(&credential, &control_plane_url) {
+                    Ok((new_svc, new_uri)) => {
+                        client = ObservabilityServiceClient::with_origin(new_svc, new_uri);
                     }
                     Err(e) => {
                         tracing::error!(
                             project_id = %project_id,
                             error = %e,
-                            "failed to rebuild mTLS channel"
+                            "failed to rebuild mTLS gRPC-Web service"
                         );
                     }
                 }

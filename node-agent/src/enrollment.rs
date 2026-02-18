@@ -31,9 +31,9 @@ pub async fn run_enroll(
 ) -> Result<(), String> {
     tracing::info!(url = %control_plane_url, hostname = %hostname, "enrolling node");
 
-    let channel = connection::create_enrollment_channel(control_plane_url, ca_pem).await?;
+    let (svc, uri) = connection::create_enrollment_svc(control_plane_url, ca_pem)?;
 
-    let mut client = NodeEnrollmentServiceClient::new(channel);
+    let mut client = NodeEnrollmentServiceClient::with_origin(svc, uri);
 
     let request = EnrollNodeRequest {
         token_secret: token.to_string(),

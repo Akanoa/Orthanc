@@ -1,7 +1,7 @@
 package com.orthanc.controlplane.grpc
 
 import org.apache.pekko.actor.typed.ActorSystem
-import org.apache.pekko.grpc.scaladsl.ServiceHandler
+import org.apache.pekko.grpc.scaladsl.WebHandler
 import org.apache.pekko.http.scaladsl.model.{HttpRequest, HttpResponse}
 import com.orthanc.enrollment.v1.{
   NodeEnrollmentService,
@@ -18,9 +18,10 @@ import scala.concurrent.Future
 /** Composes all gRPC service handlers into a single handler function suitable
   * for integration with Pekko HTTP.
   *
-  * Uses `ServiceHandler.concatOrNotFound` to multiplex multiple gRPC services
-  * on the same HTTP/2 endpoint. Includes gRPC server reflection for tooling
-  * like `grpcurl`.
+  * Uses `WebHandler.grpcWebHandler` to multiplex multiple gRPC services on the
+  * same endpoint with gRPC-Web support (HTTP/1.1 compatible). This enables gRPC
+  * calls through HTTP/1.1 reverse proxies while also accepting native gRPC
+  * (HTTP/2). Includes CORS handling and gRPC server reflection.
   */
 object GrpcRoutes:
 
@@ -28,7 +29,7 @@ object GrpcRoutes:
       enrollmentImpl: NodeEnrollmentServiceImpl,
       heartbeatImpl: HeartbeatServiceImpl
   )(using system: ActorSystem[?]): HttpRequest => Future[HttpResponse] =
-    ServiceHandler.concatOrNotFound(
+    WebHandler.grpcWebHandler(
       NodeEnrollmentServicePowerApiHandler.partial(enrollmentImpl),
       ObservabilityServicePowerApiHandler.partial(heartbeatImpl),
       ServerReflection.partial(
