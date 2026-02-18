@@ -74,25 +74,15 @@ import scala.util.{Failure, Success}
 
 object Main extends LazyLogging:
   def main(args: Array[String]): Unit =
-    println("[orthanc] Main.main() entered")
-    try mainUnsafe(args)
-    catch
-      case ex: Throwable =>
-        println(s"[orthanc] FATAL: ${ex.getClass.getName}: ${ex.getMessage}")
-        ex.printStackTrace(System.out)
-        System.exit(1)
-
-  private def mainUnsafe(args: Array[String]): Unit =
-    println("[orthanc] Creating ActorSystem...")
     val system = ActorSystem[Nothing](Behaviors.empty, "orthanc-control-plane")
-    println("[orthanc] ActorSystem created")
     given ActorSystem[Nothing] = system
     given ExecutionContext = system.executionContext
 
-    println("[orthanc] Loading config...")
     val config = AppConfig.load(system.settings.config)
-    println(
-      s"[orthanc] Config loaded: http=${config.httpHost}:${config.httpPort}"
+    logger.info(
+      "Configuration loaded: http={}:{}",
+      config.httpHost,
+      config.httpPort
     )
 
     // Database initialization
@@ -186,7 +176,6 @@ object Main extends LazyLogging:
     val heartbeatService = HeartbeatService(nodeRegistrationRepository)
 
     // gRPC services (pekko-grpc Power API — served on the same HTTP port)
-    println("[orthanc] Initializing gRPC services...")
     val grpcSessionInterceptor = GrpcSessionInterceptor(sessionManager)
     val enrollmentGrpcImpl = NodeEnrollmentServiceImpl(
       enrollmentService,
@@ -194,9 +183,7 @@ object Main extends LazyLogging:
       grpcSessionInterceptor
     )
     val heartbeatGrpcImpl = HeartbeatServiceImpl(heartbeatService)
-    println("[orthanc] Creating gRPC handler...")
     val grpcHandler = GrpcRoutes.handler(enrollmentGrpcImpl, heartbeatGrpcImpl)
-    println("[orthanc] gRPC handler created")
 
     // Endpoints
     val healthEndpoint = HealthEndpoint(healthStatus)
@@ -270,7 +257,6 @@ object Main extends LazyLogging:
     // Combine gRPC and REST at the binding level.
     // ServiceHandler.concatOrNotFound returns NotFound for non-gRPC requests,
     // so we fall back to the REST handler in that case.
-    println("[orthanc] Creating combined handler (REST + gRPC)...")
     val restHandler = Route.toFunction(restRoute)
     val combinedHandler: HttpRequest => Future[HttpResponse] = { request =>
       grpcHandler(request).flatMap { response =>
@@ -279,9 +265,6 @@ object Main extends LazyLogging:
       }
     }
 
-    println(
-      s"[orthanc] Binding HTTP server on ${config.httpHost}:${config.httpPort}..."
-    )
     Http()
       .newServerAt(config.httpHost, config.httpPort)
       .bind(combinedHandler)

@@ -15,6 +15,9 @@ lazy val root = (project in file("."))
     organization := "com.orthanc",
     scalaVersion := "3.3.4",
     Compile / mainClass := Some("com.orthanc.controlplane.Main"),
+    // Prevent GenerateCa from being packaged as a second binary by native-packager.
+    // Clever Cloud picks the first binary alphabetically, which would be generate-ca.
+    Compile / discoveredMainClasses := Seq("com.orthanc.controlplane.Main"),
 
     scalacOptions ++= Seq(
       "-encoding",
