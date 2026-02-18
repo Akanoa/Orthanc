@@ -73,23 +73,15 @@ fn load_ca_certs(ca_pem: &[u8]) -> Result<RootCertStore, String> {
     Ok(store)
 }
 
-/// Load the platform's native root certificate store.
+/// Load root certificates: bundled Mozilla roots + native OS certs (if available).
 fn load_native_root_store() -> Result<RootCertStore, String> {
     let mut store = RootCertStore::empty();
+    // Always include bundled Mozilla roots as a reliable baseline
+    store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    // Add native OS certs on top (may include corporate/internal CAs)
     let certs = rustls_native_certs::load_native_certs();
-    if !certs.errors.is_empty() {
-        tracing::warn!(
-            errors = ?certs.errors,
-            "some native root certs could not be loaded"
-        );
-    }
     for cert in certs.certs {
-        store
-            .add(cert)
-            .map_err(|e| format!("failed to add native root cert: {}", e))?;
-    }
-    if store.is_empty() {
-        return Err("no native root certificates found".to_string());
+        let _ = store.add(cert);
     }
     Ok(store)
 }
