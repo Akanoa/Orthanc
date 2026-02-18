@@ -1,7 +1,7 @@
 package com.orthanc.controlplane.grpc
 
 import org.apache.pekko.actor.typed.ActorSystem
-import org.apache.pekko.grpc.scaladsl.{ServiceHandler, WebHandler}
+import org.apache.pekko.grpc.scaladsl.ServiceHandler
 import org.apache.pekko.http.scaladsl.model.{HttpRequest, HttpResponse}
 import com.orthanc.enrollment.v1.{
   NodeEnrollmentService,
@@ -32,13 +32,14 @@ object GrpcRoutes:
       )
     )
 
-  /** gRPC-Web handler for port 8080 (behind HTTP/1.1 reverse proxy). Serves
-    * enrollment only — heartbeat uses the mTLS port.
+  /** gRPC handler for port 8080 (behind HTTP/1.1 reverse proxy). Serves
+    * enrollment only — heartbeat uses the mTLS port. Returns NotFound for
+    * non-gRPC requests so it can be composed with REST.
     */
-  def webHandler(
+  def enrollmentHandler(
       enrollmentImpl: NodeEnrollmentServiceImpl
   )(using system: ActorSystem[?]): HttpRequest => Future[HttpResponse] =
-    WebHandler.grpcWebHandler(
+    ServiceHandler.concatOrNotFound(
       NodeEnrollmentServicePowerApiHandler.partial(enrollmentImpl),
       ServerReflection.partial(
         List(NodeEnrollmentService)

@@ -4,11 +4,7 @@ import org.apache.pekko.actor.CoordinatedShutdown
 import org.apache.pekko.actor.typed.ActorSystem
 import org.apache.pekko.actor.typed.scaladsl.Behaviors
 import org.apache.pekko.http.scaladsl.{ConnectionContext, Http}
-import org.apache.pekko.http.scaladsl.model.{
-  HttpRequest,
-  HttpResponse,
-  StatusCodes
-}
+import org.apache.pekko.http.scaladsl.model.{HttpRequest, HttpResponse}
 import org.apache.pekko.http.scaladsl.server.{Directives, Route}
 import Directives.*
 import com.orthanc.controlplane.api.{
@@ -187,7 +183,7 @@ object Main extends LazyLogging:
     val heartbeatGrpcImpl = HeartbeatServiceImpl(heartbeatService)
     val grpcNativeHandler =
       GrpcRoutes.nativeHandler(enrollmentGrpcImpl, heartbeatGrpcImpl)
-    val grpcWebHandler = GrpcRoutes.webHandler(enrollmentGrpcImpl)
+    val enrollmentHandler = GrpcRoutes.enrollmentHandler(enrollmentGrpcImpl)
 
     // Endpoints
     val healthEndpoint = HealthEndpoint(healthStatus)
@@ -258,15 +254,15 @@ object Main extends LazyLogging:
       openApiEndpoints.routes
     )
 
-    // --- Port 8080: REST + gRPC-Web enrollment (plain HTTP, behind CC reverse proxy) ---
-    val restHandler = Route.toFunction(restRoute)
-    val httpHandler: HttpRequest => Future[HttpResponse] = request =>
-      try grpcWebHandler(request)
-      catch case _: MatchError => restHandler(request)
+    // --- Port 8080: REST + gRPC enrollment (plain HTTP, behind CC reverse proxy) ---
+    val combinedRoute = concat(
+      handle(enrollmentHandler),
+      restRoute
+    )
 
     Http()
       .newServerAt(config.httpHost, config.httpPort)
-      .bind(httpHandler)
+      .bind(combinedRoute)
       .onComplete {
         case Success(binding) =>
           val address = binding.localAddress
