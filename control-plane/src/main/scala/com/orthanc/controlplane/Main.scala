@@ -266,8 +266,9 @@ object Main extends LazyLogging:
       .onComplete {
         case Success(binding) =>
           val address = binding.localAddress
+          val base = s"http://${address.getHostString}:${address.getPort}"
           logger.info(
-            s"Orthanc control-plane started on http://${address.getHostString}:${address.getPort}"
+            s"Orthanc control-plane started on $base (REST + gRPC on single port, HTTP/2 enabled)"
           )
 
           val classicSystem = system.classicSystem
