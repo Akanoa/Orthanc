@@ -63,6 +63,10 @@ lazy val root = (project in file("."))
       "org.apache.pekko" %% "pekko-http" % PekkoHttpVersion,
       "org.apache.pekko" %% "pekko-http-cors" % PekkoHttpVersion,
 
+      // pekko-discovery: pekko-grpc-runtime pulls 1.1.2 transitively;
+      // pin to PekkoVersion to satisfy Pekko's same-version check.
+      "org.apache.pekko" %% "pekko-discovery" % PekkoVersion,
+
       // Pekko gRPC runtime (explicit dep ensures classpath availability
       // even when codegen is skipped on Windows)
       "org.apache.pekko" %% "pekko-grpc-runtime" % PekkoGrpcVersion,
