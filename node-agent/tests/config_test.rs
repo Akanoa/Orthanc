@@ -13,6 +13,7 @@ fn make_config(cli_url: Option<&str>) -> AgentConfig {
         credential_dir: PathBuf::from("/tmp/creds"),
         control_plane_url: cli_url.map(String::from),
         heartbeat_interval: Duration::from_secs(10),
+        health_port: 8080,
     }
 }
 

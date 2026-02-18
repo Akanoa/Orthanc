@@ -5,6 +5,7 @@ pub struct AgentConfig {
     pub credential_dir: PathBuf,
     pub control_plane_url: Option<String>,
     pub heartbeat_interval: Duration,
+    pub health_port: u16,
 }
 
 impl AgentConfig {

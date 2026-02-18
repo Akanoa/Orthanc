@@ -113,6 +113,7 @@ sbt test
 | `ORTHANC_ENROLL_TOKEN` | Enrollment token for `enroll` command | — |
 | `ORTHANC_CA_CERT` | Inline CA certificate PEM content (takes precedence over `--ca-cert` file path) | — |
 | `ORTHANC_CREDENTIAL_DIR` | Directory for storing enrollment credentials | `~/.orthanc` |
+| `ORTHANC_HEALTH_PORT` | HTTP liveness probe port (for hosting provider health checks) | `8080` |
 | `ORTHANC_LOG_FORMAT` | Log output format (`text` or `json`) | `text` |
 
 ## Key Concepts
