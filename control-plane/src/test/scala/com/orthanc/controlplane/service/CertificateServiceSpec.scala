@@ -13,6 +13,7 @@ import java.security.Security
 import java.security.cert.{CertificateFactory, X509Certificate}
 import java.io.ByteArrayInputStream
 import java.util.UUID
+import javax.net.ssl.SSLContext
 
 class CertificateServiceSpec extends AnyWordSpec with Matchers:
 
@@ -274,5 +275,162 @@ class CertificateServiceSpec extends AnyWordSpec with Matchers:
       )
       val ex = the[IllegalStateException] thrownBy CertificateService(config)
       ex.getMessage should include("ORTHANC_CA_CERT")
+    }
+  }
+
+  "CertificateService.buildGrpcSslContext" should {
+
+    /** Extract the server certificate from an SSLContext by performing a
+      * self-handshake and reading the peer cert from the SSLSession.
+      */
+    def extractServerCert(sslContext: SSLContext): X509Certificate =
+      val serverEngine = sslContext.createSSLEngine()
+      serverEngine.setUseClientMode(false)
+      serverEngine.setNeedClientAuth(false) // skip client auth for this test
+
+      // Build a client SSLContext that trusts everything
+      val trustAllManager =
+        new javax.net.ssl.X509TrustManager:
+          def checkClientTrusted(
+              certs: Array[X509Certificate],
+              authType: String
+          ): Unit = ()
+          def checkServerTrusted(
+              certs: Array[X509Certificate],
+              authType: String
+          ): Unit = ()
+          def getAcceptedIssuers: Array[X509Certificate] = Array.empty
+
+      val clientSslContext = SSLContext.getInstance("TLS")
+      clientSslContext.init(null, Array(trustAllManager), null)
+      val clientEngine = clientSslContext.createSSLEngine()
+      clientEngine.setUseClientMode(true)
+
+      // Perform the TLS handshake between client and server engines
+      import java.nio.ByteBuffer
+      val appBufSize = serverEngine.getSession.getApplicationBufferSize
+      val netBufSize = serverEngine.getSession.getPacketBufferSize
+      val clientOut = ByteBuffer.allocate(netBufSize)
+      val serverOut = ByteBuffer.allocate(netBufSize)
+      val clientIn = ByteBuffer.allocate(appBufSize)
+      val serverIn = ByteBuffer.allocate(appBufSize)
+      val empty = ByteBuffer.allocate(0)
+
+      clientEngine.beginHandshake()
+      serverEngine.beginHandshake()
+
+      var done = false
+      var iterations = 0
+      while !done && iterations < 50 do
+        iterations += 1
+        import javax.net.ssl.SSLEngineResult.HandshakeStatus.*
+        val clientStatus = clientEngine.getHandshakeStatus
+        val serverStatus = serverEngine.getHandshakeStatus
+
+        clientStatus match
+          case NEED_WRAP =>
+            clientOut.clear()
+            clientEngine.wrap(empty, clientOut)
+            clientOut.flip()
+            serverEngine.unwrap(clientOut, serverIn)
+          case NEED_UNWRAP => // handled when server wraps
+          case NEED_TASK   =>
+            var task = clientEngine.getDelegatedTask
+            while task != null do
+              task.run()
+              task = clientEngine.getDelegatedTask
+          case NOT_HANDSHAKING | FINISHED => ()
+
+        val serverStatus2 = serverEngine.getHandshakeStatus
+        serverStatus2 match
+          case NEED_WRAP =>
+            serverOut.clear()
+            serverEngine.wrap(empty, serverOut)
+            serverOut.flip()
+            clientEngine.unwrap(serverOut, clientIn)
+          case NEED_UNWRAP => // handled when client wraps
+          case NEED_TASK   =>
+            var task = serverEngine.getDelegatedTask
+            while task != null do
+              task.run()
+              task = serverEngine.getDelegatedTask
+          case NOT_HANDSHAKING | FINISHED => ()
+
+        if clientEngine.getHandshakeStatus == NOT_HANDSHAKING
+          && serverEngine.getHandshakeStatus == NOT_HANDSHAKING
+        then done = true
+
+      done shouldBe true
+
+      val certs = clientEngine.getSession.getPeerCertificates
+      certs should not be empty
+      certs(0).asInstanceOf[X509Certificate]
+
+    "return a valid SSLContext" in withCertService { service =>
+      val ctx = service.buildGrpcSslContext("localhost")
+      ctx shouldBe a[SSLContext]
+    }
+
+    "include SAN with the configured server name" in withCertService {
+      service =>
+        val ctx = service.buildGrpcSslContext("orthanc.laforge.works")
+        val cert = extractServerCert(ctx)
+
+        val sans = cert.getSubjectAlternativeNames
+        sans should not be null
+        // SAN type 2 = dNSName
+        val dnsNames = sans.toArray
+          .map(_.asInstanceOf[java.util.List[?]])
+          .filter(_.get(0) == 2)
+          .map(_.get(1).toString)
+        dnsNames should contain("orthanc.laforge.works")
+    }
+
+    "strip surrounding quotes from server name" in withCertService { service =>
+      val ctx = service.buildGrpcSslContext("\"orthanc.laforge.works\"")
+      val cert = extractServerCert(ctx)
+      val sans = cert.getSubjectAlternativeNames
+      val dnsNames = sans.toArray
+        .map(_.asInstanceOf[java.util.List[?]])
+        .filter(_.get(0) == 2)
+        .map(_.get(1).toString)
+      dnsNames should contain("orthanc.laforge.works")
+      dnsNames should not contain "\"orthanc.laforge.works\""
+    }
+
+    "trim whitespace from server name" in withCertService { service =>
+      val ctx = service.buildGrpcSslContext("  orthanc.laforge.works  ")
+      val cert = extractServerCert(ctx)
+      val sans = cert.getSubjectAlternativeNames
+      val dnsNames = sans.toArray
+        .map(_.asInstanceOf[java.util.List[?]])
+        .filter(_.get(0) == 2)
+        .map(_.get(1).toString)
+      dnsNames should contain("orthanc.laforge.works")
+    }
+
+    "issue server cert signed by the CA" in withCertService { service =>
+      val ctx = service.buildGrpcSslContext("localhost")
+      val cert = extractServerCert(ctx)
+      val result =
+        service.issueCertificate(UUID.randomUUID(), UUID.randomUUID())
+      val cf = CertificateFactory.getInstance("X.509")
+      val caCert = cf
+        .generateCertificate(new ByteArrayInputStream(result.caCertPem))
+        .asInstanceOf[X509Certificate]
+      noException should be thrownBy cert.verify(caCert.getPublicKey)
+    }
+
+    "set extendedKeyUsage to serverAuth" in withCertService { service =>
+      val ctx = service.buildGrpcSslContext("localhost")
+      val cert = extractServerCert(ctx)
+      // OID 1.3.6.1.5.5.7.3.1 = id-kp-serverAuth
+      cert.getExtendedKeyUsage should contain("1.3.6.1.5.5.7.3.1")
+    }
+
+    "set basicConstraints CA:FALSE" in withCertService { service =>
+      val ctx = service.buildGrpcSslContext("localhost")
+      val cert = extractServerCert(ctx)
+      cert.getBasicConstraints shouldBe -1 // -1 means not a CA
     }
   }
