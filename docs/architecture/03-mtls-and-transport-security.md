@@ -13,17 +13,18 @@ The control plane exposes two network listeners, each serving a distinct protoco
                          |        Control Plane JVM          |
                          |                                   |
   Browser/REST --443--->  |  :8080  REST (Tapir) + health     |  <-- HTTP reverse proxy
-                         |         plain HTTP, no gRPC       |      (TLS by platform)
+  Node enroll  --443--->  |         + gRPC enrollment         |      (TLS by platform)
+                         |         plain HTTP                |
                          |                                   |
-  Node agents --5526-->  |  :4040  gRPC (native HTTP/2)      |  <-- Raw TCP redirection
+  Node heartbeat 5526->  |  :4040  gRPC (native HTTP/2)      |  <-- Raw TCP redirection
                          |         in-app TLS termination    |      (no proxy)
                          |         mTLS: client cert required|
                          +----------------------------------+
 ```
 
-**Port 8080 -- REST API.** Serves the browser-facing REST API, Swagger UI, static assets, and the health endpoint. Runs plain HTTP behind the platform reverse proxy (e.g. Clever Cloud), which handles TLS termination and presents a Let's Encrypt certificate on port 443. No gRPC traffic flows through this port.
+**Port 8080 -- REST API + gRPC enrollment.** Serves the browser-facing REST API, Swagger UI, static assets, the health endpoint, and gRPC enrollment for node agents. Runs plain HTTP behind the platform reverse proxy (e.g. Clever Cloud), which handles TLS termination and presents a Let's Encrypt certificate on port 443. Enrollment requests arrive as gRPC-Web over HTTP/1.1; non-gRPC requests fall through to the REST handler.
 
-**Port 4040 -- gRPC with mTLS.** Serves native gRPC (HTTP/2) for node agent communication: enrollment and heartbeat. The control plane terminates TLS itself on this port, using an ephemeral server certificate signed by the Orthanc CA. Client certificates are required -- the TLS handshake rejects any client that does not present a certificate signed by the same CA.
+**Port 4040 -- gRPC with mTLS.** Serves native gRPC (HTTP/2) for node agent heartbeat (and enrollment as a fallback). The control plane terminates TLS itself on this port, using an ephemeral server certificate signed by the Orthanc CA. Client certificates are required -- the TLS handshake rejects any client that does not present a certificate signed by the same CA.
 
 On Clever Cloud, a TCP redirection maps an external port (e.g. 5526) directly to internal port 4040, bypassing the HTTP reverse proxy entirely. This preserves the raw TCP stream so that mTLS client certificates reach the application.
 
@@ -42,8 +43,10 @@ Orthanc CA  (self-signed, EC P-256)
      |
      +-- Ephemeral server cert  (issued at each boot)
      |     Subject:  CN=orthanc-grpc-server, O=orthanc
+     |     SAN:      DNS:<ORTHANC_GRPC_SERVER_NAME>
      |     KeyUsage: digitalSignature, keyEncipherment
      |     ExtKeyUsage: serverAuth
+     |     BasicConstraints: CA:FALSE
      |     Validity: 90 days
      |     Held by:  control plane (in-memory only)
      |
@@ -60,7 +63,7 @@ The Orthanc CA is a self-signed EC P-256 certificate with `BasicConstraints: CA:
 
 ### Ephemeral Server Certificate
 
-At startup, `CertificateService.buildGrpcSslContext()` generates a fresh EC P-256 keypair and issues a server certificate signed by the CA. This certificate is never written to disk -- it lives only in the JVM `SSLContext`. Node agents trust it because they hold a copy of the CA certificate (received during enrollment).
+At startup, `CertificateService.buildGrpcSslContext(serverName)` generates a fresh EC P-256 keypair and issues a server certificate signed by the CA. The certificate includes a Subject Alternative Name (SAN) DNS entry matching the configured server name (e.g. `orthanc.laforge.works`). The server name value is sanitized (trimmed, surrounding quotes stripped) before being embedded. This certificate is never written to disk -- it lives only in the JVM `SSLContext`. Node agents trust it because they hold a copy of the CA certificate (received during enrollment).
 
 ### Node Client Certificates
 
@@ -70,7 +73,7 @@ During enrollment, `CertificateService.issueCertificate()` generates a per-node 
 
 ## Enrollment Flow
 
-Enrollment uses the REST port (8080) via gRPC-Web. No client certificate is required -- authentication is token-based.
+Enrollment uses port 8080 via gRPC-Web through the platform reverse proxy. No client certificate is required -- authentication is token-based. The node agent uses bundled Mozilla root certificates (via `webpki-roots`) to verify the platform's Let's Encrypt certificate.
 
 ```
 Node Agent                                Control Plane (:8080)
@@ -96,11 +99,13 @@ Node Agent                                Control Plane (:8080)
 
 The enrollment token is a one-time secret (or multi-use, depending on configuration). The raw token is hashed with SHA-256 before storage, so the control plane never holds the cleartext token after creation.
 
+**Important:** The `ORTHANC_CA_CERT` environment variable is *not* used for enrollment TLS verification. It contains the internal Orthanc CA certificate, which is irrelevant for verifying the platform's public TLS certificate. The node agent uses bundled Mozilla roots instead.
+
 ---
 
 ## Heartbeat mTLS Handshake
 
-After enrollment, the node agent connects to the gRPC port (4040) using native gRPC over HTTP/2 with mutual TLS.
+After enrollment, the node agent connects to the gRPC port (4040) using native gRPC over HTTP/2 with mutual TLS. The connection uses `ORTHANC_GRPC_URL` (e.g. `https://orthanc.laforge.works:5526`), which is separate from the enrollment URL.
 
 ```
 Node Agent                                Control Plane (:4040)
@@ -110,7 +115,7 @@ Node Agent                                Control Plane (:4040)
     |<-- ServerHello + ephemeral server cert --|
     |                                          |
     |  Verifies server cert using stored       |
-    |  ca-cert.pem                             |
+    |  ca-cert.pem (SAN must match hostname)   |
     |                                          |
     |-- Client cert (client-cert.pem) -------->|
     |                                          |
@@ -124,7 +129,7 @@ Node Agent                                Control Plane (:4040)
     |<-- HeartbeatResponse -------------------|
 ```
 
-If the client does not present a certificate, or presents one not signed by the Orthanc CA, the TLS handshake fails and no gRPC traffic is exchanged.
+The node agent uses `tonic::transport::Channel` with `ClientTlsConfig` for native gRPC+TLS. The stored CA certificate is used as the trust anchor, and the stored client certificate + key provide the client identity. If the client does not present a certificate, or presents one not signed by the Orthanc CA, the TLS handshake fails and no gRPC traffic is exchanged.
 
 ---
 
@@ -133,8 +138,8 @@ If the client does not present a certificate, or presents one not signed by the 
 | Connection | Server trust | Client trust |
 |---|---|---|
 | Browser -> :443 -> :8080 | Let's Encrypt (platform proxy) | Session cookie (WebAuthn) |
-| Node enrollment -> :8080 | Let's Encrypt (platform proxy) | Enrollment token |
-| Node heartbeat -> :4040 | Orthanc CA (ephemeral server cert) | Orthanc CA (node client cert) |
+| Node enrollment -> :443 -> :8080 | Let's Encrypt (platform proxy) + webpki-roots | Enrollment token |
+| Node heartbeat -> :5526 -> :4040 | Orthanc CA (ephemeral server cert with SAN) | Orthanc CA (node client cert) |
 
 The gRPC port operates a **closed PKI** -- both sides of the TLS connection trust the same Orthanc CA, and no external certificate authority is involved. This means:
 
@@ -176,6 +181,7 @@ Directory permissions are set to 0700 on Unix. On Windows, filesystem ACLs are u
 |---|---|---|---|
 | `orthanc.grpc.host` | `ORTHANC_GRPC_HOST` | `0.0.0.0` | gRPC listen address |
 | `orthanc.grpc.port` | `ORTHANC_GRPC_PORT` | `4040` | gRPC listen port |
+| `orthanc.grpc.server-name` | `ORTHANC_GRPC_SERVER_NAME` | `localhost` | DNS name for ephemeral server cert SAN |
 | `orthanc.ca.key-path` | `ORTHANC_CA_KEY_PATH` | `./ca-key.pem` | CA private key file |
 | `orthanc.ca.cert-path` | `ORTHANC_CA_CERT_PATH` | `./ca-cert.pem` | CA certificate file |
 | `orthanc.ca.key-pem` | `ORTHANC_CA_KEY` | -- | Inline CA key PEM (takes precedence) |
@@ -185,10 +191,15 @@ Directory permissions are set to 0700 on Unix. On Windows, filesystem ACLs are u
 
 | Flag | Env var | Description |
 |---|---|---|
-| `--control-plane-url` | `ORTHANC_CONTROL_PLANE_URL` | gRPC endpoint (e.g. `https://host:5526`) |
-| `--ca-cert` | -- | CA cert file for enrollment (not needed after enrollment) |
-| `--ca-cert-pem` | `ORTHANC_CA_CERT` | Inline CA cert for enrollment |
+| `--control-plane-url` | `ORTHANC_CONTROL_PLANE_URL` | Enrollment endpoint (e.g. `https://host`, port 443) |
+| `--grpc-url` | `ORTHANC_GRPC_URL` | Heartbeat mTLS endpoint (e.g. `https://host:5526`) |
+| `--ca-cert` | -- | CA cert file for custom enrollment TLS (rarely needed) |
+| `--ca-cert-pem` | -- | Inline CA cert PEM for custom enrollment TLS (rarely needed) |
 | `--credential-dir` | `ORTHANC_CREDENTIAL_DIR` | Credential storage directory |
+
+**URL resolution for heartbeat:** `ORTHANC_GRPC_URL` > `--control-plane-url` > stored enrollment URL.
+
+**TLS root certificates:** For enrollment (port 443), the node agent uses bundled Mozilla root certificates (`webpki-roots`) supplemented by native OS certs. The `ORTHANC_CA_CERT` env var is not used for enrollment TLS -- it is only loaded by the control plane for certificate issuance.
 
 ---
 
