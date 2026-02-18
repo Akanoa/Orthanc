@@ -4,7 +4,11 @@ import org.apache.pekko.actor.CoordinatedShutdown
 import org.apache.pekko.actor.typed.ActorSystem
 import org.apache.pekko.actor.typed.scaladsl.Behaviors
 import org.apache.pekko.http.scaladsl.{ConnectionContext, Http}
-import org.apache.pekko.http.scaladsl.model.{HttpRequest, HttpResponse}
+import org.apache.pekko.http.scaladsl.model.{
+  HttpRequest,
+  HttpResponse,
+  StatusCodes
+}
 import org.apache.pekko.http.scaladsl.server.{Directives, Route}
 import Directives.*
 import com.orthanc.controlplane.api.{
@@ -255,14 +259,16 @@ object Main extends LazyLogging:
     )
 
     // --- Port 8080: REST + gRPC enrollment (plain HTTP, behind CC reverse proxy) ---
-    val combinedRoute = concat(
-      handle(enrollmentHandler),
-      restRoute
-    )
+    val restHandler = Route.toFunction(restRoute)
+    val httpHandler: HttpRequest => Future[HttpResponse] = request =>
+      enrollmentHandler(request).flatMap { response =>
+        if response.status == StatusCodes.NotFound then restHandler(request)
+        else Future.successful(response)
+      }
 
     Http()
       .newServerAt(config.httpHost, config.httpPort)
-      .bind(combinedRoute)
+      .bind(httpHandler)
       .onComplete {
         case Success(binding) =>
           val address = binding.localAddress
