@@ -28,7 +28,7 @@ import com.orthanc.controlplane.auth.{
   WebAuthnService
 }
 import com.orthanc.controlplane.grpc.{
-  GrpcServer,
+  GrpcRoutes,
   GrpcSessionInterceptor,
   HeartbeatServiceImpl,
   NodeEnrollmentServiceImpl
@@ -164,20 +164,15 @@ object Main extends LazyLogging:
     )
     val heartbeatService = HeartbeatService(nodeRegistrationRepository)
 
-    // gRPC server
+    // gRPC services (pekko-grpc Power API — served on the same HTTP port)
     val grpcSessionInterceptor = GrpcSessionInterceptor(sessionManager)
     val enrollmentGrpcImpl = NodeEnrollmentServiceImpl(
       enrollmentService,
-      certificateService.asCertificateIssuer
-    )
-    val heartbeatGrpcImpl = HeartbeatServiceImpl(heartbeatService)
-    val grpcServer = GrpcServer(
-      config.grpc,
-      enrollmentGrpcImpl,
-      heartbeatGrpcImpl,
+      certificateService.asCertificateIssuer,
       grpcSessionInterceptor
     )
-    grpcServer.start()
+    val heartbeatGrpcImpl = HeartbeatServiceImpl(heartbeatService)
+    val grpcHandler = GrpcRoutes.handler(enrollmentGrpcImpl, heartbeatGrpcImpl)
 
     // Endpoints
     val healthEndpoint = HealthEndpoint(healthStatus)
@@ -245,7 +240,8 @@ object Main extends LazyLogging:
     val routes = staticRoute ~ ApiRoutes.create(
       allRoutes,
       allEndpoints,
-      openApiEndpoints.routes
+      openApiEndpoints.routes,
+      grpcHandler = Some(grpcHandler)
     )
 
     Http()
@@ -260,19 +256,11 @@ object Main extends LazyLogging:
 
           val classicSystem = system.classicSystem
 
-          // Register HTTP server with CoordinatedShutdown for graceful drain
+          // Register HTTP server with CoordinatedShutdown for graceful drain.
+          // This covers both REST and gRPC since both are served by the same binding.
           binding.addToCoordinatedShutdown(config.shutdownTimeout)(
             classicSystem
           )
-
-          // Stop gRPC server on shutdown
-          CoordinatedShutdown(classicSystem).addTask(
-            CoordinatedShutdown.PhaseBeforeServiceUnbind,
-            "stop-grpc-server"
-          ) { () =>
-            logger.info("Stopping gRPC server...")
-            grpcServer.stop().map(_ => org.apache.pekko.Done)
-          }
 
           // Close DB connection pool on shutdown
           CoordinatedShutdown(classicSystem).addTask(
