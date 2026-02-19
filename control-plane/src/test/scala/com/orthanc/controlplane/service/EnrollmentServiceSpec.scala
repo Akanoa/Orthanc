@@ -662,6 +662,154 @@ class EnrollmentServiceSpec extends PostgresSpec:
     }
   }
 
+  // --- Feature 040: Prevent Duplicate Node Enrollment ---
+
+  "Duplicate enrollment prevention (Feature 040)" should {
+
+    "reject enrollment when same hostname is already ACTIVE on the project" in {
+      val (accountId, _, projectId) = setupProjectWithOwner()
+
+      val Right((_, secret1)) = service.createToken(
+        projectId, accountId, 2, 4096, 100, "SINGLE_USE", 1,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      // First enrollment succeeds
+      service.enrollNode(
+        secret1, 4, 8192, 200, "dup-node", "Linux", "0.1.0", stubCertIssuer
+      ).isRight shouldBe true
+
+      // Second enrollment with a new token on same project + hostname → rejected
+      val Right((_, secret2)) = service.createToken(
+        projectId, accountId, 2, 4096, 100, "SINGLE_USE", 1,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      val result = service.enrollNode(
+        secret2, 4, 8192, 200, "dup-node", "Linux", "0.1.0", stubCertIssuer
+      )
+      result.isLeft shouldBe true
+      result.swap.toOption.get should include("already enrolled")
+    }
+
+    "reject enrollment when same hostname is STALE on the project" in {
+      val (accountId, _, projectId) = setupProjectWithOwner()
+
+      val Right((_, secret1)) = service.createToken(
+        projectId, accountId, 2, 4096, 100, "SINGLE_USE", 1,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      val Right(enrollment) = service.enrollNode(
+        secret1, 4, 8192, 200, "stale-dup", "Linux", "0.1.0", stubCertIssuer
+      ): @unchecked
+
+      // Mark as STALE
+      DB.autoCommit { implicit session =>
+        registrationRepository.updateStatus(
+          enrollment.nodeId, RegistrationStatus.Stale.value
+        )
+      }
+
+      val Right((_, secret2)) = service.createToken(
+        projectId, accountId, 2, 4096, 100, "SINGLE_USE", 1,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      val result = service.enrollNode(
+        secret2, 4, 8192, 200, "stale-dup", "Linux", "0.1.0", stubCertIssuer
+      )
+      result.isLeft shouldBe true
+      result.swap.toOption.get should include("already enrolled")
+    }
+
+    "reject enrollment when same hostname is DRAINING on the project" in {
+      val (accountId, _, projectId) = setupProjectWithOwner()
+
+      val Right((_, secret1)) = service.createToken(
+        projectId, accountId, 2, 4096, 100, "SINGLE_USE", 1,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      val Right(enrollment) = service.enrollNode(
+        secret1, 4, 8192, 200, "drain-dup", "Linux", "0.1.0", stubCertIssuer
+      ): @unchecked
+
+      // Unenroll → DRAINING
+      service.unenrollNode(enrollment.nodeId, projectId, "test", accountId)
+
+      val Right((_, secret2)) = service.createToken(
+        projectId, accountId, 2, 4096, 100, "SINGLE_USE", 1,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      val result = service.enrollNode(
+        secret2, 4, 8192, 200, "drain-dup", "Linux", "0.1.0", stubCertIssuer
+      )
+      result.isLeft shouldBe true
+      result.swap.toOption.get should include("already enrolled")
+    }
+
+    "allow same hostname on different projects" in {
+      val (accountId, _, projectIdP) = setupProjectWithOwner()
+      val (_, _, projectIdQ) = setupProjectWithOwner()
+
+      val Right((_, secretP)) = service.createToken(
+        projectIdP, accountId, 2, 4096, 100, "SINGLE_USE", 1,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      val Right((_, secretQ)) = service.createToken(
+        projectIdQ, accountId, 2, 4096, 100, "SINGLE_USE", 1,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      // Same hostname on project P
+      val resultP = service.enrollNode(
+        secretP, 4, 8192, 200, "cross-project-node", "Linux", "0.1.0", stubCertIssuer
+      )
+      resultP.isRight shouldBe true
+
+      // Same hostname on project Q → should succeed (different project)
+      val resultQ = service.enrollNode(
+        secretQ, 4, 8192, 200, "cross-project-node", "Linux", "0.1.0", stubCertIssuer
+      )
+      resultQ.isRight shouldBe true
+    }
+
+    "allow re-enrollment after DECOMMISSIONED" in {
+      val (accountId, _, projectId) = setupProjectWithOwner()
+
+      val Right((_, secret1)) = service.createToken(
+        projectId, accountId, 2, 4096, 100, "SINGLE_USE", 1,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      val Right(enrollment) = service.enrollNode(
+        secret1, 4, 8192, 200, "recycle-node", "Linux", "0.1.0", stubCertIssuer
+      ): @unchecked
+
+      // Decommission the node
+      DB.autoCommit { implicit session =>
+        registrationRepository.updateStatus(
+          enrollment.nodeId, RegistrationStatus.Decommissioned.value
+        )
+      }
+
+      // Re-enroll same hostname on same project → should succeed
+      val Right((_, secret2)) = service.createToken(
+        projectId, accountId, 2, 4096, 100, "SINGLE_USE", 1,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      val result = service.enrollNode(
+        secret2, 4, 8192, 200, "recycle-node", "Linux", "0.1.0", stubCertIssuer
+      )
+      result.isRight shouldBe true
+      result.toOption.get.nodeId should not be enrollment.nodeId // new registration
+    }
+  }
+
   // --- US1 / Feature 039: Fractional CPU Support ---
 
   "Fractional CPU support (US1)" should {
@@ -845,21 +993,25 @@ class EnrollmentServiceSpec extends PostgresSpec:
     }
 
     "aggregate reservations across multiple registrations on same hostname" in {
-      val (accountId, _, projectId) = setupProjectWithOwner()
+      val (accountId, _, projectIdA) = setupProjectWithOwner()
+      val (_, _, projectIdB) = setupProjectWithOwner()
 
-      val Right((_, rawSecret)) = service.createToken(
-        projectId, accountId, 2.0, 2048, 50, "MULTI_USE", 3,
+      val Right((_, secretA)) = service.createToken(
+        projectIdA, accountId, 2.0, 2048, 50, "SINGLE_USE", 1,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+      val Right((_, secretB)) = service.createToken(
+        projectIdB, accountId, 2.0, 2048, 50, "SINGLE_USE", 1,
         Some(Instant.now().plusSeconds(3600))
       ): @unchecked
 
-      // Enroll two nodes on the same hostname (different projects would be realistic
-      // but same-project multi-use token works for aggregation testing)
+      // Enroll same hostname on two different projects
       service.enrollNode(
-        rawSecret, 8.0, 16384, 500, "worker-01", "Linux", "0.1.0", stubCertIssuer
+        secretA, 8.0, 16384, 500, "worker-01", "Linux", "0.1.0", stubCertIssuer
       )
 
       val Right(enrollment2) = service.enrollNode(
-        rawSecret, 8.0, 16384, 500, "worker-01", "Linux", "0.1.0", stubCertIssuer
+        secretB, 8.0, 16384, 500, "worker-01", "Linux", "0.1.0", stubCertIssuer
       ): @unchecked
 
       // Second enrollment should see aggregated totals of both registrations
@@ -931,52 +1083,60 @@ class EnrollmentServiceSpec extends PostgresSpec:
         Some(Instant.now().plusSeconds(3600))
       ): @unchecked
 
-      // Enroll two nodes on the same hostname
+      // Enroll two nodes with different hostnames on same project
       service.enrollNode(
-        rawSecret, 8.0, 16384, 500, "shared-host", "Linux", "0.1.0", stubCertIssuer
+        rawSecret, 8.0, 16384, 500, "shared-host-1", "Linux", "0.1.0", stubCertIssuer
       )
       service.enrollNode(
-        rawSecret, 8.0, 16384, 500, "shared-host", "Linux", "0.1.0", stubCertIssuer
+        rawSecret, 8.0, 16384, 500, "shared-host-2", "Linux", "0.1.0", stubCertIssuer
       )
 
       val Right(nodes) = service.listEnrolledNodes(projectId, None): @unchecked
       nodes.size shouldBe 2
 
-      // Both nodes should show the aggregated total for "shared-host"
+      // Each hostname has only one registration, so totals equal individual reservations
       nodes.foreach { en =>
-        en.totalReserved.cpuCores shouldBe 5.0  // 2.5 + 2.5
-        en.totalReserved.ramMb shouldBe 8192L     // 4096 + 4096
-        en.totalReserved.diskStorageMb shouldBe 200  // 100 + 100
+        en.totalReserved.cpuCores shouldBe 2.5
+        en.totalReserved.ramMb shouldBe 4096L
+        en.totalReserved.diskStorageMb shouldBe 100
       }
     }
 
     "show different totals for different hostnames" in {
       val (accountId, _, projectId) = setupProjectWithOwner()
+      val (_, _, projectId2) = setupProjectWithOwner()
 
       val Right((_, rawSecret)) = service.createToken(
         projectId, accountId, 3.0, 4096, 100, "MULTI_USE", 5,
         Some(Instant.now().plusSeconds(3600))
       ): @unchecked
+      val Right((_, rawSecret2)) = service.createToken(
+        projectId2, accountId, 3.0, 4096, 100, "SINGLE_USE", 1,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
 
-      // Enroll nodes on different hostnames
+      // Enroll host-a on two different projects (aggregation is per-hostname across all projects)
       service.enrollNode(
         rawSecret, 8.0, 16384, 500, "host-a", "Linux", "0.1.0", stubCertIssuer
       )
       service.enrollNode(
-        rawSecret, 8.0, 16384, 500, "host-a", "Linux", "0.1.0", stubCertIssuer
+        rawSecret2, 8.0, 16384, 500, "host-a", "Linux", "0.1.0", stubCertIssuer
       )
+      // Enroll host-b on the first project only
       service.enrollNode(
         rawSecret, 8.0, 16384, 500, "host-b", "Linux", "0.1.0", stubCertIssuer
       )
 
+      // List nodes from projectId only (has one host-a and one host-b)
       val Right(nodes) = service.listEnrolledNodes(projectId, None): @unchecked
-      nodes.size shouldBe 3
+      nodes.size shouldBe 2
 
       val hostANodes = nodes.filter(_.registration.nodeHostname == "host-a")
       val hostBNodes = nodes.filter(_.registration.nodeHostname == "host-b")
 
+      // host-a aggregation includes both projects (6.0 = 3.0 + 3.0)
       hostANodes.foreach { en =>
-        en.totalReserved.cpuCores shouldBe 6.0  // 3.0 + 3.0
+        en.totalReserved.cpuCores shouldBe 6.0
       }
       hostBNodes.foreach { en =>
         en.totalReserved.cpuCores shouldBe 3.0  // only one on host-b
@@ -985,20 +1145,26 @@ class EnrollmentServiceSpec extends PostgresSpec:
 
     "exclude DECOMMISSIONED nodes from aggregation totals" in {
       val (accountId, _, projectId) = setupProjectWithOwner()
+      val (_, _, projectId2) = setupProjectWithOwner()
 
       val Right((_, rawSecret)) = service.createToken(
-        projectId, accountId, 2.0, 2048, 50, "MULTI_USE", 5,
+        projectId, accountId, 2.0, 2048, 50, "SINGLE_USE", 1,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+      val Right((_, rawSecret2)) = service.createToken(
+        projectId2, accountId, 2.0, 2048, 50, "SINGLE_USE", 1,
         Some(Instant.now().plusSeconds(3600))
       ): @unchecked
 
+      // Enroll host-c on two different projects
       val Right(enrollment1) = service.enrollNode(
         rawSecret, 8.0, 16384, 500, "host-c", "Linux", "0.1.0", stubCertIssuer
       ): @unchecked
       service.enrollNode(
-        rawSecret, 8.0, 16384, 500, "host-c", "Linux", "0.1.0", stubCertIssuer
+        rawSecret2, 8.0, 16384, 500, "host-c", "Linux", "0.1.0", stubCertIssuer
       )
 
-      // Decommission the first node
+      // Decommission the first node (on projectId)
       DB.autoCommit { implicit session =>
         registrationRepository.updateStatus(
           enrollment1.nodeId,
@@ -1006,11 +1172,11 @@ class EnrollmentServiceSpec extends PostgresSpec:
         )
       }
 
-      // List active nodes only (default filter excludes DECOMMISSIONED)
-      val Right(nodes) = service.listEnrolledNodes(projectId, None): @unchecked
+      // List active nodes on projectId2 (has one active host-c)
+      val Right(nodes) = service.listEnrolledNodes(projectId2, None): @unchecked
       nodes.size shouldBe 1
 
-      // Aggregation should only count the active node
+      // Aggregation should only count the active node (decommissioned one excluded)
       nodes.head.totalReserved.cpuCores shouldBe 2.0
       nodes.head.totalReserved.ramMb shouldBe 2048L
     }
@@ -1499,10 +1665,11 @@ class EnrollmentServiceSpec extends PostgresSpec:
 
   private def setupProjectWithOwner(): (UUID, UUID, UUID) =
     val accountId = UUID.randomUUID()
+    val suffix = UUID.randomUUID().toString.take(8)
     val (tenantId, projectId) = DB.autoCommit { implicit session =>
       TestDataFactory.createAccount(accountId)
       val (tenant, _) =
-        TestDataFactory.createTenantWithOwner(accountId, "Enrollment Org")
+        TestDataFactory.createTenantWithOwner(accountId, s"Enrollment Org $suffix")
       val project =
         TestDataFactory.createProject(tenant.id, accountId, "Test Project")
       (tenant.id, project.id)

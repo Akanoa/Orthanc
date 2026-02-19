@@ -77,6 +77,18 @@ class NodeRegistrationRepository:
       .list
       .apply()
 
+  def findActiveByProjectAndHostname(projectId: UUID, hostname: String)(using
+      DBSession
+  ): Option[NodeRegistration] =
+    sql"""SELECT * FROM node_registrations
+          WHERE project_id = ${projectId.toString}::uuid
+            AND node_hostname = $hostname
+            AND status IN ('ACTIVE', 'STALE', 'DRAINING')
+          LIMIT 1"""
+      .map(toNodeRegistration)
+      .single
+      .apply()
+
   def sumReservationsByHostname(hostname: String)(using
       DBSession
   ): AggregatedReservations =
