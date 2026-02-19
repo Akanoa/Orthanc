@@ -1665,10 +1665,11 @@ class EnrollmentServiceSpec extends PostgresSpec:
 
   private def setupProjectWithOwner(): (UUID, UUID, UUID) =
     val accountId = UUID.randomUUID()
+    val suffix = UUID.randomUUID().toString.take(8)
     val (tenantId, projectId) = DB.autoCommit { implicit session =>
       TestDataFactory.createAccount(accountId)
       val (tenant, _) =
-        TestDataFactory.createTenantWithOwner(accountId, "Enrollment Org")
+        TestDataFactory.createTenantWithOwner(accountId, s"Enrollment Org $suffix")
       val project =
         TestDataFactory.createProject(tenant.id, accountId, "Test Project")
       (tenant.id, project.id)
