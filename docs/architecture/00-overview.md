@@ -176,3 +176,5 @@ Adding support for a new AI provider requires implementing a single trait. No ch
 
 - [Agent Model](01-agent-model.md) -- describes the agent role taxonomy, lifecycle, and collaboration patterns within a virtual company.
 - [Design Philosophy](02-design-philosophy.md) -- explains the constitutional principles and design constraints that guided the architecture decisions summarized here.
+- [mTLS and Transport Security](03-mtls-and-transport-security.md) -- describes the mTLS architecture, certificate hierarchy, and dual-port deployment model.
+- [Node Health](04-node-health.md) -- describes the heartbeat protocol, staleness detection sweep, and automatic recovery mechanism for node agents.
