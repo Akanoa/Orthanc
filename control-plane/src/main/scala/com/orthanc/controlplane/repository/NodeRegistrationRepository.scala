@@ -1,6 +1,6 @@
 package com.orthanc.controlplane.repository
 
-import com.orthanc.controlplane.model.NodeRegistration
+import com.orthanc.controlplane.model.{AggregatedReservations, NodeRegistration}
 import scalikejdbc.*
 
 import java.time.Instant
@@ -28,14 +28,14 @@ class NodeRegistrationRepository:
   def insert(registration: NodeRegistration)(using DBSession): Unit =
     sql"""INSERT INTO node_registrations (id, project_id, tenant_id, enrollment_scope,
             enrollment_token_id, status, reserved_cpu_cores, reserved_ram_mb,
-            reserved_disk_io_mbps, node_hostname, node_os, node_agent_version,
+            reserved_disk_storage_mb, node_hostname, node_os, node_agent_version,
             last_heartbeat_at, enrolled_at, decommissioned_at, created_at)
           VALUES (${registration.id.toString}::uuid, ${registration.projectId.toString}::uuid,
                   ${registration.tenantId.map(_.toString).orNull}::uuid,
                   ${registration.enrollmentScope},
                   ${registration.enrollmentTokenId.toString}::uuid, ${registration.status},
                   ${registration.reservedCpuCores}, ${registration.reservedRamMb},
-                  ${registration.reservedDiskIoMbps}, ${registration.nodeHostname},
+                  ${registration.reservedDiskStorageMb}, ${registration.nodeHostname},
                   ${registration.nodeOs.orNull}, ${registration.nodeAgentVersion.orNull},
                   ${registration.lastHeartbeatAt.orNull},
                   ${registration.enrolledAt}, ${registration.decommissionedAt.orNull},
@@ -76,6 +76,26 @@ class NodeRegistrationRepository:
       .map(toNodeRegistration)
       .list
       .apply()
+
+  def sumReservationsByHostname(hostname: String)(using
+      DBSession
+  ): AggregatedReservations =
+    sql"""SELECT COALESCE(SUM(reserved_cpu_cores), 0) AS total_cpu,
+                 COALESCE(SUM(reserved_ram_mb), 0) AS total_ram,
+                 COALESCE(SUM(reserved_disk_storage_mb), 0) AS total_disk
+          FROM node_registrations
+          WHERE node_hostname = $hostname
+            AND status IN ('ACTIVE', 'STALE', 'DRAINING')"""
+      .map { rs =>
+        AggregatedReservations(
+          cpuCores = rs.double("total_cpu"),
+          ramMb = rs.long("total_ram"),
+          diskStorageMb = rs.int("total_disk")
+        )
+      }
+      .single
+      .apply()
+      .getOrElse(AggregatedReservations(0.0, 0L, 0))
 
   def updateStatus(id: UUID, status: String)(using DBSession): Int =
     sql"""UPDATE node_registrations SET status = $status
@@ -164,9 +184,9 @@ class NodeRegistrationRepository:
       enrollmentScope = rs.string("enrollment_scope"),
       enrollmentTokenId = UUID.fromString(rs.string("enrollment_token_id")),
       status = rs.string("status"),
-      reservedCpuCores = rs.int("reserved_cpu_cores"),
+      reservedCpuCores = rs.double("reserved_cpu_cores"),
       reservedRamMb = rs.long("reserved_ram_mb"),
-      reservedDiskIoMbps = rs.int("reserved_disk_io_mbps"),
+      reservedDiskStorageMb = rs.int("reserved_disk_storage_mb"),
       nodeHostname = rs.string("node_hostname"),
       nodeOs = rs.stringOpt("node_os"),
       nodeAgentVersion = rs.stringOpt("node_agent_version"),

@@ -201,7 +201,8 @@ button.small {
     margin: 12px 0;
 }
 
-.form-inline input[type="text"] {
+.form-inline input[type="text"],
+.form-inline input[type="number"] {
     flex: 1;
     padding: 8px 12px;
     font-size: 14px;
@@ -210,7 +211,8 @@ button.small {
     outline: none;
 }
 
-.form-inline input[type="text"]:focus {
+.form-inline input[type="text"]:focus,
+.form-inline input[type="number"]:focus {
     border-color: #2563eb;
     box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
 }
@@ -361,7 +363,25 @@ button.small {
 }
 
 .token-form {
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    padding: 16px;
     margin-bottom: 16px;
+}
+
+.token-form-section-label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #6b7280;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    margin-top: 4px;
+    margin-bottom: 2px;
+}
+
+.token-resource-row input[type="number"] {
+    min-width: 0;
 }
 
 /* WebAuthn-specific (login view) */

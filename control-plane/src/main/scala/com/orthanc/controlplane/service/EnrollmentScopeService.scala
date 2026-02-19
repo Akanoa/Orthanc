@@ -37,15 +37,20 @@ class EnrollmentScopeService(
   def createTenantScopedToken(
       accountId: UUID,
       tenantId: UUID,
-      label: Option[String] = None
+      label: Option[String] = None,
+      requestedCpuCores: Double = 0.0,
+      requestedRamMb: Long = 0L,
+      requestedDiskStorageMb: Int = 0
   ): Either[String, (UUID, String)] =
     DB.localTx { implicit session =>
       val tokenId = UUID.randomUUID()
       try
         val (secretHash, rawSecret) = generateSecret()
-        sql"""INSERT INTO enrollment_tokens (id, tenant_id, enrollment_scope, secret_hash, label, created_by)
+        sql"""INSERT INTO enrollment_tokens (id, tenant_id, enrollment_scope, secret_hash, label, created_by,
+                      requested_cpu_cores, requested_ram_mb, requested_disk_storage_mb)
               VALUES (${tokenId.toString}::uuid, ${tenantId.toString}::uuid, 'TENANT',
-                      $secretHash, $label, ${accountId.toString}::uuid)""".update
+                      $secretHash, $label, ${accountId.toString}::uuid,
+                      $requestedCpuCores, $requestedRamMb, $requestedDiskStorageMb)""".update
           .apply()
 
         auditRepository.insert(
@@ -72,15 +77,20 @@ class EnrollmentScopeService(
       accountId: UUID,
       projectId: UUID,
       tenantId: UUID,
-      label: Option[String] = None
+      label: Option[String] = None,
+      requestedCpuCores: Double = 0.0,
+      requestedRamMb: Long = 0L,
+      requestedDiskStorageMb: Int = 0
   ): Either[String, (UUID, String)] =
     DB.localTx { implicit session =>
       val tokenId = UUID.randomUUID()
       try
         val (secretHash, rawSecret) = generateSecret()
-        sql"""INSERT INTO enrollment_tokens (id, project_id, enrollment_scope, secret_hash, label, created_by)
+        sql"""INSERT INTO enrollment_tokens (id, project_id, enrollment_scope, secret_hash, label, created_by,
+                      requested_cpu_cores, requested_ram_mb, requested_disk_storage_mb)
               VALUES (${tokenId.toString}::uuid, ${projectId.toString}::uuid, 'PROJECT',
-                      $secretHash, $label, ${accountId.toString}::uuid)""".update
+                      $secretHash, $label, ${accountId.toString}::uuid,
+                      $requestedCpuCores, $requestedRamMb, $requestedDiskStorageMb)""".update
           .apply()
 
         auditRepository.insert(

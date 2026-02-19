@@ -66,9 +66,12 @@ export function listEnrolledNodes(projectId) {
   return request("GET", `/api/v1/projects/${projectId}/nodes`);
 }
 
-export function createProjectEnrollmentToken(projectId, label) {
+export function createProjectEnrollmentToken(projectId, { label, requestedCpuCores, requestedRamMb, requestedDiskStorageMb } = {}) {
   return request("POST", `/api/v1/projects/${projectId}/enrollment-tokens`, {
     label: label || null,
+    requestedCpuCores: requestedCpuCores || null,
+    requestedRamMb: requestedRamMb || null,
+    requestedDiskStorageMb: requestedDiskStorageMb || null,
   });
 }
 

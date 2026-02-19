@@ -16,6 +16,7 @@ fn make_enroll_response(node_id: &str, project_id: &str) -> EnrollNodeResponse {
         client_private_key: b"-----BEGIN PRIVATE KEY-----\nkey\n-----END PRIVATE KEY-----".to_vec(),
         ca_certificate: b"-----BEGIN CERTIFICATE-----\nca\n-----END CERTIFICATE-----".to_vec(),
         reserved_resources: None,
+        existing_reservations: None,
     }
 }
 

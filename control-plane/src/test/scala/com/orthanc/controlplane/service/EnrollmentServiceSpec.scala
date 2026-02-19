@@ -55,7 +55,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         createdBy = accountId,
         requestedCpuCores = 2,
         requestedRamMb = 4096,
-        requestedDiskIoMbps = 100,
+        requestedDiskStorageMb = 100,
         usageMode = "SINGLE_USE",
         maxUses = 1,
         expiresAt = Some(Instant.now().plusSeconds(3600))
@@ -75,7 +75,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         createdBy = accountId,
         requestedCpuCores = 2,
         requestedRamMb = 4096,
-        requestedDiskIoMbps = 100,
+        requestedDiskStorageMb = 100,
         usageMode = "SINGLE_USE",
         maxUses = 1,
         expiresAt = Some(Instant.now().plusSeconds(3600))
@@ -105,7 +105,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         createdBy = accountId,
         requestedCpuCores = 2,
         requestedRamMb = 4096,
-        requestedDiskIoMbps = 100,
+        requestedDiskStorageMb = 100,
         usageMode = "SINGLE_USE",
         maxUses = 1,
         expiresAt = Some(Instant.now().plusSeconds(8 * 86400))
@@ -122,7 +122,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         createdBy = accountId,
         requestedCpuCores = 2,
         requestedRamMb = 4096,
-        requestedDiskIoMbps = 100,
+        requestedDiskStorageMb = 100,
         usageMode = "INVALID",
         maxUses = 1,
         expiresAt = Some(Instant.now().plusSeconds(3600))
@@ -140,7 +140,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         createdBy = accountId,
         requestedCpuCores = 2,
         requestedRamMb = 4096,
-        requestedDiskIoMbps = 100,
+        requestedDiskStorageMb = 100,
         usageMode = "MULTI_USE",
         maxUses = 0,
         expiresAt = Some(Instant.now().plusSeconds(3600))
@@ -157,7 +157,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         createdBy = accountId,
         requestedCpuCores = 2,
         requestedRamMb = 4096,
-        requestedDiskIoMbps = 100,
+        requestedDiskStorageMb = 100,
         usageMode = "SINGLE_USE",
         maxUses = 999,
         expiresAt = Some(Instant.now().plusSeconds(3600))
@@ -180,7 +180,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         createdBy = accountId,
         requestedCpuCores = 2,
         requestedRamMb = 4096,
-        requestedDiskIoMbps = 100,
+        requestedDiskStorageMb = 100,
         usageMode = "SINGLE_USE",
         maxUses = 1,
         expiresAt = Some(Instant.now().plusSeconds(3600))
@@ -373,7 +373,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         tokenSecret = rawSecret,
         cpuCores = 4,
         ramMb = 8192,
-        diskIoMbps = 200,
+        diskStorageMb = 200,
         hostname = "test-node-01",
         os = "Linux",
         agentVersion = "0.1.0",
@@ -395,7 +395,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
           .encodeToString(Array.fill[Byte](32)(99)),
         cpuCores = 4,
         ramMb = 8192,
-        diskIoMbps = 200,
+        diskStorageMb = 200,
         hostname = "test-node",
         os = "Linux",
         agentVersion = "0.1.0",
@@ -423,7 +423,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         tokenSecret = rawSecret,
         cpuCores = 2, // below required 4
         ramMb = 4096, // below required 8192
-        diskIoMbps = 100, // below required 200
+        diskStorageMb = 100, // below required 200
         hostname = "weak-node",
         os = "Linux",
         agentVersion = "0.1.0",
@@ -662,6 +662,360 @@ class EnrollmentServiceSpec extends PostgresSpec:
     }
   }
 
+  // --- US1 / Feature 039: Fractional CPU Support ---
+
+  "Fractional CPU support (US1)" should {
+
+    "create a token with fractional CPU (2.5 cores) and enroll a node" in {
+      val (accountId, _, projectId) = setupProjectWithOwner()
+
+      val result = service.createToken(
+        projectId = projectId,
+        createdBy = accountId,
+        requestedCpuCores = 2.5,
+        requestedRamMb = 4096,
+        requestedDiskStorageMb = 100,
+        usageMode = "SINGLE_USE",
+        maxUses = 1,
+        expiresAt = Some(Instant.now().plusSeconds(3600))
+      )
+
+      result.isRight shouldBe true
+      val (tokenId, rawSecret) = result.toOption.get
+
+      // Verify the fractional value is stored in DB
+      val storedCpu = DB.readOnly { implicit session =>
+        sql"SELECT requested_cpu_cores FROM enrollment_tokens WHERE id = ${tokenId.toString}::uuid"
+          .map(_.double("requested_cpu_cores"))
+          .single
+          .apply()
+      }
+      storedCpu shouldBe Some(2.5)
+
+      // Enroll a node that meets the fractional requirement
+      val enrollResult = service.enrollNode(
+        tokenSecret = rawSecret,
+        cpuCores = 4.0,
+        ramMb = 8192,
+        diskStorageMb = 200,
+        hostname = "fractional-node",
+        os = "Linux",
+        agentVersion = "0.1.0",
+        certificateIssuer = stubCertIssuer
+      )
+
+      enrollResult.isRight shouldBe true
+      val enrollment = enrollResult.toOption.get
+      enrollment.reservedResources.cpuCores shouldBe 2.5
+
+      // Verify the registration stores fractional reserved_cpu_cores
+      val storedReserved = DB.readOnly { implicit session =>
+        sql"SELECT reserved_cpu_cores FROM node_registrations WHERE id = ${enrollment.nodeId.toString}::uuid"
+          .map(_.double("reserved_cpu_cores"))
+          .single
+          .apply()
+      }
+      storedReserved shouldBe Some(2.5)
+    }
+
+    "create a token with sub-unit CPU (0.75 cores) and enforce capacity check" in {
+      val (accountId, _, projectId) = setupProjectWithOwner()
+
+      val Right((_, rawSecret)) = service.createToken(
+        projectId = projectId,
+        createdBy = accountId,
+        requestedCpuCores = 0.75,
+        requestedRamMb = 1024,
+        requestedDiskStorageMb = 50,
+        usageMode = "SINGLE_USE",
+        maxUses = 1,
+        expiresAt = Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      // Node with 0.5 CPU cores should be rejected (below 0.75 requirement)
+      val result = service.enrollNode(
+        tokenSecret = rawSecret,
+        cpuCores = 0.5,
+        ramMb = 2048,
+        diskStorageMb = 100,
+        hostname = "tiny-node",
+        os = "Linux",
+        agentVersion = "0.1.0",
+        certificateIssuer = stubCertIssuer
+      )
+
+      result.isLeft shouldBe true
+      result.swap.toOption.get should include("capacity")
+    }
+
+    "preserve integer CPU values after type change (backward compatibility)" in {
+      val (accountId, _, projectId) = setupProjectWithOwner()
+
+      // Use integer-like values (4.0 is equivalent to integer 4)
+      val Right((tokenId, rawSecret)) = service.createToken(
+        projectId = projectId,
+        createdBy = accountId,
+        requestedCpuCores = 4,
+        requestedRamMb = 8192,
+        requestedDiskStorageMb = 200,
+        usageMode = "SINGLE_USE",
+        maxUses = 1,
+        expiresAt = Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      // Verify stored value
+      val storedCpu = DB.readOnly { implicit session =>
+        sql"SELECT requested_cpu_cores FROM enrollment_tokens WHERE id = ${tokenId.toString}::uuid"
+          .map(_.double("requested_cpu_cores"))
+          .single
+          .apply()
+      }
+      storedCpu shouldBe Some(4.0)
+
+      // Enroll and verify reserved resources carry the integer-as-double value
+      val Right(enrollment) = service.enrollNode(
+        tokenSecret = rawSecret,
+        cpuCores = 8,
+        ramMb = 16384,
+        diskStorageMb = 500,
+        hostname = "int-compat-node",
+        os = "Linux",
+        agentVersion = "0.1.0",
+        certificateIssuer = stubCertIssuer
+      ): @unchecked
+
+      enrollment.reservedResources.cpuCores shouldBe 4.0
+    }
+
+    "round-trip fractional CPU through proto ResourceEnvelopeRequest" in {
+      // Verify that proto-generated ResourceEnvelopeRequest carries Double correctly
+      val envelope = com.orthanc.enrollment.v1.ResourceEnvelopeRequest(
+        cpuCores = 2.5,
+        ramMb = 4096L,
+        diskStorageMb = 100
+      )
+
+      // Serialize to bytes and deserialize
+      val bytes = envelope.toByteArray
+      val deserialized =
+        com.orthanc.enrollment.v1.ResourceEnvelopeRequest.parseFrom(bytes)
+
+      deserialized.cpuCores shouldBe 2.5
+      deserialized.ramMb shouldBe 4096L
+      deserialized.diskStorageMb shouldBe 100
+    }
+
+    "round-trip fractional CPU through proto NodeCapacityDeclaration" in {
+      val capacity = com.orthanc.enrollment.v1.NodeCapacityDeclaration(
+        totalCpuCores = 0.75,
+        totalRamMb = 2048L,
+        totalDiskStorageMb = 50
+      )
+
+      val bytes = capacity.toByteArray
+      val deserialized =
+        com.orthanc.enrollment.v1.NodeCapacityDeclaration.parseFrom(bytes)
+
+      deserialized.totalCpuCores shouldBe 0.75
+      deserialized.totalRamMb shouldBe 2048L
+      deserialized.totalDiskStorageMb shouldBe 50
+    }
+  }
+
+  // --- US2 / Feature 039: Resource Exhaustion Detection ---
+
+  "Resource aggregation (US2)" should {
+
+    "return aggregated reservations for a single registration on a hostname" in {
+      val (accountId, _, projectId) = setupProjectWithOwner()
+
+      val Right((_, rawSecret)) = service.createToken(
+        projectId, accountId, 2.5, 4096, 100, "SINGLE_USE", 1,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      val Right(enrollment) = service.enrollNode(
+        rawSecret, 4.0, 8192, 200, "worker-01", "Linux", "0.1.0", stubCertIssuer
+      ): @unchecked
+
+      // existingReservations should include the just-enrolled node
+      enrollment.existingReservations.cpuCores shouldBe 2.5
+      enrollment.existingReservations.ramMb shouldBe 4096L
+      enrollment.existingReservations.diskStorageMb shouldBe 100
+    }
+
+    "aggregate reservations across multiple registrations on same hostname" in {
+      val (accountId, _, projectId) = setupProjectWithOwner()
+
+      val Right((_, rawSecret)) = service.createToken(
+        projectId, accountId, 2.0, 2048, 50, "MULTI_USE", 3,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      // Enroll two nodes on the same hostname (different projects would be realistic
+      // but same-project multi-use token works for aggregation testing)
+      service.enrollNode(
+        rawSecret, 8.0, 16384, 500, "worker-01", "Linux", "0.1.0", stubCertIssuer
+      )
+
+      val Right(enrollment2) = service.enrollNode(
+        rawSecret, 8.0, 16384, 500, "worker-01", "Linux", "0.1.0", stubCertIssuer
+      ): @unchecked
+
+      // Second enrollment should see aggregated totals of both registrations
+      enrollment2.existingReservations.cpuCores shouldBe 4.0  // 2.0 + 2.0
+      enrollment2.existingReservations.ramMb shouldBe 4096L    // 2048 + 2048
+      enrollment2.existingReservations.diskStorageMb shouldBe 100 // 50 + 50
+    }
+
+    "exclude DECOMMISSIONED nodes from aggregation" in {
+      val (accountId, _, projectId) = setupProjectWithOwner()
+
+      val Right((_, rawSecret)) = service.createToken(
+        projectId, accountId, 3.0, 4096, 100, "MULTI_USE", 5,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      val Right(enrollment1) = service.enrollNode(
+        rawSecret, 8.0, 16384, 500, "worker-01", "Linux", "0.1.0", stubCertIssuer
+      ): @unchecked
+
+      // Decommission the first node
+      DB.autoCommit { implicit session =>
+        registrationRepository.updateStatus(
+          enrollment1.nodeId,
+          RegistrationStatus.Decommissioned.value
+        )
+      }
+
+      // Second enrollment on same hostname — DECOMMISSIONED node not counted
+      val Right(enrollment2) = service.enrollNode(
+        rawSecret, 8.0, 16384, 500, "worker-01", "Linux", "0.1.0", stubCertIssuer
+      ): @unchecked
+
+      // Only the second enrollment's reservation should be aggregated
+      enrollment2.existingReservations.cpuCores shouldBe 3.0
+      enrollment2.existingReservations.ramMb shouldBe 4096L
+      enrollment2.existingReservations.diskStorageMb shouldBe 100
+    }
+
+    "return zeros for a hostname with no prior registrations" in {
+      val (accountId, _, projectId) = setupProjectWithOwner()
+
+      val Right((_, rawSecret)) = service.createToken(
+        projectId, accountId, 1.5, 2048, 50, "SINGLE_USE", 1,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      // First enrollment on a fresh hostname — only this enrollment's reservation
+      val Right(enrollment) = service.enrollNode(
+        rawSecret, 4.0, 8192, 200, "brand-new-host", "Linux", "0.1.0", stubCertIssuer
+      ): @unchecked
+
+      // Should show only this enrollment's resources (no prior reservations)
+      enrollment.existingReservations.cpuCores shouldBe 1.5
+      enrollment.existingReservations.ramMb shouldBe 2048L
+      enrollment.existingReservations.diskStorageMb shouldBe 50
+    }
+  }
+
+  // --- US3 / Feature 039: Aggregated Visibility in Node Listings ---
+
+  "Aggregated visibility in node listings (US3)" should {
+
+    "include nodeTotalReserved in listed nodes" in {
+      val (accountId, _, projectId) = setupProjectWithOwner()
+
+      val Right((_, rawSecret)) = service.createToken(
+        projectId, accountId, 2.5, 4096, 100, "MULTI_USE", 5,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      // Enroll two nodes on the same hostname
+      service.enrollNode(
+        rawSecret, 8.0, 16384, 500, "shared-host", "Linux", "0.1.0", stubCertIssuer
+      )
+      service.enrollNode(
+        rawSecret, 8.0, 16384, 500, "shared-host", "Linux", "0.1.0", stubCertIssuer
+      )
+
+      val Right(nodes) = service.listEnrolledNodes(projectId, None): @unchecked
+      nodes.size shouldBe 2
+
+      // Both nodes should show the aggregated total for "shared-host"
+      nodes.foreach { en =>
+        en.totalReserved.cpuCores shouldBe 5.0  // 2.5 + 2.5
+        en.totalReserved.ramMb shouldBe 8192L     // 4096 + 4096
+        en.totalReserved.diskStorageMb shouldBe 200  // 100 + 100
+      }
+    }
+
+    "show different totals for different hostnames" in {
+      val (accountId, _, projectId) = setupProjectWithOwner()
+
+      val Right((_, rawSecret)) = service.createToken(
+        projectId, accountId, 3.0, 4096, 100, "MULTI_USE", 5,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      // Enroll nodes on different hostnames
+      service.enrollNode(
+        rawSecret, 8.0, 16384, 500, "host-a", "Linux", "0.1.0", stubCertIssuer
+      )
+      service.enrollNode(
+        rawSecret, 8.0, 16384, 500, "host-a", "Linux", "0.1.0", stubCertIssuer
+      )
+      service.enrollNode(
+        rawSecret, 8.0, 16384, 500, "host-b", "Linux", "0.1.0", stubCertIssuer
+      )
+
+      val Right(nodes) = service.listEnrolledNodes(projectId, None): @unchecked
+      nodes.size shouldBe 3
+
+      val hostANodes = nodes.filter(_.registration.nodeHostname == "host-a")
+      val hostBNodes = nodes.filter(_.registration.nodeHostname == "host-b")
+
+      hostANodes.foreach { en =>
+        en.totalReserved.cpuCores shouldBe 6.0  // 3.0 + 3.0
+      }
+      hostBNodes.foreach { en =>
+        en.totalReserved.cpuCores shouldBe 3.0  // only one on host-b
+      }
+    }
+
+    "exclude DECOMMISSIONED nodes from aggregation totals" in {
+      val (accountId, _, projectId) = setupProjectWithOwner()
+
+      val Right((_, rawSecret)) = service.createToken(
+        projectId, accountId, 2.0, 2048, 50, "MULTI_USE", 5,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      val Right(enrollment1) = service.enrollNode(
+        rawSecret, 8.0, 16384, 500, "host-c", "Linux", "0.1.0", stubCertIssuer
+      ): @unchecked
+      service.enrollNode(
+        rawSecret, 8.0, 16384, 500, "host-c", "Linux", "0.1.0", stubCertIssuer
+      )
+
+      // Decommission the first node
+      DB.autoCommit { implicit session =>
+        registrationRepository.updateStatus(
+          enrollment1.nodeId,
+          RegistrationStatus.Decommissioned.value
+        )
+      }
+
+      // List active nodes only (default filter excludes DECOMMISSIONED)
+      val Right(nodes) = service.listEnrolledNodes(projectId, None): @unchecked
+      nodes.size shouldBe 1
+
+      // Aggregation should only count the active node
+      nodes.head.totalReserved.cpuCores shouldBe 2.0
+      nodes.head.totalReserved.ramMb shouldBe 2048L
+    }
+  }
+
   // --- US4: Node Lifecycle ---
 
   "EnrollmentService.listEnrolledNodes" should {
@@ -697,7 +1051,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
 
       val staleOnly = service.listEnrolledNodes(projectId, Some("STALE"))
       staleOnly.toOption.get.size shouldBe 1
-      staleOnly.toOption.get.head.id shouldBe enrollment1.nodeId
+      staleOnly.toOption.get.head.registration.id shouldBe enrollment1.nodeId
     }
 
     "return nodes of all statuses including STALE without filter" in {
@@ -731,7 +1085,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
 
       val allNodes = service.listEnrolledNodes(projectId, None)
       allNodes.toOption.get.size shouldBe 2
-      allNodes.toOption.get.map(_.status) should contain allOf ("ACTIVE", "STALE")
+      allNodes.toOption.get.map(_.registration.status) should contain allOf ("ACTIVE", "STALE")
     }
 
     "return all nodes for a project" in {
@@ -806,7 +1160,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
       val result = service.listEnrolledNodes(projectId, None)
       result.isRight shouldBe true
       result.toOption.get.size shouldBe 1
-      result.toOption.get.head.status shouldBe "ACTIVE"
+      result.toOption.get.head.registration.status shouldBe "ACTIVE"
     }
 
     "return DECOMMISSIONED nodes when explicitly filtered" in {
@@ -841,7 +1195,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
       val result = service.listEnrolledNodes(projectId, Some("DECOMMISSIONED"))
       result.isRight shouldBe true
       result.toOption.get.size shouldBe 1
-      result.toOption.get.head.id shouldBe enrollment1.nodeId
+      result.toOption.get.head.registration.id shouldBe enrollment1.nodeId
     }
 
     "filter nodes by status" in {
@@ -1131,13 +1485,13 @@ class EnrollmentServiceSpec extends PostgresSpec:
       // DECOMMISSIONED node no longer appears in the default listing (UI)
       val afterSweep = service.listEnrolledNodes(projectId, None)
       afterSweep.toOption.get.size shouldBe 1
-      afterSweep.toOption.get.head.id shouldBe enrollment1.nodeId
-      afterSweep.toOption.get.head.status shouldBe "ACTIVE"
+      afterSweep.toOption.get.head.registration.id shouldBe enrollment1.nodeId
+      afterSweep.toOption.get.head.registration.status shouldBe "ACTIVE"
 
       // But can still be retrieved with an explicit DECOMMISSIONED filter
       val decommOnly = service.listEnrolledNodes(projectId, Some("DECOMMISSIONED"))
       decommOnly.toOption.get.size shouldBe 1
-      decommOnly.toOption.get.head.id shouldBe enrollment2.nodeId
+      decommOnly.toOption.get.head.registration.id shouldBe enrollment2.nodeId
     }
   }
 

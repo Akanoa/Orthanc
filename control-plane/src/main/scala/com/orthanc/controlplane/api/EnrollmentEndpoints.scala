@@ -21,7 +21,12 @@ import scala.concurrent.{ExecutionContext, Future}
 
 // --- Request / Response models ---
 
-final case class CreateEnrollmentTokenRequest(label: Option[String])
+final case class CreateEnrollmentTokenRequest(
+    label: Option[String],
+    requestedCpuCores: Option[Double],
+    requestedRamMb: Option[Long],
+    requestedDiskStorageMb: Option[Int]
+)
 object CreateEnrollmentTokenRequest:
   given Encoder[CreateEnrollmentTokenRequest] = deriveEncoder
   given Decoder[CreateEnrollmentTokenRequest] = deriveDecoder
@@ -50,12 +55,15 @@ final case class EnrolledNodeResponse(
     projectId: UUID,
     hostname: String,
     status: String,
-    reservedCpuCores: Int,
+    reservedCpuCores: Double,
     reservedRamMb: Long,
     agentVersion: Option[String],
     enrolledAt: Instant,
     lastHeartbeatAt: Option[Instant],
-    decommissionedAt: Option[Instant]
+    decommissionedAt: Option[Instant],
+    nodeTotalReservedCpuCores: Double,
+    nodeTotalReservedRamMb: Long,
+    nodeTotalReservedDiskStorageMb: Int
 )
 object EnrolledNodeResponse:
   given Encoder[EnrolledNodeResponse] = deriveEncoder
@@ -105,7 +113,10 @@ class EnrollmentEndpoints(
                 .createTenantScopedToken(
                   membership.accountId,
                   tenantId,
-                  req.label
+                  req.label,
+                  req.requestedCpuCores.getOrElse(0.0),
+                  req.requestedRamMb.getOrElse(0L),
+                  req.requestedDiskStorageMb.getOrElse(0)
                 )
                 .left
                 .map(msg => ErrorResponse(500, "Internal Server Error", msg))
@@ -168,7 +179,10 @@ class EnrollmentEndpoints(
                   membership.accountId,
                   projectId,
                   project.tenantId,
-                  req.label
+                  req.label,
+                  req.requestedCpuCores.getOrElse(0.0),
+                  req.requestedRamMb.getOrElse(0L),
+                  req.requestedDiskStorageMb.getOrElse(0)
                 )
                 .left
                 .map(msg => ErrorResponse(500, "Internal Server Error", msg))
@@ -256,13 +270,15 @@ class EnrollmentEndpoints(
                 )
                 .left
                 .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
-              nodes <- enrollmentService
+              enrichedNodes <- enrollmentService
                 .listEnrolledNodes(projectId, None)
                 .left
                 .map(msg => ErrorResponse(500, "Internal Server Error", msg))
-            yield nodes
-              .sortBy(_.enrolledAt)(using Ordering[Instant].reverse)
-              .map(n =>
+            yield enrichedNodes
+              .sortBy(_.registration.enrolledAt)(using Ordering[Instant].reverse)
+              .map(en =>
+                val n = en.registration
+                val total = en.totalReserved
                 EnrolledNodeResponse(
                   nodeId = n.id,
                   projectId = n.projectId,
@@ -273,7 +289,10 @@ class EnrollmentEndpoints(
                   agentVersion = n.nodeAgentVersion,
                   enrolledAt = n.enrolledAt,
                   lastHeartbeatAt = n.lastHeartbeatAt,
-                  decommissionedAt = n.decommissionedAt
+                  decommissionedAt = n.decommissionedAt,
+                  nodeTotalReservedCpuCores = total.cpuCores,
+                  nodeTotalReservedRamMb = total.ramMb,
+                  nodeTotalReservedDiskStorageMb = total.diskStorageMb
                 )
               )
           }

@@ -11,7 +11,7 @@ class EnrollmentTokenRepository:
   def insert(token: EnrollmentToken)(using DBSession): Unit =
     sql"""INSERT INTO enrollment_tokens (id, project_id, tenant_id, enrollment_scope, secret_hash,
             usage_mode, max_uses, usage_count, status, requested_cpu_cores, requested_ram_mb,
-            requested_disk_io_mbps, label, expires_at, created_by, created_at)
+            requested_disk_storage_mb, label, expires_at, created_by, created_at)
           VALUES (${token.id.toString}::uuid, ${token.projectId
         .map(_.toString)
         .orNull}::uuid,
@@ -20,7 +20,7 @@ class EnrollmentTokenRepository:
         .orNull}::uuid, ${token.enrollmentScope},
                   ${token.secretHash}, ${token.usageMode}, ${token.maxUses}, ${token.usageCount},
                   ${token.status}, ${token.requestedCpuCores}, ${token.requestedRamMb},
-                  ${token.requestedDiskIoMbps}, ${token.label}, ${token.expiresAt},
+                  ${token.requestedDiskStorageMb}, ${token.label}, ${token.expiresAt},
                   ${token.createdBy.toString}::uuid, ${token.createdAt})""".update
       .apply()
 
@@ -74,9 +74,9 @@ class EnrollmentTokenRepository:
       maxUses = rs.int("max_uses"),
       usageCount = rs.int("usage_count"),
       status = rs.string("status"),
-      requestedCpuCores = rs.int("requested_cpu_cores"),
+      requestedCpuCores = rs.double("requested_cpu_cores"),
       requestedRamMb = rs.long("requested_ram_mb"),
-      requestedDiskIoMbps = rs.int("requested_disk_io_mbps"),
+      requestedDiskStorageMb = rs.int("requested_disk_storage_mb"),
       label = rs.stringOpt("label"),
       expiresAt =
         rs.timestampOpt("expires_at").map(_.toInstant).getOrElse(Instant.now()),

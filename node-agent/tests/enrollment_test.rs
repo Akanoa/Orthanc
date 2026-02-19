@@ -13,6 +13,7 @@ fn accepted_response() -> EnrollNodeResponse {
         client_private_key: b"key".to_vec(),
         ca_certificate: b"ca".to_vec(),
         reserved_resources: None,
+        existing_reservations: None,
     }
 }
 
@@ -26,6 +27,7 @@ fn rejected_response(reason: &str) -> EnrollNodeResponse {
         client_private_key: Vec::new(),
         ca_certificate: Vec::new(),
         reserved_resources: None,
+        existing_reservations: None,
     }
 }
 
