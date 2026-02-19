@@ -159,6 +159,11 @@ button.small {
     color: #4b5563;
 }
 
+.badge-stale {
+    background: #fed7aa;
+    color: #9a3412;
+}
+
 /* Node card layout */
 
 .node-card-header {

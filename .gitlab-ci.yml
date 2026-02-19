@@ -51,7 +51,10 @@ sbt:test:unit:
   script:
     - cd control-plane
     - sbt "testOnly
-      com.orthanc.controlplane.api.*
+      com.orthanc.controlplane.api.AuthDirectivesSpec
+      com.orthanc.controlplane.api.HealthEndpointSpec
+      com.orthanc.controlplane.api.OpenApiSpec
+      com.orthanc.controlplane.api.VersionEndpointSpec
       com.orthanc.controlplane.auth.SessionManagerSpec
       com.orthanc.controlplane.model.*
       com.orthanc.controlplane.service.CertificateServiceSpec"
@@ -94,6 +97,7 @@ sbt:test:integration:
   script:
     - cd control-plane
     - sbt "testOnly
+      com.orthanc.controlplane.api.EnrollmentEndpointsSpec
       com.orthanc.controlplane.auth.AuthorizationServiceSpec
       com.orthanc.controlplane.service.*"
 
@@ -282,8 +286,8 @@ e2e:enrollment:
         fi
         sleep 1
       done
-    # Run enrollment e2e test
-    - (cd e2e && npx playwright test enrollment.spec.ts)
+    # Run enrollment e2e tests (enrollment + unenroll RBAC)
+    - (cd e2e && npx playwright test enrollment.spec.ts unenroll-rbac.spec.ts)
   after_script:
     - kill $(jobs -p) 2>/dev/null || true
   artifacts:

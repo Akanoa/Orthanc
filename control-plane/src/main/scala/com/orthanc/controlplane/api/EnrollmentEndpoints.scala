@@ -39,6 +39,12 @@ object NarrowScopeRequest:
   given Decoder[NarrowScopeRequest] = deriveDecoder
   given Schema[NarrowScopeRequest] = Schema.derived
 
+final case class UnenrollNodeRestRequest(reason: Option[String])
+object UnenrollNodeRestRequest:
+  given Encoder[UnenrollNodeRestRequest] = deriveEncoder
+  given Decoder[UnenrollNodeRestRequest] = deriveDecoder
+  given Schema[UnenrollNodeRestRequest] = Schema.derived
+
 final case class EnrolledNodeResponse(
     nodeId: UUID,
     projectId: UUID,
@@ -274,16 +280,66 @@ class EnrollmentEndpoints(
       )
     )
 
+  // --- DELETE /api/v1/projects/{project_id}/nodes/{node_id} ---
+
+  val unenrollNodeEndpoint =
+    base.delete
+      .in("api" / "v1" / "projects")
+      .in(path[UUID]("project_id") / "nodes" / path[UUID]("node_id"))
+      .in(jsonBody[UnenrollNodeRestRequest])
+      .out(jsonBody[MessageResponse])
+      .summary("Unenroll a node from a project (Admin/Owner)")
+      .description(
+        "Initiates the unenroll process for a node in a project, transitioning its status from ACTIVE or STALE to DRAINING. " +
+          "The node agent will receive a DIRECTIVE_UNENROLL_PROJECT on its next heartbeat. " +
+          "Requires the ManageNodes permission (Admin or Owner role)."
+      )
+      .tag("Enrollment")
+
+  val unenrollNodeRoute: Route =
+    PekkoHttpServerInterpreter().toRoute(
+      unenrollNodeEndpoint.serverLogic(ctx =>
+        (projectId, nodeId, req) =>
+          Future {
+            for
+              project <- projectService
+                .getProjectForAuth(projectId)
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Project not found"))
+              membership <- authorizationService
+                .authorize(
+                  ctx.accountId,
+                  project.tenantId,
+                  Permission.ManageNodes
+                )
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
+              _ <- enrollmentService
+                .unenrollNode(
+                  nodeId,
+                  projectId,
+                  req.reason.getOrElse(""),
+                  membership.accountId
+                )
+                .left
+                .map(msg => ErrorResponse(409, "Conflict", msg))
+            yield MessageResponse("Node unenrolled")
+          }
+      )
+    )
+
   val endpoints: List[AnyEndpoint] = List(
     createTenantTokenEndpoint.endpoint,
     createProjectTokenEndpoint.endpoint,
     narrowScopeEndpoint.endpoint,
-    listEnrolledNodesEndpoint.endpoint
+    listEnrolledNodesEndpoint.endpoint,
+    unenrollNodeEndpoint.endpoint
   )
 
   val routes: List[Route] = List(
     createTenantTokenRoute,
     createProjectTokenRoute,
     narrowScopeRoute,
-    listEnrolledNodesRoute
+    listEnrolledNodesRoute,
+    unenrollNodeRoute
   )

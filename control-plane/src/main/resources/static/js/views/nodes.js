@@ -3,8 +3,8 @@
 import * as api from "../api.js";
 import { navigate } from "../router.js";
 
-// Roles that can create enrollment tokens
-const CREATE_TOKEN_ROLES = new Set(["OWNER", "ADMIN"]);
+// Roles that can manage nodes (create tokens, unenroll)
+const MANAGE_NODE_ROLES = new Set(["OWNER", "ADMIN"]);
 
 export async function renderNodes(app, params) {
   const tenantId = params.tenantId;
@@ -39,10 +39,10 @@ async function loadNodes(app, tenantId, projectId) {
     // Fetch tenant role for permission check
     const tenants = await api.listTenants();
     const tenant = tenants.find((t) => t.id === tenantId);
-    const canCreateToken =
-      tenant && CREATE_TOKEN_ROLES.has((tenant.role || "").toUpperCase());
+    const canManageNodes =
+      tenant && MANAGE_NODE_ROLES.has((tenant.role || "").toUpperCase());
 
-    if (canCreateToken) {
+    if (canManageNodes) {
       toggleEl.innerHTML = `<button id="createTokenBtn" class="primary small">+ Create Enrollment Token</button>`;
       setupTokenCreation(app, projectId);
     }
@@ -50,6 +50,7 @@ async function loadNodes(app, tenantId, projectId) {
     // Fetch project name from tenant's project list
     const projects = await api.listProjects(tenantId);
     const project = projects.find((p) => p.id === projectId);
+    const projectName = project ? project.name : "this project";
     if (project) {
       app.querySelector("#project-header").innerHTML =
         `<h1>${escapeHtml(project.name)} — Nodes</h1>`;
@@ -61,13 +62,21 @@ async function loadNodes(app, tenantId, projectId) {
       return;
     }
 
+    const canUnenroll = (status) => {
+      const s = (status || "").toUpperCase();
+      return canManageNodes && (s === "ACTIVE" || s === "STALE");
+    };
+
     listEl.innerHTML = nodes
       .map(
         (n) => `
       <div class="card card-static node-card">
         <div class="node-card-header">
           <span class="card-title node-hostname" title="${escapeAttr(n.hostname)}">${escapeHtml(n.hostname)}</span>
-          <span class="badge badge-${statusClass(n.status)}">${escapeHtml(n.status)}</span>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="badge badge-${statusClass(n.status)}">${escapeHtml(n.status)}</span>
+            ${canUnenroll(n.status) ? `<button class="small unenroll-btn" data-node-id="${escapeAttr(n.nodeId)}" data-hostname="${escapeAttr(n.hostname || n.nodeId)}">Unenroll</button>` : ""}
+          </div>
         </div>
         <div class="node-card-details">
           <span class="node-resources">${n.reservedCpuCores} CPU &middot; ${formatRam(n.reservedRamMb)} RAM</span>
@@ -80,6 +89,38 @@ async function loadNodes(app, tenantId, projectId) {
     `,
       )
       .join("");
+
+    // Attach unenroll click handlers
+    listEl.querySelectorAll(".unenroll-btn").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
+        const nodeId = e.target.dataset.nodeId;
+        const hostname = e.target.dataset.hostname;
+
+        // US2: Confirmation dialog
+        const confirmed = confirm(
+          `Unenroll node "${hostname}" from ${projectName}?\n\nThis will initiate draining. The node will stop receiving work and remove its credentials.`
+        );
+        if (!confirmed) return;
+
+        try {
+          await api.unenrollNode(projectId, nodeId);
+          // US3: Success feedback
+          listEl.insertAdjacentHTML(
+            "afterbegin",
+            `<div class="success-msg" style="padding:8px 12px;margin-bottom:8px;background:#d1fae5;color:#065f46;border-radius:6px;">Node ${escapeHtml(hostname)} is being drained.</div>`
+          );
+          setTimeout(() => {
+            const msg = listEl.querySelector(".success-msg");
+            if (msg) msg.remove();
+          }, 3000);
+          // Reload node list to reflect updated status
+          await loadNodes(app, tenantId, projectId);
+        } catch (err) {
+          // US3: Error feedback
+          alert(err.message);
+        }
+      });
+    });
   } catch (e) {
     listEl.innerHTML = `
       <div class="error">${escapeHtml(e.message)}</div>
@@ -193,6 +234,8 @@ function statusClass(status) {
   switch ((status || "").toUpperCase()) {
     case "ACTIVE":
       return "active";
+    case "STALE":
+      return "stale";
     case "DRAINING":
       return "draining";
     case "DECOMMISSIONED":
