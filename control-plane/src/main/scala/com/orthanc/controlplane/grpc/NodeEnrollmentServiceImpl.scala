@@ -45,7 +45,7 @@ class NodeEnrollmentServiceImpl(
       createdBy = accountId,
       requestedCpuCores = resources.cpuCores,
       requestedRamMb = resources.ramMb.toLong,
-      requestedDiskIoMbps = resources.diskIoMbps,
+      requestedDiskStorageMb = resources.diskStorageMb,
       usageMode = usageMode,
       maxUses = request.maxUses,
       expiresAt = expiresAt
@@ -114,7 +114,7 @@ class NodeEnrollmentServiceImpl(
       tokenSecret = request.tokenSecret,
       cpuCores = capacity.totalCpuCores,
       ramMb = capacity.totalRamMb.toLong,
-      diskIoMbps = capacity.totalDiskIoMbps,
+      diskStorageMb = capacity.totalDiskStorageMb,
       hostname = request.nodeHostname,
       os = request.nodeOs,
       agentVersion = request.nodeAgentVersion,
@@ -135,14 +135,14 @@ class NodeEnrollmentServiceImpl(
             ResourceEnvelopeRequest(
               cpuCores = result.reservedResources.cpuCores,
               ramMb = result.reservedResources.ramMb,
-              diskIoMbps = result.reservedResources.diskIoMbps
+              diskStorageMb = result.reservedResources.diskStorageMb
             )
           ),
           existingReservations = Some(
             ResourceEnvelopeRequest(
               cpuCores = result.existingReservations.cpuCores,
               ramMb = result.existingReservations.ramMb,
-              diskIoMbps = result.existingReservations.diskIoMbps
+              diskStorageMb = result.existingReservations.diskStorageMb
             )
           )
         )
@@ -241,7 +241,7 @@ class NodeEnrollmentServiceImpl(
         ResourceEnvelopeRequest(
           cpuCores = token.requestedCpuCores,
           ramMb = token.requestedRamMb,
-          diskIoMbps = token.requestedDiskIoMbps
+          diskStorageMb = token.requestedDiskStorageMb
         )
       ),
       createdAt = Some(toTimestamp(token.createdAt)),
@@ -268,7 +268,7 @@ class NodeEnrollmentServiceImpl(
         ResourceEnvelopeRequest(
           cpuCores = reg.reservedCpuCores,
           ramMb = reg.reservedRamMb,
-          diskIoMbps = reg.reservedDiskIoMbps
+          diskStorageMb = reg.reservedDiskStorageMb
         )
       ),
       nodeHostname = reg.nodeHostname,
@@ -281,7 +281,7 @@ class NodeEnrollmentServiceImpl(
         ResourceEnvelopeRequest(
           cpuCores = total.cpuCores,
           ramMb = total.ramMb,
-          diskIoMbps = total.diskIoMbps
+          diskStorageMb = total.diskStorageMb
         )
       )
     )

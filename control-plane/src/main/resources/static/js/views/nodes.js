@@ -149,7 +149,7 @@ function setupTokenCreation(app, projectId) {
         <div class="form-inline token-resource-row">
           <input type="number" id="tokenCpuInput" placeholder="CPU cores (e.g. 2.5)" step="0.25" min="0" />
           <input type="number" id="tokenRamInput" placeholder="RAM (MB)" step="1" min="0" />
-          <input type="number" id="tokenDiskInput" placeholder="Disk I/O (MB/s)" step="1" min="0" />
+          <input type="number" id="tokenDiskInput" placeholder="Disk (MB)" step="1" min="0" />
         </div>
         <div class="form-inline">
           <button id="confirmCreateTokenBtn" class="primary">Create</button>
@@ -183,12 +183,12 @@ function setupTokenCreation(app, projectId) {
 
         const requestedCpuCores = cpuRaw ? parseFloat(cpuRaw) : null;
         const requestedRamMb = ramRaw ? parseInt(ramRaw, 10) : null;
-        const requestedDiskIoMbps = diskRaw ? parseInt(diskRaw, 10) : null;
+        const requestedDiskStorageMb = diskRaw ? parseInt(diskRaw, 10) : null;
 
         try {
           const result = await api.createProjectEnrollmentToken(
             projectId,
-            { label, requestedCpuCores, requestedRamMb, requestedDiskIoMbps },
+            { label, requestedCpuCores, requestedRamMb, requestedDiskStorageMb },
           );
           showTokenResult(app, result, btn);
         } catch (e) {

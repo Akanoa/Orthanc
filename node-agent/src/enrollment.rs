@@ -40,7 +40,7 @@ pub async fn run_enroll(
         node_capacity: Some(NodeCapacityDeclaration {
             total_cpu_cores: num_cpus(),
             total_ram_mb: total_ram_mb(),
-            total_disk_io_mbps: 0,
+            total_disk_storage_mb: 0,
         }),
         node_hostname: hostname.to_string(),
         node_os: std::env::consts::OS.to_string(),
@@ -127,7 +127,11 @@ pub fn check_capacity(
         let available_ram = physical_ram_mb as i64 - (total_ram as i64 - reserved_ram as i64);
         errors.push(format!(
             "Insufficient RAM: {} MB available, {} MB requested",
-            if available_ram > 0 { available_ram as u64 } else { 0 },
+            if available_ram > 0 {
+                available_ram as u64
+            } else {
+                0
+            },
             reserved_ram
         ));
     }
@@ -147,7 +151,7 @@ mod tests {
         ResourceEnvelopeRequest {
             cpu_cores: cpu,
             ram_mb: ram,
-            disk_io_mbps: disk,
+            disk_storage_mb: disk,
         }
     }
 

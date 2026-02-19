@@ -55,7 +55,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         createdBy = accountId,
         requestedCpuCores = 2,
         requestedRamMb = 4096,
-        requestedDiskIoMbps = 100,
+        requestedDiskStorageMb = 100,
         usageMode = "SINGLE_USE",
         maxUses = 1,
         expiresAt = Some(Instant.now().plusSeconds(3600))
@@ -75,7 +75,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         createdBy = accountId,
         requestedCpuCores = 2,
         requestedRamMb = 4096,
-        requestedDiskIoMbps = 100,
+        requestedDiskStorageMb = 100,
         usageMode = "SINGLE_USE",
         maxUses = 1,
         expiresAt = Some(Instant.now().plusSeconds(3600))
@@ -105,7 +105,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         createdBy = accountId,
         requestedCpuCores = 2,
         requestedRamMb = 4096,
-        requestedDiskIoMbps = 100,
+        requestedDiskStorageMb = 100,
         usageMode = "SINGLE_USE",
         maxUses = 1,
         expiresAt = Some(Instant.now().plusSeconds(8 * 86400))
@@ -122,7 +122,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         createdBy = accountId,
         requestedCpuCores = 2,
         requestedRamMb = 4096,
-        requestedDiskIoMbps = 100,
+        requestedDiskStorageMb = 100,
         usageMode = "INVALID",
         maxUses = 1,
         expiresAt = Some(Instant.now().plusSeconds(3600))
@@ -140,7 +140,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         createdBy = accountId,
         requestedCpuCores = 2,
         requestedRamMb = 4096,
-        requestedDiskIoMbps = 100,
+        requestedDiskStorageMb = 100,
         usageMode = "MULTI_USE",
         maxUses = 0,
         expiresAt = Some(Instant.now().plusSeconds(3600))
@@ -157,7 +157,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         createdBy = accountId,
         requestedCpuCores = 2,
         requestedRamMb = 4096,
-        requestedDiskIoMbps = 100,
+        requestedDiskStorageMb = 100,
         usageMode = "SINGLE_USE",
         maxUses = 999,
         expiresAt = Some(Instant.now().plusSeconds(3600))
@@ -180,7 +180,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         createdBy = accountId,
         requestedCpuCores = 2,
         requestedRamMb = 4096,
-        requestedDiskIoMbps = 100,
+        requestedDiskStorageMb = 100,
         usageMode = "SINGLE_USE",
         maxUses = 1,
         expiresAt = Some(Instant.now().plusSeconds(3600))
@@ -373,7 +373,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         tokenSecret = rawSecret,
         cpuCores = 4,
         ramMb = 8192,
-        diskIoMbps = 200,
+        diskStorageMb = 200,
         hostname = "test-node-01",
         os = "Linux",
         agentVersion = "0.1.0",
@@ -395,7 +395,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
           .encodeToString(Array.fill[Byte](32)(99)),
         cpuCores = 4,
         ramMb = 8192,
-        diskIoMbps = 200,
+        diskStorageMb = 200,
         hostname = "test-node",
         os = "Linux",
         agentVersion = "0.1.0",
@@ -423,7 +423,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         tokenSecret = rawSecret,
         cpuCores = 2, // below required 4
         ramMb = 4096, // below required 8192
-        diskIoMbps = 100, // below required 200
+        diskStorageMb = 100, // below required 200
         hostname = "weak-node",
         os = "Linux",
         agentVersion = "0.1.0",
@@ -674,7 +674,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         createdBy = accountId,
         requestedCpuCores = 2.5,
         requestedRamMb = 4096,
-        requestedDiskIoMbps = 100,
+        requestedDiskStorageMb = 100,
         usageMode = "SINGLE_USE",
         maxUses = 1,
         expiresAt = Some(Instant.now().plusSeconds(3600))
@@ -697,7 +697,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         tokenSecret = rawSecret,
         cpuCores = 4.0,
         ramMb = 8192,
-        diskIoMbps = 200,
+        diskStorageMb = 200,
         hostname = "fractional-node",
         os = "Linux",
         agentVersion = "0.1.0",
@@ -726,7 +726,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         createdBy = accountId,
         requestedCpuCores = 0.75,
         requestedRamMb = 1024,
-        requestedDiskIoMbps = 50,
+        requestedDiskStorageMb = 50,
         usageMode = "SINGLE_USE",
         maxUses = 1,
         expiresAt = Some(Instant.now().plusSeconds(3600))
@@ -737,7 +737,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         tokenSecret = rawSecret,
         cpuCores = 0.5,
         ramMb = 2048,
-        diskIoMbps = 100,
+        diskStorageMb = 100,
         hostname = "tiny-node",
         os = "Linux",
         agentVersion = "0.1.0",
@@ -757,7 +757,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         createdBy = accountId,
         requestedCpuCores = 4,
         requestedRamMb = 8192,
-        requestedDiskIoMbps = 200,
+        requestedDiskStorageMb = 200,
         usageMode = "SINGLE_USE",
         maxUses = 1,
         expiresAt = Some(Instant.now().plusSeconds(3600))
@@ -777,7 +777,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
         tokenSecret = rawSecret,
         cpuCores = 8,
         ramMb = 16384,
-        diskIoMbps = 500,
+        diskStorageMb = 500,
         hostname = "int-compat-node",
         os = "Linux",
         agentVersion = "0.1.0",
@@ -792,7 +792,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
       val envelope = com.orthanc.enrollment.v1.ResourceEnvelopeRequest(
         cpuCores = 2.5,
         ramMb = 4096L,
-        diskIoMbps = 100
+        diskStorageMb = 100
       )
 
       // Serialize to bytes and deserialize
@@ -802,14 +802,14 @@ class EnrollmentServiceSpec extends PostgresSpec:
 
       deserialized.cpuCores shouldBe 2.5
       deserialized.ramMb shouldBe 4096L
-      deserialized.diskIoMbps shouldBe 100
+      deserialized.diskStorageMb shouldBe 100
     }
 
     "round-trip fractional CPU through proto NodeCapacityDeclaration" in {
       val capacity = com.orthanc.enrollment.v1.NodeCapacityDeclaration(
         totalCpuCores = 0.75,
         totalRamMb = 2048L,
-        totalDiskIoMbps = 50
+        totalDiskStorageMb = 50
       )
 
       val bytes = capacity.toByteArray
@@ -818,7 +818,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
 
       deserialized.totalCpuCores shouldBe 0.75
       deserialized.totalRamMb shouldBe 2048L
-      deserialized.totalDiskIoMbps shouldBe 50
+      deserialized.totalDiskStorageMb shouldBe 50
     }
   }
 
@@ -841,7 +841,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
       // existingReservations should include the just-enrolled node
       enrollment.existingReservations.cpuCores shouldBe 2.5
       enrollment.existingReservations.ramMb shouldBe 4096L
-      enrollment.existingReservations.diskIoMbps shouldBe 100
+      enrollment.existingReservations.diskStorageMb shouldBe 100
     }
 
     "aggregate reservations across multiple registrations on same hostname" in {
@@ -865,7 +865,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
       // Second enrollment should see aggregated totals of both registrations
       enrollment2.existingReservations.cpuCores shouldBe 4.0  // 2.0 + 2.0
       enrollment2.existingReservations.ramMb shouldBe 4096L    // 2048 + 2048
-      enrollment2.existingReservations.diskIoMbps shouldBe 100 // 50 + 50
+      enrollment2.existingReservations.diskStorageMb shouldBe 100 // 50 + 50
     }
 
     "exclude DECOMMISSIONED nodes from aggregation" in {
@@ -896,7 +896,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
       // Only the second enrollment's reservation should be aggregated
       enrollment2.existingReservations.cpuCores shouldBe 3.0
       enrollment2.existingReservations.ramMb shouldBe 4096L
-      enrollment2.existingReservations.diskIoMbps shouldBe 100
+      enrollment2.existingReservations.diskStorageMb shouldBe 100
     }
 
     "return zeros for a hostname with no prior registrations" in {
@@ -915,7 +915,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
       // Should show only this enrollment's resources (no prior reservations)
       enrollment.existingReservations.cpuCores shouldBe 1.5
       enrollment.existingReservations.ramMb shouldBe 2048L
-      enrollment.existingReservations.diskIoMbps shouldBe 50
+      enrollment.existingReservations.diskStorageMb shouldBe 50
     }
   }
 
@@ -946,7 +946,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
       nodes.foreach { en =>
         en.totalReserved.cpuCores shouldBe 5.0  // 2.5 + 2.5
         en.totalReserved.ramMb shouldBe 8192L     // 4096 + 4096
-        en.totalReserved.diskIoMbps shouldBe 200  // 100 + 100
+        en.totalReserved.diskStorageMb shouldBe 200  // 100 + 100
       }
     }
 

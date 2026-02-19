@@ -25,7 +25,7 @@ final case class EnrollmentToken(
     status: String,
     requestedCpuCores: Double,
     requestedRamMb: Long,
-    requestedDiskIoMbps: Int,
+    requestedDiskStorageMb: Int,
     label: Option[String],
     expiresAt: Instant,
     createdBy: UUID,

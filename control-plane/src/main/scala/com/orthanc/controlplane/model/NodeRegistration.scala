@@ -13,7 +13,7 @@ enum RegistrationStatus(val value: String):
 final case class AggregatedReservations(
     cpuCores: Double,
     ramMb: Long,
-    diskIoMbps: Int
+    diskStorageMb: Int
 )
 
 final case class NodeRegistration(
@@ -25,7 +25,7 @@ final case class NodeRegistration(
     status: String,
     reservedCpuCores: Double,
     reservedRamMb: Long,
-    reservedDiskIoMbps: Int,
+    reservedDiskStorageMb: Int,
     nodeHostname: String,
     nodeOs: Option[String],
     nodeAgentVersion: Option[String],

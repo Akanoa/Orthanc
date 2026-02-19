@@ -53,7 +53,7 @@ service NodeEnrollmentService {
 message ResourceEnvelopeRequest {
   double cpu_cores = 1;
   uint64 ram_mb = 2;
-  uint32 disk_io_mbps = 3;
+  uint32 disk_storage_mb = 3;
 }
 
 message CreateEnrollmentTokenRequest {
@@ -122,7 +122,7 @@ message RevokeEnrollmentTokenResponse {
 message NodeCapacityDeclaration {
   double total_cpu_cores = 1;
   uint64 total_ram_mb = 2;
-  uint32 total_disk_io_mbps = 3;
+  uint32 total_disk_storage_mb = 3;
 }
 
 message EnrollNodeRequest {

@@ -19,7 +19,7 @@ fn enroll_request_round_trip() {
         node_capacity: Some(NodeCapacityDeclaration {
             total_cpu_cores: 8.0,
             total_ram_mb: 16384,
-            total_disk_io_mbps: 500,
+            total_disk_storage_mb: 500,
         }),
         node_hostname: "worker-01".into(),
         node_os: "linux".into(),
@@ -37,7 +37,7 @@ fn enroll_request_round_trip() {
     let cap = decoded.node_capacity.unwrap();
     assert_eq!(cap.total_cpu_cores, 8.0);
     assert_eq!(cap.total_ram_mb, 16384);
-    assert_eq!(cap.total_disk_io_mbps, 500);
+    assert_eq!(cap.total_disk_storage_mb, 500);
 }
 
 #[test]

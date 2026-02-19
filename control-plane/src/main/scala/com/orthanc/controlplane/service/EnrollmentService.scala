@@ -38,7 +38,7 @@ class EnrollmentService(
       createdBy: UUID,
       requestedCpuCores: Double,
       requestedRamMb: Long,
-      requestedDiskIoMbps: Int,
+      requestedDiskStorageMb: Int,
       usageMode: String,
       maxUses: Int,
       expiresAt: Option[Instant]
@@ -80,7 +80,7 @@ class EnrollmentService(
             status = TokenStatus.Active.value,
             requestedCpuCores = requestedCpuCores,
             requestedRamMb = requestedRamMb,
-            requestedDiskIoMbps = requestedDiskIoMbps,
+            requestedDiskStorageMb = requestedDiskStorageMb,
             label = None,
             expiresAt = resolvedExpiry,
             createdBy = createdBy,
@@ -157,14 +157,14 @@ class EnrollmentService(
       existingReservations: ResourceEnvelope
   )
 
-  case class ResourceEnvelope(cpuCores: Double, ramMb: Long, diskIoMbps: Int)
+  case class ResourceEnvelope(cpuCores: Double, ramMb: Long, diskStorageMb: Int)
 
   /** Enroll a node using an enrollment token (FR-001 through FR-004). */
   def enrollNode(
       tokenSecret: String,
       cpuCores: Double,
       ramMb: Long,
-      diskIoMbps: Int,
+      diskStorageMb: Int,
       hostname: String,
       os: String,
       agentVersion: String,
@@ -188,7 +188,7 @@ class EnrollmentService(
                 projectId,
                 cpuCores,
                 ramMb,
-                diskIoMbps,
+                diskStorageMb,
                 hostname,
                 os,
                 agentVersion,
@@ -201,7 +201,7 @@ class EnrollmentService(
       projectId: UUID,
       cpuCores: Double,
       ramMb: Long,
-      diskIoMbps: Int,
+      diskStorageMb: Int,
       hostname: String,
       os: String,
       agentVersion: String,
@@ -214,7 +214,7 @@ class EnrollmentService(
       Left("Token has expired")
     else if cpuCores < token.requestedCpuCores ||
       ramMb < token.requestedRamMb ||
-      diskIoMbps < token.requestedDiskIoMbps
+      diskStorageMb < token.requestedDiskStorageMb
     then Left("Node capacity does not meet token resource requirements")
     else if !tokenRepository.incrementUsageCount(token.id) then
       tokenRepository.updateStatus(token.id, TokenStatus.Exhausted.value)
@@ -238,7 +238,7 @@ class EnrollmentService(
         status = RegistrationStatus.Active.value,
         reservedCpuCores = token.requestedCpuCores,
         reservedRamMb = token.requestedRamMb,
-        reservedDiskIoMbps = token.requestedDiskIoMbps,
+        reservedDiskStorageMb = token.requestedDiskStorageMb,
         nodeHostname = hostname,
         nodeOs = Some(os),
         nodeAgentVersion = Some(agentVersion),
@@ -292,12 +292,12 @@ class EnrollmentService(
           reservedResources = ResourceEnvelope(
             token.requestedCpuCores,
             token.requestedRamMb,
-            token.requestedDiskIoMbps
+            token.requestedDiskStorageMb
           ),
           existingReservations = ResourceEnvelope(
             aggregated.cpuCores,
             aggregated.ramMb,
-            aggregated.diskIoMbps
+            aggregated.diskStorageMb
           )
         )
       )

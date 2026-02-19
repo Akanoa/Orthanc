@@ -104,7 +104,7 @@ object TestDataFactory:
       status: String = "ACTIVE",
       requestedCpuCores: Int = 2,
       requestedRamMb: Long = 4096,
-      requestedDiskIoMbps: Int = 100,
+      requestedDiskStorageMb: Int = 100,
       label: Option[String] = None,
       expiresAt: Instant = Instant.now().plusSeconds(86400),
       id: UUID = UUID.randomUUID()
@@ -112,11 +112,11 @@ object TestDataFactory:
     val now = Instant.now()
     sql"""INSERT INTO enrollment_tokens (id, project_id, tenant_id, enrollment_scope,
             secret_hash, usage_mode, max_uses, usage_count, status, requested_cpu_cores,
-            requested_ram_mb, requested_disk_io_mbps, label, expires_at, created_by, created_at)
+            requested_ram_mb, requested_disk_storage_mb, label, expires_at, created_by, created_at)
           VALUES (${id.toString}::uuid, ${projectId.toString}::uuid,
                   ${tenantId.map(_.toString).orNull}::uuid, $enrollmentScope,
                   $secretHash, $usageMode, $maxUses, $usageCount, $status,
-                  $requestedCpuCores, $requestedRamMb, $requestedDiskIoMbps,
+                  $requestedCpuCores, $requestedRamMb, $requestedDiskStorageMb,
                   $label, $expiresAt, ${createdBy.toString}::uuid, $now)""".update
       .apply()
     EnrollmentToken(
@@ -131,7 +131,7 @@ object TestDataFactory:
       status,
       requestedCpuCores,
       requestedRamMb,
-      requestedDiskIoMbps,
+      requestedDiskStorageMb,
       label,
       expiresAt,
       createdBy,
@@ -146,7 +146,7 @@ object TestDataFactory:
       status: String = "ACTIVE",
       reservedCpuCores: Int = 2,
       reservedRamMb: Long = 4096,
-      reservedDiskIoMbps: Int = 100,
+      reservedDiskStorageMb: Int = 100,
       nodeHostname: String = "test-node",
       nodeOs: Option[String] = Some("Linux"),
       nodeAgentVersion: Option[String] = Some("0.1.0"),
@@ -155,12 +155,12 @@ object TestDataFactory:
     val now = Instant.now()
     sql"""INSERT INTO node_registrations (id, project_id, tenant_id, enrollment_scope,
             enrollment_token_id, status, reserved_cpu_cores, reserved_ram_mb,
-            reserved_disk_io_mbps, node_hostname, node_os, node_agent_version,
+            reserved_disk_storage_mb, node_hostname, node_os, node_agent_version,
             enrolled_at, created_at)
           VALUES (${id.toString}::uuid, ${projectId.toString}::uuid,
                   ${tenantId.map(_.toString).orNull}::uuid, $enrollmentScope,
                   ${enrollmentTokenId.toString}::uuid, $status, $reservedCpuCores,
-                  $reservedRamMb, $reservedDiskIoMbps, $nodeHostname,
+                  $reservedRamMb, $reservedDiskStorageMb, $nodeHostname,
                   ${nodeOs.orNull}, ${nodeAgentVersion.orNull}, $now, $now)""".update
       .apply()
     NodeRegistration(
@@ -172,7 +172,7 @@ object TestDataFactory:
       status,
       reservedCpuCores,
       reservedRamMb,
-      reservedDiskIoMbps,
+      reservedDiskStorageMb,
       nodeHostname,
       nodeOs,
       nodeAgentVersion,
@@ -221,7 +221,7 @@ object TestDataFactory:
     val dummyHash = Array.fill[Byte](32)(0)
     sql"""INSERT INTO enrollment_tokens (id, project_id, tenant_id, enrollment_scope,
             secret_hash, usage_mode, max_uses, usage_count, status,
-            requested_cpu_cores, requested_ram_mb, requested_disk_io_mbps,
+            requested_cpu_cores, requested_ram_mb, requested_disk_storage_mb,
             expires_at, created_by)
           VALUES (${tokenId.toString}::uuid, ${resolvedProjectId.toString}::uuid,
                   ${tenantId.toString}::uuid, $scope, $dummyHash,
@@ -232,7 +232,7 @@ object TestDataFactory:
     val mappedStatus = if status == "ENROLLED" then "ACTIVE" else status
     sql"""INSERT INTO node_registrations (id, project_id, tenant_id, enrollment_scope,
             enrollment_token_id, status, reserved_cpu_cores, reserved_ram_mb,
-            reserved_disk_io_mbps, node_hostname)
+            reserved_disk_storage_mb, node_hostname)
           VALUES (${id.toString}::uuid, ${resolvedProjectId.toString}::uuid,
                   ${tenantId.toString}::uuid, $scope, ${tokenId.toString}::uuid,
                   $mappedStatus, 0, 0, 0, 'compat-test-node')""".update.apply()

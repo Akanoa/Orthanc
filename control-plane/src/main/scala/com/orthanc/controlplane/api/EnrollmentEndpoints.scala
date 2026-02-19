@@ -25,7 +25,7 @@ final case class CreateEnrollmentTokenRequest(
     label: Option[String],
     requestedCpuCores: Option[Double],
     requestedRamMb: Option[Long],
-    requestedDiskIoMbps: Option[Int]
+    requestedDiskStorageMb: Option[Int]
 )
 object CreateEnrollmentTokenRequest:
   given Encoder[CreateEnrollmentTokenRequest] = deriveEncoder
@@ -63,7 +63,7 @@ final case class EnrolledNodeResponse(
     decommissionedAt: Option[Instant],
     nodeTotalReservedCpuCores: Double,
     nodeTotalReservedRamMb: Long,
-    nodeTotalReservedDiskIoMbps: Int
+    nodeTotalReservedDiskStorageMb: Int
 )
 object EnrolledNodeResponse:
   given Encoder[EnrolledNodeResponse] = deriveEncoder
@@ -116,7 +116,7 @@ class EnrollmentEndpoints(
                   req.label,
                   req.requestedCpuCores.getOrElse(0.0),
                   req.requestedRamMb.getOrElse(0L),
-                  req.requestedDiskIoMbps.getOrElse(0)
+                  req.requestedDiskStorageMb.getOrElse(0)
                 )
                 .left
                 .map(msg => ErrorResponse(500, "Internal Server Error", msg))
@@ -182,7 +182,7 @@ class EnrollmentEndpoints(
                   req.label,
                   req.requestedCpuCores.getOrElse(0.0),
                   req.requestedRamMb.getOrElse(0L),
-                  req.requestedDiskIoMbps.getOrElse(0)
+                  req.requestedDiskStorageMb.getOrElse(0)
                 )
                 .left
                 .map(msg => ErrorResponse(500, "Internal Server Error", msg))
@@ -292,7 +292,7 @@ class EnrollmentEndpoints(
                   decommissionedAt = n.decommissionedAt,
                   nodeTotalReservedCpuCores = total.cpuCores,
                   nodeTotalReservedRamMb = total.ramMb,
-                  nodeTotalReservedDiskIoMbps = total.diskIoMbps
+                  nodeTotalReservedDiskStorageMb = total.diskStorageMb
                 )
               )
           }
