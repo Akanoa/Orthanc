@@ -54,6 +54,12 @@ message HeartbeatRequest {
   // Each heartbeat is scoped to a specific project enrollment.
   // Authenticated by the project's mTLS certificate on the connection.
   string project_id = 8;
+
+  // Drain completion signal (feature 038-draining-decommission, FR-001, FR-005).
+  // Set to true by the node agent when it has no remaining tasks for the project
+  // and is ready to be decommissioned. Only meaningful when the node is in
+  // DRAINING state; ignored for ACTIVE/STALE nodes.
+  bool drain_complete = 9;
 }
 
 message HeartbeatResponse {
@@ -87,6 +93,11 @@ enum DirectiveType {
   // Triggers per-project drain: stop accepting new tasks for this project,
   // allow in-flight Uruks to complete, then disconnect the project connection.
   DIRECTIVE_UNENROLL_PROJECT = 4;
+
+  // Decommission confirmation (feature 038-draining-decommission, FR-003).
+  // Sent to nodes that have been decommissioned. The node agent MUST delete
+  // its credential directory for this project and stop heartbeating.
+  DIRECTIVE_DECOMMISSION_CONFIRMED = 5;
 }
 
 // --- Lifecycle Events ---

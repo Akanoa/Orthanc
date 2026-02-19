@@ -295,13 +295,22 @@ class EnrollmentService(
 
   // --- US4: Node Lifecycle ---
 
-  /** List enrolled nodes for a project. */
+  /** List enrolled nodes for a project.
+    * When no status filter is specified, DECOMMISSIONED nodes are excluded
+    * so they don't appear in the UI (feature 038, US2).
+    */
   def listEnrolledNodes(
       projectId: UUID,
       statusFilter: Option[String]
   ): Either[String, List[NodeRegistration]] =
     DB.readOnly { implicit session =>
-      Right(registrationRepository.listByProjectId(projectId, statusFilter))
+      statusFilter match
+        case Some(_) =>
+          Right(registrationRepository.listByProjectId(projectId, statusFilter))
+        case None =>
+          Right(registrationRepository.listByProjectIdExcluding(
+            projectId, RegistrationStatus.Decommissioned.value
+          ))
     }
 
   /** Unenroll a node (transition to DRAINING). */

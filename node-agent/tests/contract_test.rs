@@ -105,6 +105,7 @@ fn heartbeat_request_round_trip() {
         }),
         resource_usage: None,
         project_id: "project-uuid-1".into(),
+        drain_complete: false,
     };
 
     let mut buf = Vec::new();

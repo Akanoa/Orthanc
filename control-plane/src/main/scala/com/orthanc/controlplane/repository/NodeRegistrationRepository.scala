@@ -14,6 +14,15 @@ case class StalenessTransition(
     enrolledAt: Instant
 )
 
+/** Details of a DRAINING node auto-decommissioned by the sweep. */
+case class DrainingDecommissionTransition(
+    nodeId: UUID,
+    projectId: UUID,
+    tenantId: Option[UUID],
+    lastHeartbeatAt: Option[Instant],
+    enrolledAt: Instant
+)
+
 class NodeRegistrationRepository:
 
   def insert(registration: NodeRegistration)(using DBSession): Unit =
@@ -58,6 +67,16 @@ class NodeRegistrationRepository:
       .list
       .apply()
 
+  def listByProjectIdExcluding(projectId: UUID, excludeStatus: String)(using
+      DBSession
+  ): List[NodeRegistration] =
+    sql"""SELECT * FROM node_registrations
+          WHERE project_id = ${projectId.toString}::uuid AND status != $excludeStatus
+          ORDER BY enrolled_at DESC"""
+      .map(toNodeRegistration)
+      .list
+      .apply()
+
   def updateStatus(id: UUID, status: String)(using DBSession): Int =
     sql"""UPDATE node_registrations SET status = $status
           WHERE id = ${id.toString}::uuid""".update.apply()
@@ -98,6 +117,34 @@ class NodeRegistrationRepository:
         StalenessTransition(
           nodeId = UUID.fromString(rs.string("id")),
           projectId = UUID.fromString(rs.string("project_id")),
+          lastHeartbeatAt =
+            rs.timestampOpt("last_heartbeat_at").map(_.toInstant),
+          enrolledAt = rs
+            .timestampOpt("enrolled_at")
+            .map(_.toInstant)
+            .getOrElse(Instant.now())
+        )
+      }
+      .list
+      .apply()
+
+  def markDrainingAsDecommissioned(thresholdTime: Instant)(using
+      DBSession
+  ): List[DrainingDecommissionTransition] =
+    sql"""UPDATE node_registrations
+          SET status = 'DECOMMISSIONED', decommissioned_at = now()
+          WHERE status = 'DRAINING'
+            AND (
+              (last_heartbeat_at IS NOT NULL AND last_heartbeat_at < $thresholdTime)
+              OR
+              (last_heartbeat_at IS NULL AND enrolled_at < $thresholdTime)
+            )
+          RETURNING id, project_id, tenant_id, last_heartbeat_at, enrolled_at"""
+      .map { rs =>
+        DrainingDecommissionTransition(
+          nodeId = UUID.fromString(rs.string("id")),
+          projectId = UUID.fromString(rs.string("project_id")),
+          tenantId = rs.stringOpt("tenant_id").map(UUID.fromString),
           lastHeartbeatAt =
             rs.timestampOpt("last_heartbeat_at").map(_.toInstant),
           enrolledAt = rs
