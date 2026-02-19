@@ -145,12 +145,13 @@ function setupTokenCreation(app, projectId) {
         <div class="form-inline">
           <input type="text" id="tokenLabelInput" placeholder="Label (optional)" />
         </div>
-        <div class="form-inline" style="margin-top: 8px;">
-          <input type="number" id="tokenCpuInput" placeholder="CPU cores (e.g. 2.5)" step="0.25" min="0" style="width:140px" />
-          <input type="number" id="tokenRamInput" placeholder="RAM (MB)" step="1" min="0" style="width:120px" />
-          <input type="number" id="tokenDiskInput" placeholder="Disk I/O (MB/s)" step="1" min="0" style="width:140px" />
+        <div class="token-form-section-label">Reserved resources (optional)</div>
+        <div class="form-inline token-resource-row">
+          <input type="number" id="tokenCpuInput" placeholder="CPU cores (e.g. 2.5)" step="0.25" min="0" />
+          <input type="number" id="tokenRamInput" placeholder="RAM (MB)" step="1" min="0" />
+          <input type="number" id="tokenDiskInput" placeholder="Disk I/O (MB/s)" step="1" min="0" />
         </div>
-        <div class="form-inline" style="margin-top: 8px;">
+        <div class="form-inline">
           <button id="confirmCreateTokenBtn" class="primary">Create</button>
           <button id="cancelCreateTokenBtn">Cancel</button>
         </div>
