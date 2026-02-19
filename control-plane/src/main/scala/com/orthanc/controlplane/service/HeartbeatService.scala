@@ -5,7 +5,7 @@ import com.orthanc.controlplane.repository.NodeRegistrationRepository
 import com.typesafe.scalalogging.LazyLogging
 import scalikejdbc.*
 
-import java.time.Instant
+import java.time.{Duration, Instant}
 import java.util.UUID
 
 case class HeartbeatResult(
@@ -33,6 +33,32 @@ class HeartbeatService(
           reg.status match
             case s if s == RegistrationStatus.Decommissioned.value =>
               Left("Node is decommissioned")
+            case s if s == RegistrationStatus.Stale.value =>
+              // STALE → ACTIVE recovery: atomic status + heartbeat update (FR-003, FR-009)
+              registrationRepository.updateStatusAndHeartbeat(
+                nodeId,
+                RegistrationStatus.Active.value,
+                Instant.now()
+              )
+              val lastSeen = reg.lastHeartbeatAt.getOrElse(reg.enrolledAt)
+              val staleDuration = Duration.between(lastSeen, Instant.now())
+              val durationStr =
+                val s = staleDuration.getSeconds
+                if s < 60 then s"${s}s"
+                else if s < 3600 then s"${s / 60}m ${s % 60}s"
+                else s"${s / 3600}h ${(s % 3600) / 60}m"
+              logger.debug(
+                "Node {} in project {} transitioned STALE → ACTIVE (was stale for {})",
+                nodeId,
+                projectId,
+                durationStr
+              )
+              Right(
+                HeartbeatResult(
+                  acknowledged = true,
+                  directives = Nil
+                )
+              )
             case s if s == RegistrationStatus.Draining.value =>
               // Update heartbeat timestamp even for draining nodes
               registrationRepository.updateLastHeartbeat(nodeId, Instant.now())

@@ -6,6 +6,14 @@ import scalikejdbc.*
 import java.time.Instant
 import java.util.UUID
 
+/** Details of a node transitioned from ACTIVE to STALE by the sweep. */
+case class StalenessTransition(
+    nodeId: UUID,
+    projectId: UUID,
+    lastHeartbeatAt: Option[Instant],
+    enrolledAt: Instant
+)
+
 class NodeRegistrationRepository:
 
   def insert(registration: NodeRegistration)(using DBSession): Unit =
@@ -67,6 +75,39 @@ class NodeRegistrationRepository:
   def updateLastHeartbeat(id: UUID, timestamp: Instant)(using DBSession): Int =
     sql"""UPDATE node_registrations SET last_heartbeat_at = $timestamp
           WHERE id = ${id.toString}::uuid""".update.apply()
+
+  def updateStatusAndHeartbeat(id: UUID, status: String, heartbeatAt: Instant)(
+      using DBSession
+  ): Int =
+    sql"""UPDATE node_registrations SET status = $status, last_heartbeat_at = $heartbeatAt
+          WHERE id = ${id.toString}::uuid""".update.apply()
+
+  def markStaleNodes(thresholdTime: Instant)(using
+      DBSession
+  ): List[StalenessTransition] =
+    sql"""UPDATE node_registrations
+          SET status = 'STALE'
+          WHERE status = 'ACTIVE'
+            AND (
+              (last_heartbeat_at IS NOT NULL AND last_heartbeat_at < $thresholdTime)
+              OR
+              (last_heartbeat_at IS NULL AND enrolled_at < $thresholdTime)
+            )
+          RETURNING id, project_id, last_heartbeat_at, enrolled_at"""
+      .map { rs =>
+        StalenessTransition(
+          nodeId = UUID.fromString(rs.string("id")),
+          projectId = UUID.fromString(rs.string("project_id")),
+          lastHeartbeatAt =
+            rs.timestampOpt("last_heartbeat_at").map(_.toInstant),
+          enrolledAt = rs
+            .timestampOpt("enrolled_at")
+            .map(_.toInstant)
+            .getOrElse(Instant.now())
+        )
+      }
+      .list
+      .apply()
 
   private def toNodeRegistration(rs: WrappedResultSet): NodeRegistration =
     NodeRegistration(

@@ -59,11 +59,14 @@ import com.orthanc.controlplane.service.{
   HeartbeatService,
   MembershipService,
   ProjectService,
+  StalenessService,
   TenantService
 }
+import com.orthanc.controlplane.actor.StalenessSweepActor
 import com.orthanc.controlplane.config.AppConfig
 import com.orthanc.controlplane.model.HealthStatus
 import com.typesafe.scalalogging.LazyLogging
+import org.apache.pekko.cluster.typed.{ClusterSingleton, SingletonActor}
 import org.flywaydb.core.Flyway
 import scalikejdbc.{ConnectionPool, ConnectionPoolSettings}
 
@@ -176,6 +179,20 @@ object Main extends LazyLogging:
       auditRepository
     )
     val heartbeatService = HeartbeatService(nodeRegistrationRepository)
+
+    // Staleness sweep (Cluster Singleton — exactly one instance across all nodes)
+    val stalenessService = StalenessService(nodeRegistrationRepository)
+    ClusterSingleton(system).init(
+      SingletonActor(
+        StalenessSweepActor(stalenessService, config.staleness),
+        "staleness-sweep"
+      )
+    )
+    logger.info(
+      "Staleness sweep singleton initialized (threshold={}, interval={})",
+      config.staleness.threshold,
+      config.staleness.sweepInterval
+    )
 
     // gRPC services (pekko-grpc Power API — served on the same HTTP port)
     val grpcSessionInterceptor = GrpcSessionInterceptor(sessionManager)

@@ -315,7 +315,7 @@ class EnrollmentService(
       registrationRepository.findByIdAndProject(nodeId, projectId) match
         case None      => Left("Node not found in project")
         case Some(reg) =>
-          if reg.status != RegistrationStatus.Active.value then
+          if reg.status != RegistrationStatus.Active.value && reg.status != RegistrationStatus.Stale.value then
             Left(s"Cannot unenroll node in status ${reg.status}")
           else
             registrationRepository.updateStatus(

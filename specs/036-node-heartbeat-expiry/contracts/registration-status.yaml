@@ -1,0 +1,108 @@
+# Contract: RegistrationStatus enum extension for Node Heartbeat Expiry (036)
+# This is an additive, non-breaking change to the existing RegistrationStatus enum.
+# Version: node_enrollment.proto enum RegistrationStatus v2 (added STALE)
+
+# --- Proto Contract ---
+# File: proto/orthanc/enrollment/v1/node_enrollment.proto
+#
+# enum RegistrationStatus {
+#   REGISTRATION_STATUS_UNSPECIFIED = 0;
+#   REGISTRATION_STATUS_ACTIVE = 1;
+#   REGISTRATION_STATUS_DRAINING = 2;
+#   REGISTRATION_STATUS_DECOMMISSIONED = 3;
+#   REGISTRATION_STATUS_STALE = 4;          // NEW
+# }
+#
+# Backward compatibility: Existing clients that do not know about STALE
+# will see it as UNSPECIFIED (0) in proto3 default behavior. This is
+# acceptable because STALE nodes are still listed and queryable; the
+# client simply won't have a specific label for the status.
+
+# --- REST API Contract ---
+# Endpoint: GET /api/v1/projects/{project_id}/nodes
+# Response body: Array of EnrolledNodeResponse
+#
+# EnrolledNodeResponse.status field:
+#   Previously: "ACTIVE" | "DRAINING" | "DECOMMISSIONED"
+#   Now:        "ACTIVE" | "DRAINING" | "DECOMMISSIONED" | "STALE"
+#
+# This is a non-breaking change for REST consumers: the status field
+# is a string, and adding a new possible value does not break existing
+# JSON parsers (they will simply see a new string value).
+
+# --- OpenAPI Schema Update ---
+openapi: "3.0.3"
+info:
+  title: "Orthanc Control Plane — Node Status Extension"
+  version: "036"
+
+components:
+  schemas:
+    RegistrationStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - DRAINING
+        - DECOMMISSIONED
+        - STALE
+      description: |
+        Node registration status.
+        - ACTIVE: Node is enrolled and sending heartbeats within the staleness threshold.
+        - STALE: Node was ACTIVE but has not sent a heartbeat within the staleness threshold.
+        - DRAINING: Node is being gracefully unenrolled (operator-initiated).
+        - DECOMMISSIONED: Node has been permanently removed.
+
+    EnrolledNodeResponse:
+      type: object
+      properties:
+        nodeId:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        hostname:
+          type: string
+        status:
+          $ref: '#/components/schemas/RegistrationStatus'
+        reservedCpuCores:
+          type: integer
+        reservedRamMb:
+          type: integer
+          format: int64
+        agentVersion:
+          type: string
+          nullable: true
+        enrolledAt:
+          type: string
+          format: date-time
+        lastHeartbeatAt:
+          type: string
+          format: date-time
+          nullable: true
+        decommissionedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+# --- Heartbeat Recovery Contract ---
+# Endpoint: gRPC ObservabilityService.Heartbeat
+# Behavior change:
+#   Previously: STALE status did not exist; heartbeat for non-ACTIVE non-DRAINING
+#               nodes was not explicitly handled.
+#   Now:        When a STALE node sends a heartbeat:
+#               1. Status transitions to ACTIVE
+#               2. last_heartbeat_at is updated
+#               3. HeartbeatResponse.acknowledged = true
+#               4. No directives returned (node continues normally)
+#
+# This is a non-breaking change: the HeartbeatResponse message format
+# is unchanged. The node agent does not need modification.
+
+# --- No Node Agent Changes Required ---
+# The Rust node agent:
+# - Sends HeartbeatRequest with the same format (no new fields)
+# - Receives HeartbeatResponse with the same format (no new fields)
+# - Does not need to know about the STALE status
+# - Will simply continue sending heartbeats; the control plane handles
+#   the STALE → ACTIVE transition transparently
