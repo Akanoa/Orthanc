@@ -40,7 +40,7 @@ pub async fn run_enroll(
         node_capacity: Some(NodeCapacityDeclaration {
             total_cpu_cores: num_cpus(),
             total_ram_mb: total_ram_mb(),
-            total_disk_storage_mb: 0,
+            total_disk_storage_mb: total_disk_mb(),
         }),
         node_hostname: hostname.to_string(),
         node_os: std::env::consts::OS.to_string(),
@@ -91,6 +91,13 @@ fn total_ram_mb() -> u64 {
         sysinfo::RefreshKind::nothing().with_memory(sysinfo::MemoryRefreshKind::everything()),
     );
     sys.total_memory() / (1024 * 1024)
+}
+
+fn total_disk_mb() -> u32 {
+    use sysinfo::Disks;
+    let disks = Disks::new_with_refreshed_list();
+    let total_bytes: u64 = disks.list().iter().map(|d| d.total_space()).sum();
+    (total_bytes / (1024 * 1024)).min(u32::MAX as u64) as u32
 }
 
 /// Check whether the total reservations on this hostname exceed physical capacity.
