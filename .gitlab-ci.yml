@@ -286,8 +286,8 @@ e2e:enrollment:
         fi
         sleep 1
       done
-    # Run enrollment e2e test
-    - (cd e2e && npx playwright test enrollment.spec.ts)
+    # Run enrollment e2e tests (enrollment + unenroll RBAC)
+    - (cd e2e && npx playwright test enrollment.spec.ts unenroll-rbac.spec.ts)
   after_script:
     - kill $(jobs -p) 2>/dev/null || true
   artifacts:
