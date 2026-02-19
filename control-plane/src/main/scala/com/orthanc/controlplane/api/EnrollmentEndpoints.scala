@@ -21,7 +21,12 @@ import scala.concurrent.{ExecutionContext, Future}
 
 // --- Request / Response models ---
 
-final case class CreateEnrollmentTokenRequest(label: Option[String])
+final case class CreateEnrollmentTokenRequest(
+    label: Option[String],
+    requestedCpuCores: Option[Double],
+    requestedRamMb: Option[Long],
+    requestedDiskIoMbps: Option[Int]
+)
 object CreateEnrollmentTokenRequest:
   given Encoder[CreateEnrollmentTokenRequest] = deriveEncoder
   given Decoder[CreateEnrollmentTokenRequest] = deriveDecoder
@@ -108,7 +113,10 @@ class EnrollmentEndpoints(
                 .createTenantScopedToken(
                   membership.accountId,
                   tenantId,
-                  req.label
+                  req.label,
+                  req.requestedCpuCores.getOrElse(0.0),
+                  req.requestedRamMb.getOrElse(0L),
+                  req.requestedDiskIoMbps.getOrElse(0)
                 )
                 .left
                 .map(msg => ErrorResponse(500, "Internal Server Error", msg))
@@ -171,7 +179,10 @@ class EnrollmentEndpoints(
                   membership.accountId,
                   projectId,
                   project.tenantId,
-                  req.label
+                  req.label,
+                  req.requestedCpuCores.getOrElse(0.0),
+                  req.requestedRamMb.getOrElse(0L),
+                  req.requestedDiskIoMbps.getOrElse(0)
                 )
                 .left
                 .map(msg => ErrorResponse(500, "Internal Server Error", msg))

@@ -144,6 +144,13 @@ function setupTokenCreation(app, projectId) {
       <div class="token-form">
         <div class="form-inline">
           <input type="text" id="tokenLabelInput" placeholder="Label (optional)" />
+        </div>
+        <div class="form-inline" style="margin-top: 8px;">
+          <input type="number" id="tokenCpuInput" placeholder="CPU cores (e.g. 2.5)" step="0.25" min="0" style="width:140px" />
+          <input type="number" id="tokenRamInput" placeholder="RAM (MB)" step="1" min="0" style="width:120px" />
+          <input type="number" id="tokenDiskInput" placeholder="Disk I/O (MB/s)" step="1" min="0" style="width:140px" />
+        </div>
+        <div class="form-inline" style="margin-top: 8px;">
           <button id="confirmCreateTokenBtn" class="primary">Create</button>
           <button id="cancelCreateTokenBtn">Cancel</button>
         </div>
@@ -167,13 +174,20 @@ function setupTokenCreation(app, projectId) {
       .querySelector("#confirmCreateTokenBtn")
       .addEventListener("click", async () => {
         const label = app.querySelector("#tokenLabelInput").value.trim();
+        const cpuRaw = app.querySelector("#tokenCpuInput").value;
+        const ramRaw = app.querySelector("#tokenRamInput").value;
+        const diskRaw = app.querySelector("#tokenDiskInput").value;
         const errEl = app.querySelector("#token-error");
         errEl.textContent = "";
+
+        const requestedCpuCores = cpuRaw ? parseFloat(cpuRaw) : null;
+        const requestedRamMb = ramRaw ? parseInt(ramRaw, 10) : null;
+        const requestedDiskIoMbps = diskRaw ? parseInt(diskRaw, 10) : null;
 
         try {
           const result = await api.createProjectEnrollmentToken(
             projectId,
-            label,
+            { label, requestedCpuCores, requestedRamMb, requestedDiskIoMbps },
           );
           showTokenResult(app, result, btn);
         } catch (e) {
