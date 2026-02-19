@@ -92,6 +92,36 @@ class HeartbeatServiceSpec extends PostgresSpec:
       afterHb shouldBe defined
     }
 
+    "recover a STALE node to ACTIVE on heartbeat" in {
+      val (_, projectId, nodeId) = setupActiveNode()
+
+      // Set node to STALE
+      DB.autoCommit { implicit session =>
+        registrationRepository.updateStatus(
+          nodeId,
+          RegistrationStatus.Stale.value
+        )
+      }
+
+      val result = service.processHeartbeat(nodeId, projectId)
+
+      result.isRight shouldBe true
+      val heartbeat = result.toOption.get
+      heartbeat.acknowledged shouldBe true
+      heartbeat.directives shouldBe empty
+
+      // Verify DB shows ACTIVE and last_heartbeat_at is set
+      val (status, hbAt) = DB.readOnly { implicit session =>
+        sql"SELECT status, last_heartbeat_at FROM node_registrations WHERE id = ${nodeId.toString}::uuid"
+          .map(rs => (rs.string("status"), rs.timestampOpt("last_heartbeat_at")))
+          .single
+          .apply()
+          .get
+      }
+      status shouldBe "ACTIVE"
+      hbAt shouldBe defined
+    }
+
     "reject heartbeat for a decommissioned node" in {
       val (_, projectId, nodeId) = setupActiveNode()
 

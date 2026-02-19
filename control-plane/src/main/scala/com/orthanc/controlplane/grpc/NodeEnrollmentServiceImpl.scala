@@ -253,7 +253,8 @@ class NodeEnrollmentServiceImpl(
         case "DRAINING"       => RegistrationStatus.REGISTRATION_STATUS_DRAINING
         case "DECOMMISSIONED" =>
           RegistrationStatus.REGISTRATION_STATUS_DECOMMISSIONED
-        case _ => RegistrationStatus.REGISTRATION_STATUS_UNSPECIFIED,
+        case "STALE" => RegistrationStatus.REGISTRATION_STATUS_STALE
+        case _       => RegistrationStatus.REGISTRATION_STATUS_UNSPECIFIED,
       reservedResources = Some(
         ResourceEnvelopeRequest(
           cpuCores = reg.reservedCpuCores,

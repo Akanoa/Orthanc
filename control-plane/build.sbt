@@ -66,6 +66,9 @@ lazy val root = (project in file("."))
       "org.apache.pekko" %% "pekko-http" % PekkoHttpVersion,
       "org.apache.pekko" %% "pekko-http-cors" % PekkoHttpVersion,
 
+      // Pekko Cluster (Cluster Singleton for staleness sweep — feature 036)
+      "org.apache.pekko" %% "pekko-cluster-typed" % PekkoVersion,
+
       // pekko-discovery: pekko-grpc-runtime pulls 1.1.2 transitively;
       // pin to PekkoVersion to satisfy Pekko's same-version check.
       "org.apache.pekko" %% "pekko-discovery" % PekkoVersion,

@@ -7,6 +7,7 @@ enum RegistrationStatus(val value: String):
   case Active extends RegistrationStatus("ACTIVE")
   case Draining extends RegistrationStatus("DRAINING")
   case Decommissioned extends RegistrationStatus("DECOMMISSIONED")
+  case Stale extends RegistrationStatus("STALE")
 
 final case class NodeRegistration(
     id: UUID,

@@ -84,55 +84,7 @@ sbt test
 
 ## Configuration
 
-### Control Plane
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `ORTHANC_HTTP_HOST` | HTTP server bind address (serves both REST and gRPC) | `0.0.0.0` |
-| `ORTHANC_HTTP_PORT` | HTTP server port (serves both REST and gRPC) | `8080` |
-| `ORTHANC_SHUTDOWN_TIMEOUT` | Graceful shutdown timeout (seconds) | `30` |
-| `POSTGRESQL_ADDON_HOST` | PostgreSQL host | `localhost` |
-| `POSTGRESQL_ADDON_PORT` | PostgreSQL port | `5432` |
-| `POSTGRESQL_ADDON_DB` | PostgreSQL database name | `orthanc` |
-| `POSTGRESQL_ADDON_USER` | PostgreSQL user | `orthanc` |
-| `POSTGRESQL_ADDON_PASSWORD` | PostgreSQL password | `orthanc` |
-| `ORTHANC_WEBAUTHN_RP_ID` | WebAuthn Relying Party ID | `localhost` |
-| `ORTHANC_WEBAUTHN_RP_NAME` | WebAuthn Relying Party display name | `Orthanc` |
-| `ORTHANC_CA_KEY_PATH` | Path to CA private key PEM file | `./ca-key.pem` |
-| `ORTHANC_CA_CERT_PATH` | Path to CA certificate PEM file | `./ca-cert.pem` |
-| `ORTHANC_CA_KEY` | Inline CA private key PEM content (takes precedence over file path) | — |
-| `ORTHANC_CA_CERT` | Inline CA certificate PEM content (takes precedence over file path) | — |
-
-### Node Agent
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `ORTHANC_CONTROL_PLANE_URL` | gRPC URL of the control plane | — |
-| `ORTHANC_ENROLL_TOKEN` | Enrollment token for `enroll` command | — |
-| `ORTHANC_CA_CERT` | Inline CA certificate PEM content (takes precedence over `--ca-cert` file path) | — |
-| `ORTHANC_CREDENTIAL_DIR` | Directory for storing enrollment credentials | `~/.orthanc` |
-| `ORTHANC_HEALTH_PORT` | HTTP liveness probe port (for hosting provider health checks) | `8080` |
-| `ORTHANC_LOG_FORMAT` | Log output format (`text` or `json`) | `text` |
-| `ORTHANC_AGENT_BIN` | Path to the `orthanc-agent` binary | `orthanc-agent` |
-
-### Enrollment Entrypoint Script
-
-The script `node-agent/scripts/enrollment.sh` conditionally enrolls the node agent using environment variables. It is intended to run before the daemon starts (e.g., in a container entrypoint or init script):
-
-- If `ORTHANC_ENROLL_TOKEN` is set and non-empty, the script attempts enrollment via `orthanc-agent enroll`.
-- If `ORTHANC_ENROLL_TOKEN` is unset or empty, the script does nothing.
-- Enrollment failure is logged but does not cause a non-zero exit.
-
-```bash
-# Enroll the agent
-ORTHANC_ENROLL_TOKEN="tok_..." ORTHANC_CONTROL_PLANE_URL="https://..." enrollment.sh
-```
-
-Use in a container entrypoint before starting the daemon:
-
-```dockerfile
-RUN enrollment.sh && exec orthanc-agent run
-```
+See **[docs/configuration/environment-variables.md](docs/configuration/environment-variables.md)** for the full list of environment variables for both the control plane and node agent.
 
 ## Key Concepts
 
@@ -189,6 +141,7 @@ orthanc/
 ├── docs/
 │   ├── ADR/                    # 22 Architecture Decision Records
 │   ├── architecture/           # High-level architecture documentation
+│   ├── configuration/          # Environment variables and configuration reference
 │   ├── RFC/                    # Proposals under review
 │   ├── meta-analyze/           # Cross-ADR consistency analysis
 │   └── verification/           # TLA+ and Dafny specifications

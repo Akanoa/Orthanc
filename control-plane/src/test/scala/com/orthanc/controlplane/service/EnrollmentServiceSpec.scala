@@ -664,6 +664,74 @@ class EnrollmentServiceSpec extends PostgresSpec:
 
   "EnrollmentService.listEnrolledNodes" should {
 
+    "return STALE nodes when filtering by STALE status" in {
+      val (accountId, _, projectId) = setupProjectWithOwner()
+
+      val Right((_, rawSecret)) = service.createToken(
+        projectId,
+        accountId,
+        2,
+        4096,
+        100,
+        "MULTI_USE",
+        5,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      val Right(enrollment1) = service.enrollNode(
+        rawSecret, 4, 8192, 200, "node-1", "Linux", "0.1.0", stubCertIssuer
+      ): @unchecked
+      service.enrollNode(
+        rawSecret, 4, 8192, 200, "node-2", "Linux", "0.1.0", stubCertIssuer
+      )
+
+      // Set first node to STALE
+      DB.autoCommit { implicit session =>
+        registrationRepository.updateStatus(
+          enrollment1.nodeId,
+          RegistrationStatus.Stale.value
+        )
+      }
+
+      val staleOnly = service.listEnrolledNodes(projectId, Some("STALE"))
+      staleOnly.toOption.get.size shouldBe 1
+      staleOnly.toOption.get.head.id shouldBe enrollment1.nodeId
+    }
+
+    "return nodes of all statuses including STALE without filter" in {
+      val (accountId, _, projectId) = setupProjectWithOwner()
+
+      val Right((_, rawSecret)) = service.createToken(
+        projectId,
+        accountId,
+        2,
+        4096,
+        100,
+        "MULTI_USE",
+        5,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      val Right(enrollment1) = service.enrollNode(
+        rawSecret, 4, 8192, 200, "node-1", "Linux", "0.1.0", stubCertIssuer
+      ): @unchecked
+      service.enrollNode(
+        rawSecret, 4, 8192, 200, "node-2", "Linux", "0.1.0", stubCertIssuer
+      )
+
+      // Set first node to STALE
+      DB.autoCommit { implicit session =>
+        registrationRepository.updateStatus(
+          enrollment1.nodeId,
+          RegistrationStatus.Stale.value
+        )
+      }
+
+      val allNodes = service.listEnrolledNodes(projectId, None)
+      allNodes.toOption.get.size shouldBe 2
+      allNodes.toOption.get.map(_.status) should contain allOf ("ACTIVE", "STALE")
+    }
+
     "return all nodes for a project" in {
       val (accountId, _, projectId) = setupProjectWithOwner()
 
@@ -788,6 +856,56 @@ class EnrollmentServiceSpec extends PostgresSpec:
         enrollment.nodeId,
         projectId,
         "scaling down",
+        accountId
+      )
+      result shouldBe Right(())
+
+      val status = DB.readOnly { implicit session =>
+        sql"SELECT status FROM node_registrations WHERE id = ${enrollment.nodeId.toString}::uuid"
+          .map(_.string("status"))
+          .single
+          .apply()
+      }
+      status shouldBe Some("DRAINING")
+    }
+
+    "transition a STALE node to DRAINING" in {
+      val (accountId, _, projectId) = setupProjectWithOwner()
+
+      val Right((_, rawSecret)) = service.createToken(
+        projectId,
+        accountId,
+        2,
+        4096,
+        100,
+        "SINGLE_USE",
+        1,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      val Right(enrollment) = service.enrollNode(
+        rawSecret,
+        4,
+        8192,
+        200,
+        "stale-node",
+        "Linux",
+        "0.1.0",
+        stubCertIssuer
+      ): @unchecked
+
+      // Set node to STALE
+      DB.autoCommit { implicit session =>
+        registrationRepository.updateStatus(
+          enrollment.nodeId,
+          RegistrationStatus.Stale.value
+        )
+      }
+
+      val result = service.unenrollNode(
+        enrollment.nodeId,
+        projectId,
+        "removing stale node",
         accountId
       )
       result shouldBe Right(())
