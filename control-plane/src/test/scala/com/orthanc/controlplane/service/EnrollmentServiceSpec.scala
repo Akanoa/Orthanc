@@ -12,7 +12,9 @@ import scalikejdbc.*
 
 import java.security.MessageDigest
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.{Base64, UUID}
+import scala.concurrent.duration.*
 
 class EnrollmentServiceSpec extends PostgresSpec:
 
@@ -1080,6 +1082,62 @@ class EnrollmentServiceSpec extends PostgresSpec:
           .getOrElse(0L)
       }
       auditCount shouldBe 1L
+    }
+  }
+
+  // --- E2E: DECOMMISSIONED nodes hidden from UI ---
+
+  "Node lifecycle (e2e)" should {
+
+    "auto-decommissioned DRAINING nodes disappear from default listing" in {
+      val (accountId, _, projectId) = setupProjectWithOwner()
+      val stalenessService = StalenessService(registrationRepository, auditRepository)
+
+      // Create a multi-use token and enroll two nodes
+      val Right((_, rawSecret)) = service.createToken(
+        projectId, accountId, 2, 4096, 100, "MULTI_USE", 5,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      val Right(enrollment1) = service.enrollNode(
+        rawSecret, 4, 8192, 200, "node-alive", "Linux", "0.1.0", stubCertIssuer
+      ): @unchecked
+      val Right(enrollment2) = service.enrollNode(
+        rawSecret, 4, 8192, 200, "node-to-drain", "Linux", "0.1.0", stubCertIssuer
+      ): @unchecked
+
+      // Both visible initially
+      val before = service.listEnrolledNodes(projectId, None)
+      before.toOption.get.size shouldBe 2
+
+      // Unenroll second node → DRAINING
+      service.unenrollNode(enrollment2.nodeId, projectId, "scaling down", accountId)
+
+      // DRAINING nodes are still visible (not yet decommissioned)
+      val duringDrain = service.listEnrolledNodes(projectId, None)
+      duringDrain.toOption.get.size shouldBe 2
+
+      // Simulate the agent going silent: set last_heartbeat_at far in the past
+      val oldHeartbeat = Instant.now().minus(10, ChronoUnit.MINUTES)
+      DB.autoCommit { implicit session =>
+        sql"UPDATE node_registrations SET last_heartbeat_at = $oldHeartbeat WHERE id = ${enrollment2.nodeId.toString}::uuid"
+          .update.apply()
+      }
+
+      // Staleness sweep auto-decommissions the silent DRAINING node
+      val decommissioned = stalenessService.sweepDrainingNodes(5.minutes)
+      decommissioned shouldBe 1
+
+      // DECOMMISSIONED node no longer appears in the default listing (UI)
+      val afterSweep = service.listEnrolledNodes(projectId, None)
+      afterSweep.toOption.get.size shouldBe 1
+      afterSweep.toOption.get.head.id shouldBe enrollment1.nodeId
+      afterSweep.toOption.get.head.status shouldBe "ACTIVE"
+
+      // But can still be retrieved with an explicit DECOMMISSIONED filter
+      val decommOnly = service.listEnrolledNodes(projectId, Some("DECOMMISSIONED"))
+      decommOnly.toOption.get.size shouldBe 1
+      decommOnly.toOption.get.head.id shouldBe enrollment2.nodeId
     }
   }
 
