@@ -36,7 +36,8 @@ final case class CaConfig(
 
 final case class StalenessConfig(
     threshold: FiniteDuration,
-    sweepInterval: FiniteDuration
+    sweepInterval: FiniteDuration,
+    drainingDecommissionThreshold: FiniteDuration
 )
 
 final case class AppConfig(
@@ -88,6 +89,7 @@ object AppConfig extends LazyLogging:
       ),
       staleness = StalenessConfig(
         threshold = orthanc.getDuration("staleness.threshold").toMillis.millis,
-        sweepInterval = orthanc.getDuration("staleness.sweep-interval").toMillis.millis
+        sweepInterval = orthanc.getDuration("staleness.sweep-interval").toMillis.millis,
+        drainingDecommissionThreshold = orthanc.getDuration("staleness.draining-decommission-threshold").toMillis.millis
       )
     )
