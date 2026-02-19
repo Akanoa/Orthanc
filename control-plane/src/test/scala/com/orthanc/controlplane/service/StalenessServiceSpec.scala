@@ -1,7 +1,7 @@
 package com.orthanc.controlplane.service
 
 import com.orthanc.controlplane.model.RegistrationStatus
-import com.orthanc.controlplane.repository.NodeRegistrationRepository
+import com.orthanc.controlplane.repository.{AuditRepository, NodeRegistrationRepository}
 import com.orthanc.controlplane.test.{PostgresSpec, TestDataFactory}
 import scalikejdbc.*
 
@@ -13,7 +13,8 @@ import scala.concurrent.duration.*
 class StalenessServiceSpec extends PostgresSpec:
 
   private val registrationRepository = NodeRegistrationRepository()
-  private val service = StalenessService(registrationRepository)
+  private val auditRepository = AuditRepository()
+  private val service = StalenessService(registrationRepository, auditRepository)
   private val threshold = 5.minutes
 
   "StalenessService.sweepStaleNodes" should {
@@ -153,6 +154,161 @@ class StalenessServiceSpec extends PostgresSpec:
           .map(rs => rs.string("status")).list.apply()
       }
       statuses should contain only "STALE"
+    }
+  }
+
+  "StalenessService.sweepDrainingNodes" should {
+
+    "decommission DRAINING nodes with last_heartbeat_at older than threshold" in {
+      val (_, projectId, nodeId) = setupActiveNode()
+
+      val oldHeartbeat = Instant.now().minus(10, ChronoUnit.MINUTES)
+      DB.autoCommit { implicit session =>
+        sql"UPDATE node_registrations SET last_heartbeat_at = $oldHeartbeat, status = 'DRAINING' WHERE id = ${nodeId.toString}::uuid"
+          .update.apply()
+      }
+
+      val count = service.sweepDrainingNodes(threshold)
+      count shouldBe 1
+
+      val (status, decommAt) = DB.readOnly { implicit session =>
+        sql"SELECT status, decommissioned_at FROM node_registrations WHERE id = ${nodeId.toString}::uuid"
+          .map(rs => (rs.string("status"), rs.timestampOpt("decommissioned_at")))
+          .single.apply().get
+      }
+      status shouldBe "DECOMMISSIONED"
+      decommAt shouldBe defined
+    }
+
+    "not decommission DRAINING nodes with recent heartbeat" in {
+      val (_, projectId, nodeId) = setupActiveNode()
+
+      val recentHeartbeat = Instant.now().minus(2, ChronoUnit.MINUTES)
+      DB.autoCommit { implicit session =>
+        sql"UPDATE node_registrations SET last_heartbeat_at = $recentHeartbeat, status = 'DRAINING' WHERE id = ${nodeId.toString}::uuid"
+          .update.apply()
+      }
+
+      val count = service.sweepDrainingNodes(threshold)
+      count shouldBe 0
+
+      val status = DB.readOnly { implicit session =>
+        sql"SELECT status FROM node_registrations WHERE id = ${nodeId.toString}::uuid"
+          .map(_.string("status")).single.apply()
+      }
+      status shouldBe Some("DRAINING")
+    }
+
+    "not decommission ACTIVE nodes" in {
+      val (_, projectId, nodeId) = setupActiveNode()
+
+      val oldHeartbeat = Instant.now().minus(10, ChronoUnit.MINUTES)
+      DB.autoCommit { implicit session =>
+        sql"UPDATE node_registrations SET last_heartbeat_at = $oldHeartbeat WHERE id = ${nodeId.toString}::uuid"
+          .update.apply()
+      }
+
+      val count = service.sweepDrainingNodes(threshold)
+      count shouldBe 0
+
+      val status = DB.readOnly { implicit session =>
+        sql"SELECT status FROM node_registrations WHERE id = ${nodeId.toString}::uuid"
+          .map(_.string("status")).single.apply()
+      }
+      status shouldBe Some("ACTIVE")
+    }
+
+    "decommission DRAINING nodes with NULL last_heartbeat_at and old enrolled_at" in {
+      val (_, projectId, nodeId) = setupActiveNode()
+
+      val oldEnrolledAt = Instant.now().minus(10, ChronoUnit.MINUTES)
+      DB.autoCommit { implicit session =>
+        sql"UPDATE node_registrations SET enrolled_at = $oldEnrolledAt, last_heartbeat_at = NULL, status = 'DRAINING' WHERE id = ${nodeId.toString}::uuid"
+          .update.apply()
+      }
+
+      val count = service.sweepDrainingNodes(threshold)
+      count shouldBe 1
+
+      val status = DB.readOnly { implicit session =>
+        sql"SELECT status FROM node_registrations WHERE id = ${nodeId.toString}::uuid"
+          .map(_.string("status")).single.apply()
+      }
+      status shouldBe Some("DECOMMISSIONED")
+    }
+
+    "not decommission DRAINING nodes with NULL last_heartbeat_at and recent enrolled_at" in {
+      val (_, projectId, nodeId) = setupActiveNode()
+
+      DB.autoCommit { implicit session =>
+        sql"UPDATE node_registrations SET status = 'DRAINING' WHERE id = ${nodeId.toString}::uuid"
+          .update.apply()
+      }
+
+      val count = service.sweepDrainingNodes(threshold)
+      count shouldBe 0
+
+      val status = DB.readOnly { implicit session =>
+        sql"SELECT status FROM node_registrations WHERE id = ${nodeId.toString}::uuid"
+          .map(_.string("status")).single.apply()
+      }
+      status shouldBe Some("DRAINING")
+    }
+
+    "create audit entry for each auto-decommissioned node" in {
+      val (_, projectId, nodeId) = setupActiveNode()
+
+      val oldHeartbeat = Instant.now().minus(10, ChronoUnit.MINUTES)
+      DB.autoCommit { implicit session =>
+        sql"UPDATE node_registrations SET last_heartbeat_at = $oldHeartbeat, status = 'DRAINING' WHERE id = ${nodeId.toString}::uuid"
+          .update.apply()
+      }
+
+      service.sweepDrainingNodes(threshold)
+
+      val auditEntries = DB.readOnly { implicit session =>
+        sql"SELECT action, details FROM audit_entries WHERE resource_id = ${nodeId.toString}::uuid AND action = 'NODE_DECOMMISSIONED'"
+          .map(rs => (rs.string("action"), rs.stringOpt("details")))
+          .list.apply()
+      }
+      auditEntries should have size 1
+      auditEntries.head._1 shouldBe "NODE_DECOMMISSIONED"
+      auditEntries.head._2.get should include("auto_decommission_silent")
+    }
+
+    "handle multiple DRAINING nodes in one sweep" in {
+      val (_, _, nodeId1) = setupActiveNode()
+      val (_, _, nodeId2) = setupActiveNode()
+
+      val oldHeartbeat = Instant.now().minus(10, ChronoUnit.MINUTES)
+      DB.autoCommit { implicit session =>
+        sql"UPDATE node_registrations SET last_heartbeat_at = $oldHeartbeat, status = 'DRAINING' WHERE id = ${nodeId1.toString}::uuid"
+          .update.apply()
+        sql"UPDATE node_registrations SET last_heartbeat_at = $oldHeartbeat, status = 'DRAINING' WHERE id = ${nodeId2.toString}::uuid"
+          .update.apply()
+      }
+
+      val count = service.sweepDrainingNodes(threshold)
+      count shouldBe 2
+
+      val statuses = DB.readOnly { implicit session =>
+        sql"SELECT status FROM node_registrations WHERE id IN (${nodeId1.toString}::uuid, ${nodeId2.toString}::uuid)"
+          .map(_.string("status")).list.apply()
+      }
+      statuses should contain only "DECOMMISSIONED"
+    }
+
+    "not decommission already-DECOMMISSIONED nodes" in {
+      val (_, projectId, nodeId) = setupActiveNode()
+
+      val oldHeartbeat = Instant.now().minus(10, ChronoUnit.MINUTES)
+      DB.autoCommit { implicit session =>
+        sql"UPDATE node_registrations SET last_heartbeat_at = $oldHeartbeat, status = 'DECOMMISSIONED', decommissioned_at = now() WHERE id = ${nodeId.toString}::uuid"
+          .update.apply()
+      }
+
+      val count = service.sweepDrainingNodes(threshold)
+      count shouldBe 0
     }
   }
 

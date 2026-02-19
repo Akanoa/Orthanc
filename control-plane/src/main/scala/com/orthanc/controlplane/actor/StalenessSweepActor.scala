@@ -27,9 +27,12 @@ object StalenessSweepActor extends LazyLogging:
           Behaviors.receiveMessage {
             case Tick =>
               try
-                val count = stalenessService.sweepStaleNodes(config.threshold)
-                if count > 0 then
-                  logger.debug("Staleness sweep completed: {} node(s) marked STALE", count)
+                val staleCount = stalenessService.sweepStaleNodes(config.threshold)
+                if staleCount > 0 then
+                  logger.debug("Staleness sweep completed: {} node(s) marked STALE", staleCount)
+                val decommissionedCount = stalenessService.sweepDrainingNodes(config.drainingDecommissionThreshold)
+                if decommissionedCount > 0 then
+                  logger.debug("Draining sweep completed: {} node(s) auto-decommissioned", decommissionedCount)
               catch
                 case ex: Exception =>
                   logger.error("Staleness sweep failed", ex)

@@ -178,10 +178,10 @@ object Main extends LazyLogging:
       nodeCredentialRepository,
       auditRepository
     )
-    val heartbeatService = HeartbeatService(nodeRegistrationRepository)
+    val heartbeatService = HeartbeatService(nodeRegistrationRepository, auditRepository)
 
     // Staleness sweep (Cluster Singleton — exactly one instance across all nodes)
-    val stalenessService = StalenessService(nodeRegistrationRepository)
+    val stalenessService = StalenessService(nodeRegistrationRepository, auditRepository)
     ClusterSingleton(system).init(
       SingletonActor(
         StalenessSweepActor(stalenessService, config.staleness),
@@ -189,8 +189,9 @@ object Main extends LazyLogging:
       )
     )
     logger.info(
-      "Staleness sweep singleton initialized (threshold={}, interval={})",
+      "Staleness sweep singleton initialized (threshold={}, draining-decommission-threshold={}, interval={})",
       config.staleness.threshold,
+      config.staleness.drainingDecommissionThreshold,
       config.staleness.sweepInterval
     )
 

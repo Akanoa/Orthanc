@@ -131,6 +131,69 @@ fn empty_directive_id_not_deduplicated() {
     assert!(!seen.contains(""));
 }
 
+#[test]
+fn decommission_confirmed_returns_decommissioned() {
+    let resp = response_with_directives(vec![directive(
+        DirectiveType::DirectiveDecommissionConfirmed,
+        "d4",
+        "fully drained",
+    )]);
+    let mut seen = HashSet::new();
+    assert_eq!(
+        process_directives(&resp, &mut seen),
+        HeartbeatAction::Decommissioned
+    );
+}
+
+#[test]
+fn decommission_takes_priority_over_unenroll() {
+    let resp = response_with_directives(vec![
+        directive(DirectiveType::DirectiveUnenrollProject, "d1", "removed"),
+        directive(
+            DirectiveType::DirectiveDecommissionConfirmed,
+            "d2",
+            "fully drained",
+        ),
+    ]);
+    let mut seen = HashSet::new();
+    assert_eq!(
+        process_directives(&resp, &mut seen),
+        HeartbeatAction::Decommissioned
+    );
+}
+
+#[test]
+fn drain_takes_priority_over_decommission() {
+    let resp = response_with_directives(vec![
+        directive(
+            DirectiveType::DirectiveDecommissionConfirmed,
+            "d1",
+            "fully drained",
+        ),
+        directive(DirectiveType::DirectiveDrainNode, "d2", "maintenance"),
+    ]);
+    let mut seen = HashSet::new();
+    assert_eq!(
+        process_directives(&resp, &mut seen),
+        HeartbeatAction::Shutdown
+    );
+}
+
+#[test]
+fn unenroll_still_returns_unenroll() {
+    // Non-regression: DIRECTIVE_UNENROLL_PROJECT still returns Unenroll
+    let resp = response_with_directives(vec![directive(
+        DirectiveType::DirectiveUnenrollProject,
+        "d5",
+        "removed from project",
+    )]);
+    let mut seen = HashSet::new();
+    assert_eq!(
+        process_directives(&resp, &mut seen),
+        HeartbeatAction::Unenroll
+    );
+}
+
 // --- backoff_duration ---
 
 #[test]
