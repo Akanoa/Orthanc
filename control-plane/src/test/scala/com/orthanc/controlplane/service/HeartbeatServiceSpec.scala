@@ -1,7 +1,7 @@
 package com.orthanc.controlplane.service
 
 import com.orthanc.controlplane.model.RegistrationStatus
-import com.orthanc.controlplane.repository.NodeRegistrationRepository
+import com.orthanc.controlplane.repository.{AuditRepository, NodeRegistrationRepository}
 import com.orthanc.controlplane.test.{PostgresSpec, TestDataFactory}
 import scalikejdbc.*
 
@@ -10,7 +10,8 @@ import java.util.UUID
 class HeartbeatServiceSpec extends PostgresSpec:
 
   private val registrationRepository = NodeRegistrationRepository()
-  private val service = HeartbeatService(registrationRepository)
+  private val auditRepository = AuditRepository()
+  private val service = HeartbeatService(registrationRepository, auditRepository)
 
   "HeartbeatService.processHeartbeat" should {
 
@@ -122,7 +123,7 @@ class HeartbeatServiceSpec extends PostgresSpec:
       hbAt shouldBe defined
     }
 
-    "reject heartbeat for a decommissioned node" in {
+    "return decommission-confirmed directive for a decommissioned node (idempotent)" in {
       val (_, projectId, nodeId) = setupActiveNode()
 
       DB.autoCommit { implicit session =>
@@ -133,7 +134,12 @@ class HeartbeatServiceSpec extends PostgresSpec:
       }
 
       val result = service.processHeartbeat(nodeId, projectId)
-      result shouldBe Left("Node is decommissioned")
+
+      result.isRight shouldBe true
+      val heartbeat = result.toOption.get
+      heartbeat.acknowledged shouldBe true
+      heartbeat.directives should have size 1
+      heartbeat.directives.head shouldBe a[HeartbeatDirective.DecommissionConfirmed]
     }
 
     "reject heartbeat for a non-existent node" in {
@@ -148,6 +154,109 @@ class HeartbeatServiceSpec extends PostgresSpec:
 
       val result = service.processHeartbeat(nodeId, wrongProjectId)
       result shouldBe Left("Node not found in project")
+    }
+
+    "transition DRAINING → DECOMMISSIONED when drain_complete is true" in {
+      val (_, projectId, nodeId) = setupActiveNode()
+
+      // Set node to DRAINING
+      DB.autoCommit { implicit session =>
+        registrationRepository.updateStatus(
+          nodeId,
+          RegistrationStatus.Draining.value
+        )
+      }
+
+      val result = service.processHeartbeat(nodeId, projectId, drainComplete = true)
+
+      result.isRight shouldBe true
+      val heartbeat = result.toOption.get
+      heartbeat.acknowledged shouldBe true
+      heartbeat.directives should have size 1
+      heartbeat.directives.head shouldBe a[HeartbeatDirective.DecommissionConfirmed]
+
+      // Verify DB shows DECOMMISSIONED with decommissioned_at set
+      val (status, decommAt) = DB.readOnly { implicit session =>
+        sql"SELECT status, decommissioned_at FROM node_registrations WHERE id = ${nodeId.toString}::uuid"
+          .map(rs => (rs.string("status"), rs.timestampOpt("decommissioned_at")))
+          .single
+          .apply()
+          .get
+      }
+      status shouldBe "DECOMMISSIONED"
+      decommAt shouldBe defined
+    }
+
+    "create audit entry when transitioning DRAINING → DECOMMISSIONED" in {
+      val (_, projectId, nodeId) = setupActiveNode()
+
+      DB.autoCommit { implicit session =>
+        registrationRepository.updateStatus(
+          nodeId,
+          RegistrationStatus.Draining.value
+        )
+      }
+
+      service.processHeartbeat(nodeId, projectId, drainComplete = true)
+
+      // Verify audit entry was created
+      val auditEntries = DB.readOnly { implicit session =>
+        sql"SELECT action, resource_id FROM audit_entries WHERE resource_id = ${nodeId.toString}::uuid AND action = 'NODE_DECOMMISSIONED'"
+          .map(rs => (rs.string("action"), rs.string("resource_id")))
+          .list
+          .apply()
+      }
+      auditEntries should have size 1
+      auditEntries.head._1 shouldBe "NODE_DECOMMISSIONED"
+    }
+
+    "keep DRAINING status when drain_complete is false" in {
+      val (_, projectId, nodeId) = setupActiveNode()
+
+      DB.autoCommit { implicit session =>
+        registrationRepository.updateStatus(
+          nodeId,
+          RegistrationStatus.Draining.value
+        )
+      }
+
+      val result = service.processHeartbeat(nodeId, projectId, drainComplete = false)
+
+      result.isRight shouldBe true
+      val heartbeat = result.toOption.get
+      heartbeat.directives should have size 1
+      heartbeat.directives.head shouldBe a[HeartbeatDirective.UnenrollProject]
+
+      // Verify DB still shows DRAINING
+      val status = DB.readOnly { implicit session =>
+        sql"SELECT status FROM node_registrations WHERE id = ${nodeId.toString}::uuid"
+          .map(_.string("status"))
+          .single
+          .apply()
+          .get
+      }
+      status shouldBe "DRAINING"
+    }
+
+    "ignore drain_complete for ACTIVE nodes" in {
+      val (_, projectId, nodeId) = setupActiveNode()
+
+      val result = service.processHeartbeat(nodeId, projectId, drainComplete = true)
+
+      result.isRight shouldBe true
+      val heartbeat = result.toOption.get
+      heartbeat.acknowledged shouldBe true
+      heartbeat.directives shouldBe empty
+
+      // Verify DB still shows ACTIVE
+      val status = DB.readOnly { implicit session =>
+        sql"SELECT status FROM node_registrations WHERE id = ${nodeId.toString}::uuid"
+          .map(_.string("status"))
+          .single
+          .apply()
+          .get
+      }
+      status shouldBe "ACTIVE"
     }
   }
 
@@ -169,6 +278,7 @@ class HeartbeatServiceSpec extends PostgresSpec:
       TestDataFactory.createNodeRegistration(
         projectId = project.id,
         enrollmentTokenId = token.id,
+        tenantId = Some(tenant.id),
         id = nodeId
       )
       (tenant.id, project.id)

@@ -58,6 +58,16 @@ class NodeRegistrationRepository:
       .list
       .apply()
 
+  def listByProjectIdExcluding(projectId: UUID, excludeStatus: String)(using
+      DBSession
+  ): List[NodeRegistration] =
+    sql"""SELECT * FROM node_registrations
+          WHERE project_id = ${projectId.toString}::uuid AND status != $excludeStatus
+          ORDER BY enrolled_at DESC"""
+      .map(toNodeRegistration)
+      .list
+      .apply()
+
   def updateStatus(id: UUID, status: String)(using DBSession): Int =
     sql"""UPDATE node_registrations SET status = $status
           WHERE id = ${id.toString}::uuid""".update.apply()

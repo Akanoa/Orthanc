@@ -28,7 +28,7 @@ class HeartbeatServiceImpl(
       val nodeId = UUID.fromString(request.nodeId)
       val projectId = UUID.fromString(request.projectId)
 
-      heartbeatService.processHeartbeat(nodeId, projectId) match
+      heartbeatService.processHeartbeat(nodeId, projectId, request.drainComplete) match
         case Right(result) =>
           val directives = result.directives.map { d =>
             d match
@@ -36,6 +36,11 @@ class HeartbeatServiceImpl(
                 Directive(
                   `type` = DirectiveType.DIRECTIVE_UNENROLL_PROJECT,
                   reason = s"Node unenrolled from project $pid"
+                )
+              case HeartbeatDirective.DecommissionConfirmed(pid) =>
+                Directive(
+                  `type` = DirectiveType.DIRECTIVE_DECOMMISSION_CONFIRMED,
+                  reason = s"Node decommissioned from project $pid"
                 )
           }
           HeartbeatResponse(

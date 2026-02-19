@@ -18,6 +18,7 @@ pub enum HeartbeatAction {
     Continue,
     Shutdown,
     Unenroll,
+    Decommissioned,
 }
 
 /// Extract the action to take from heartbeat response directives.
@@ -54,9 +55,19 @@ pub fn process_directives(
                     reason = %directive.reason,
                     "received UNENROLL_PROJECT directive"
                 );
-                // Unenroll takes priority over continue but not over shutdown
+                // Unenroll takes priority over continue but not over shutdown/decommissioned
                 if action == HeartbeatAction::Continue {
                     action = HeartbeatAction::Unenroll;
+                }
+            }
+            DirectiveType::DirectiveDecommissionConfirmed => {
+                tracing::info!(
+                    reason = %directive.reason,
+                    "received DECOMMISSION_CONFIRMED directive"
+                );
+                // Decommissioned takes priority over unenroll/continue but not over shutdown
+                if action != HeartbeatAction::Shutdown {
+                    action = HeartbeatAction::Decommissioned;
                 }
             }
             DirectiveType::DirectiveCancelTask => {
@@ -106,6 +117,7 @@ async fn heartbeat_loop(
     let node_id = credential.metadata.node_id;
     let mut seen_directives: HashSet<String> = HashSet::new();
     let mut retry_count: u32 = 0;
+    let mut draining = false;
 
     tracing::info!(
         project_id = %project_id,
@@ -143,6 +155,7 @@ async fn heartbeat_loop(
             timestamp: Some(prost_types::Timestamp::from(std::time::SystemTime::now())),
             resource_usage: None,
             project_id: project_id.to_string(),
+            drain_complete: draining,
         };
 
         match client.heartbeat(request).await {
@@ -172,7 +185,13 @@ async fn heartbeat_loop(
                         break;
                     }
                     HeartbeatAction::Unenroll => {
-                        tracing::info!(project_id = %project_id, "unenrolling project, stopping heartbeat");
+                        // Enter draining state — next heartbeat will signal drain_complete=true
+                        // (since this agent has no running tasks, drain is immediate)
+                        tracing::info!(project_id = %project_id, "unenrolling project, entering draining state");
+                        draining = true;
+                    }
+                    HeartbeatAction::Decommissioned => {
+                        tracing::info!(project_id = %project_id, "decommission confirmed, removing credentials");
                         credential_store.remove(project_id);
                         break;
                     }

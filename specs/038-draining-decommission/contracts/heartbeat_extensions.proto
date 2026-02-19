@@ -1,0 +1,40 @@
+// Contract specification for feature 038-draining-decommission
+// This file documents the protocol changes, NOT a standalone proto file.
+// The actual changes are applied to proto/orthanc/uruk/v1/uruk_observability.proto
+
+syntax = "proto3";
+
+// === CHANGE 1: HeartbeatRequest — add drain_complete field ===
+//
+// In message HeartbeatRequest, add:
+//
+//   // Drain completion signal (feature 038-draining-decommission, FR-001, FR-005).
+//   // Set to true by the node agent when it has no remaining tasks for the project
+//   // and is ready to be decommissioned. Only meaningful when the node is in
+//   // DRAINING state; ignored for ACTIVE/STALE nodes.
+//   bool drain_complete = 9;
+
+// === CHANGE 2: DirectiveType — add DIRECTIVE_DECOMMISSION_CONFIRMED ===
+//
+// In enum DirectiveType, add:
+//
+//   // Decommission confirmation (feature 038-draining-decommission, FR-003).
+//   // Sent to nodes that have been decommissioned. The node agent MUST delete
+//   // its credential directory for this project and stop heartbeating.
+//   DIRECTIVE_DECOMMISSION_CONFIRMED = 5;
+
+// === Backward Compatibility ===
+//
+// - HeartbeatRequest field 9 (drain_complete): Default value is false.
+//   Old agents that do not set this field will never trigger the DRAINING →
+//   DECOMMISSIONED transition. They will continue receiving DIRECTIVE_UNENROLL_PROJECT
+//   on each heartbeat as before. This is safe — the control plane simply does not
+//   transition them until they upgrade and report drain_complete.
+//
+// - DirectiveType value 5: Old agents that do not recognize this directive type
+//   will hit the default/unknown branch in process_directives() and log a debug
+//   message. They will NOT delete credentials or stop heartbeating. On the next
+//   heartbeat, the control plane will send the directive again. Eventually the
+//   agent will be upgraded or the node will go stale.
+//
+// No breaking changes to existing clients.

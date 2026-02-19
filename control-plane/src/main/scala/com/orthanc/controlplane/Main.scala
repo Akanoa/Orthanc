@@ -178,7 +178,7 @@ object Main extends LazyLogging:
       nodeCredentialRepository,
       auditRepository
     )
-    val heartbeatService = HeartbeatService(nodeRegistrationRepository)
+    val heartbeatService = HeartbeatService(nodeRegistrationRepository, auditRepository)
 
     // Staleness sweep (Cluster Singleton — exactly one instance across all nodes)
     val stalenessService = StalenessService(nodeRegistrationRepository)

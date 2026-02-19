@@ -772,6 +772,76 @@ class EnrollmentServiceSpec extends PostgresSpec:
       result.toOption.get.size shouldBe 2
     }
 
+    "exclude DECOMMISSIONED nodes by default (no filter)" in {
+      val (accountId, _, projectId) = setupProjectWithOwner()
+
+      val Right((_, rawSecret)) = service.createToken(
+        projectId,
+        accountId,
+        2,
+        4096,
+        100,
+        "MULTI_USE",
+        5,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      val Right(enrollment1) = service.enrollNode(
+        rawSecret, 4, 8192, 200, "node-1", "Linux", "0.1.0", stubCertIssuer
+      ): @unchecked
+      service.enrollNode(
+        rawSecret, 4, 8192, 200, "node-2", "Linux", "0.1.0", stubCertIssuer
+      )
+
+      // Set first node to DECOMMISSIONED
+      DB.autoCommit { implicit session =>
+        registrationRepository.updateStatus(
+          enrollment1.nodeId,
+          RegistrationStatus.Decommissioned.value
+        )
+      }
+
+      val result = service.listEnrolledNodes(projectId, None)
+      result.isRight shouldBe true
+      result.toOption.get.size shouldBe 1
+      result.toOption.get.head.status shouldBe "ACTIVE"
+    }
+
+    "return DECOMMISSIONED nodes when explicitly filtered" in {
+      val (accountId, _, projectId) = setupProjectWithOwner()
+
+      val Right((_, rawSecret)) = service.createToken(
+        projectId,
+        accountId,
+        2,
+        4096,
+        100,
+        "MULTI_USE",
+        5,
+        Some(Instant.now().plusSeconds(3600))
+      ): @unchecked
+
+      val Right(enrollment1) = service.enrollNode(
+        rawSecret, 4, 8192, 200, "node-1", "Linux", "0.1.0", stubCertIssuer
+      ): @unchecked
+      service.enrollNode(
+        rawSecret, 4, 8192, 200, "node-2", "Linux", "0.1.0", stubCertIssuer
+      )
+
+      // Set first node to DECOMMISSIONED
+      DB.autoCommit { implicit session =>
+        registrationRepository.updateStatus(
+          enrollment1.nodeId,
+          RegistrationStatus.Decommissioned.value
+        )
+      }
+
+      val result = service.listEnrolledNodes(projectId, Some("DECOMMISSIONED"))
+      result.isRight shouldBe true
+      result.toOption.get.size shouldBe 1
+      result.toOption.get.head.id shouldBe enrollment1.nodeId
+    }
+
     "filter nodes by status" in {
       val (accountId, _, projectId) = setupProjectWithOwner()
 
