@@ -2,6 +2,7 @@ package com.orthanc.controlplane.api
 
 import com.orthanc.controlplane.auth.SessionManager
 import com.orthanc.controlplane.model.ErrorResponse
+import sttp.model.StatusCode
 import sttp.tapir.*
 import sttp.tapir.json.circe.*
 import sttp.tapir.server.PartialServerEndpoint
@@ -49,7 +50,26 @@ object AuthEndpointSecurity:
   ] =
     endpoint
       .securityIn(sessionCookieSecurity)
-      .errorOut(jsonBody[ErrorResponse])
+      .errorOut(
+        oneOf[ErrorResponse](
+          oneOfVariantValueMatcher(StatusCode.BadRequest, jsonBody[ErrorResponse]) {
+            case ErrorResponse(400, _, _) => true
+          },
+          oneOfVariantValueMatcher(StatusCode.Unauthorized, jsonBody[ErrorResponse]) {
+            case ErrorResponse(401, _, _) => true
+          },
+          oneOfVariantValueMatcher(StatusCode.NotFound, jsonBody[ErrorResponse]) {
+            case ErrorResponse(404, _, _) => true
+          },
+          oneOfVariantValueMatcher(StatusCode.Conflict, jsonBody[ErrorResponse]) {
+            case ErrorResponse(409, _, _) => true
+          },
+          oneOfVariantValueMatcher(StatusCode.InternalServerError, jsonBody[ErrorResponse]) {
+            case ErrorResponse(500, _, _) => true
+          },
+          oneOfDefaultVariant(jsonBody[ErrorResponse])
+        )
+      )
       .serverSecurityLogic { token =>
         Future {
           sessionManager.validate(token) match

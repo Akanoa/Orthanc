@@ -1,0 +1,112 @@
+# OpenAPI 3.0 fragment for DELETE /api/v1/projects/{projectId}/nodes/{nodeId}
+
+paths:
+  /api/v1/projects/{project_id}/nodes/{node_id}:
+    delete:
+      operationId: unenrollNode
+      summary: "Unenroll a node from a project (Admin/Owner)"
+      description: |
+        Initiates the unenroll process for a node in a project, transitioning its
+        status from ACTIVE or STALE to DRAINING. The node agent will receive a
+        DIRECTIVE_UNENROLL_PROJECT on its next heartbeat, causing it to delete its
+        credentials and stop heartbeating.
+
+        Requires an authenticated session with ManageNodes permission (Admin or
+        Owner role on the tenant).
+      tags:
+        - Enrollment
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: project_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: The project UUID
+        - name: node_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: The node registration UUID
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UnenrollNodeRequest"
+      responses:
+        "200":
+          description: Node unenroll initiated successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+              example:
+                message: "Node unenrolled"
+        "401":
+          description: Not authenticated (session cookie missing or invalid)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                statusCode: 401
+                error: "Unauthorized"
+                message: "Invalid or expired session"
+        "404":
+          description: Project not found, node not found in project, or insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                statusCode: 404
+                error: "Not Found"
+                message: "Resource not found"
+        "409":
+          description: Node cannot be unenrolled (wrong status)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                statusCode: 409
+                error: "Conflict"
+                message: "Cannot unenroll node in status DRAINING"
+
+components:
+  schemas:
+    UnenrollNodeRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          description: Optional reason for unenrolling the node
+          example: "Node hardware decommissioned"
+      required: []
+
+    MessageResponse:
+      type: object
+      properties:
+        message:
+          type: string
+      required:
+        - message
+
+    ErrorResponse:
+      type: object
+      properties:
+        statusCode:
+          type: integer
+        error:
+          type: string
+        message:
+          type: string
+      required:
+        - statusCode
+        - error
+        - message

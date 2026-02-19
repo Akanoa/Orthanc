@@ -72,6 +72,12 @@ export function createProjectEnrollmentToken(projectId, label) {
   });
 }
 
+export function unenrollNode(projectId, nodeId, reason) {
+  return request("DELETE", `/api/v1/projects/${projectId}/nodes/${nodeId}`, {
+    reason: reason || null,
+  });
+}
+
 export function logout() {
   return request("POST", "/session/logout");
 }
