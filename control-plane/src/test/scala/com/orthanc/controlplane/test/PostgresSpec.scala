@@ -88,4 +88,15 @@ trait PostgresSpec
         )
         .execute
         .apply()
+      // Re-insert the system account used as actor_id for automated audit entries
+      // (originally created by V014 migration, but wiped by TRUNCATE above)
+      scalikejdbc
+        .SQL(
+          """INSERT INTO accounts (id, user_handle, is_active)
+             VALUES ('00000000-0000-0000-0000-000000000000'::uuid,
+                     '\x00000000000000000000000000000000'::bytea, true)
+             ON CONFLICT (id) DO NOTHING"""
+        )
+        .execute
+        .apply()
     }
