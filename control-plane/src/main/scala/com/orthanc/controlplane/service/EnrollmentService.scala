@@ -212,95 +212,101 @@ class EnrollmentService(
     else if token.expiresAt.isBefore(Instant.now()) then
       tokenRepository.updateStatus(token.id, TokenStatus.Expired.value)
       Left("Token has expired")
-    else if cpuCores < token.requestedCpuCores ||
-      ramMb < token.requestedRamMb ||
-      diskStorageMb < token.requestedDiskStorageMb
-    then Left("Node capacity does not meet token resource requirements")
-    else if !tokenRepository.incrementUsageCount(token.id) then
-      tokenRepository.updateStatus(token.id, TokenStatus.Exhausted.value)
-      Left("Token has been exhausted")
     else
-      // Check if token is now exhausted after increment
-      tokenRepository.findById(token.id).foreach { t =>
-        if t.usageCount >= t.maxUses then
-          tokenRepository.updateStatus(token.id, TokenStatus.Exhausted.value)
-      }
+      val shortfalls = List.newBuilder[String]
+      if cpuCores < token.requestedCpuCores then
+        shortfalls += s"CPU: node has ${cpuCores} cores, token requires ${token.requestedCpuCores}"
+      if ramMb < token.requestedRamMb then
+        shortfalls += s"RAM: node has ${ramMb} MB, token requires ${token.requestedRamMb} MB"
+      if diskStorageMb < token.requestedDiskStorageMb then
+        shortfalls += s"Disk: node has ${diskStorageMb} MB, token requires ${token.requestedDiskStorageMb} MB"
+      val issues = shortfalls.result()
+      if issues.nonEmpty then Left(s"Insufficient node capacity: ${issues.mkString("; ")}")
+      else if !tokenRepository.incrementUsageCount(token.id) then
+        tokenRepository.updateStatus(token.id, TokenStatus.Exhausted.value)
+        Left("Token has been exhausted")
+      else
+        // Check if token is now exhausted after increment
+        tokenRepository.findById(token.id).foreach { t =>
+          if t.usageCount >= t.maxUses then
+            tokenRepository.updateStatus(token.id, TokenStatus.Exhausted.value)
+        }
 
-      // Create node registration
-      val nodeId = UUID.randomUUID()
-      val now = Instant.now()
-      val registration = NodeRegistration(
-        id = nodeId,
-        projectId = projectId,
-        tenantId = token.tenantId,
-        enrollmentScope = token.enrollmentScope,
-        enrollmentTokenId = token.id,
-        status = RegistrationStatus.Active.value,
-        reservedCpuCores = token.requestedCpuCores,
-        reservedRamMb = token.requestedRamMb,
-        reservedDiskStorageMb = token.requestedDiskStorageMb,
-        nodeHostname = hostname,
-        nodeOs = Some(os),
-        nodeAgentVersion = Some(agentVersion),
-        lastHeartbeatAt = None,
-        enrolledAt = now,
-        decommissionedAt = None,
-        createdAt = now
-      )
-      registrationRepository.insert(registration)
-
-      // Issue certificate
-      val certResult = certificateIssuer(nodeId, projectId)
-
-      // Store credential
-      val credential = NodeCredential(
-        id = UUID.randomUUID(),
-        nodeRegistrationId = nodeId,
-        certificateSerial = certResult.serial,
-        certificateFingerprint = certResult.fingerprint,
-        status = CredentialStatus.Active.value,
-        issuedAt = now,
-        graceDeadline = None,
-        revokedAt = None,
-        replacedBy = None
-      )
-      credentialRepository.insert(credential)
-
-      // Audit
-      auditRepository.insert(
-        actorId = token.createdBy,
-        tenantId = token.tenantId,
-        action = AuditAction.NodeEnrolled.value,
-        resourceType = ResourceType.Node.value,
-        resourceId = nodeId,
-        details = Some(
-          s"""{"project_id":"$projectId","token_id":"${token.id}","hostname":"$hostname"}"""
-        )
-      )
-
-      // Query aggregated reservations for this hostname (includes the just-inserted registration)
-      val aggregated = registrationRepository.sumReservationsByHostname(hostname)
-
-      logger.info(s"Enrolled node id=$nodeId in project=$projectId")
-      Right(
-        EnrollmentResult(
-          nodeId = nodeId,
+        // Create node registration
+        val nodeId = UUID.randomUUID()
+        val now = Instant.now()
+        val registration = NodeRegistration(
+          id = nodeId,
           projectId = projectId,
-          clientCertificate = certResult.certPem,
-          clientPrivateKey = certResult.keyPem,
-          caCertificate = certResult.caCertPem,
-          reservedResources = ResourceEnvelope(
-            token.requestedCpuCores,
-            token.requestedRamMb,
-            token.requestedDiskStorageMb
-          ),
-          existingReservations = ResourceEnvelope(
-            aggregated.cpuCores,
-            aggregated.ramMb,
-            aggregated.diskStorageMb
+          tenantId = token.tenantId,
+          enrollmentScope = token.enrollmentScope,
+          enrollmentTokenId = token.id,
+          status = RegistrationStatus.Active.value,
+          reservedCpuCores = token.requestedCpuCores,
+          reservedRamMb = token.requestedRamMb,
+          reservedDiskStorageMb = token.requestedDiskStorageMb,
+          nodeHostname = hostname,
+          nodeOs = Some(os),
+          nodeAgentVersion = Some(agentVersion),
+          lastHeartbeatAt = None,
+          enrolledAt = now,
+          decommissionedAt = None,
+          createdAt = now
+        )
+        registrationRepository.insert(registration)
+
+        // Issue certificate
+        val certResult = certificateIssuer(nodeId, projectId)
+
+        // Store credential
+        val credential = NodeCredential(
+          id = UUID.randomUUID(),
+          nodeRegistrationId = nodeId,
+          certificateSerial = certResult.serial,
+          certificateFingerprint = certResult.fingerprint,
+          status = CredentialStatus.Active.value,
+          issuedAt = now,
+          graceDeadline = None,
+          revokedAt = None,
+          replacedBy = None
+        )
+        credentialRepository.insert(credential)
+
+        // Audit
+        auditRepository.insert(
+          actorId = token.createdBy,
+          tenantId = token.tenantId,
+          action = AuditAction.NodeEnrolled.value,
+          resourceType = ResourceType.Node.value,
+          resourceId = nodeId,
+          details = Some(
+            s"""{"project_id":"$projectId","token_id":"${token.id}","hostname":"$hostname"}"""
           )
         )
-      )
+
+        // Query aggregated reservations for this hostname (includes the just-inserted registration)
+        val aggregated = registrationRepository.sumReservationsByHostname(hostname)
+
+        logger.info(s"Enrolled node id=$nodeId in project=$projectId")
+        Right(
+          EnrollmentResult(
+            nodeId = nodeId,
+            projectId = projectId,
+            clientCertificate = certResult.certPem,
+            clientPrivateKey = certResult.keyPem,
+            caCertificate = certResult.caCertPem,
+            reservedResources = ResourceEnvelope(
+              token.requestedCpuCores,
+              token.requestedRamMb,
+              token.requestedDiskStorageMb
+            ),
+            existingReservations = ResourceEnvelope(
+              aggregated.cpuCores,
+              aggregated.ramMb,
+              aggregated.diskStorageMb
+            )
+          )
+        )
 
   // --- US4: Node Lifecycle ---
 
