@@ -1,6 +1,6 @@
 package com.orthanc.controlplane.repository
 
-import com.orthanc.controlplane.model.NodeRegistration
+import com.orthanc.controlplane.model.{AggregatedReservations, NodeRegistration}
 import scalikejdbc.*
 
 import java.time.Instant
@@ -76,6 +76,26 @@ class NodeRegistrationRepository:
       .map(toNodeRegistration)
       .list
       .apply()
+
+  def sumReservationsByHostname(hostname: String)(using
+      DBSession
+  ): AggregatedReservations =
+    sql"""SELECT COALESCE(SUM(reserved_cpu_cores), 0) AS total_cpu,
+                 COALESCE(SUM(reserved_ram_mb), 0) AS total_ram,
+                 COALESCE(SUM(reserved_disk_io_mbps), 0) AS total_disk
+          FROM node_registrations
+          WHERE node_hostname = $hostname
+            AND status IN ('ACTIVE', 'STALE', 'DRAINING')"""
+      .map { rs =>
+        AggregatedReservations(
+          cpuCores = rs.double("total_cpu"),
+          ramMb = rs.long("total_ram"),
+          diskIoMbps = rs.int("total_disk")
+        )
+      }
+      .single
+      .apply()
+      .getOrElse(AggregatedReservations(0.0, 0L, 0))
 
   def updateStatus(id: UUID, status: String)(using DBSession): Int =
     sql"""UPDATE node_registrations SET status = $status
@@ -164,7 +184,7 @@ class NodeRegistrationRepository:
       enrollmentScope = rs.string("enrollment_scope"),
       enrollmentTokenId = UUID.fromString(rs.string("enrollment_token_id")),
       status = rs.string("status"),
-      reservedCpuCores = rs.int("reserved_cpu_cores"),
+      reservedCpuCores = rs.double("reserved_cpu_cores"),
       reservedRamMb = rs.long("reserved_ram_mb"),
       reservedDiskIoMbps = rs.int("reserved_disk_io_mbps"),
       nodeHostname = rs.string("node_hostname"),

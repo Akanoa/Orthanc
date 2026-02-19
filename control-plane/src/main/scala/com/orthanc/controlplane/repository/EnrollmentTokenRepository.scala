@@ -74,7 +74,7 @@ class EnrollmentTokenRepository:
       maxUses = rs.int("max_uses"),
       usageCount = rs.int("usage_count"),
       status = rs.string("status"),
-      requestedCpuCores = rs.int("requested_cpu_cores"),
+      requestedCpuCores = rs.double("requested_cpu_cores"),
       requestedRamMb = rs.long("requested_ram_mb"),
       requestedDiskIoMbps = rs.int("requested_disk_io_mbps"),
       label = rs.stringOpt("label"),

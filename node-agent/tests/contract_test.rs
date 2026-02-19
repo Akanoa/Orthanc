@@ -17,7 +17,7 @@ fn enroll_request_round_trip() {
     let request = EnrollNodeRequest {
         token_secret: "secret-token-123".into(),
         node_capacity: Some(NodeCapacityDeclaration {
-            total_cpu_cores: 8,
+            total_cpu_cores: 8.0,
             total_ram_mb: 16384,
             total_disk_io_mbps: 500,
         }),
@@ -35,7 +35,7 @@ fn enroll_request_round_trip() {
     assert_eq!(decoded.node_os, "linux");
     assert_eq!(decoded.node_agent_version, "0.1.0");
     let cap = decoded.node_capacity.unwrap();
-    assert_eq!(cap.total_cpu_cores, 8);
+    assert_eq!(cap.total_cpu_cores, 8.0);
     assert_eq!(cap.total_ram_mb, 16384);
     assert_eq!(cap.total_disk_io_mbps, 500);
 }
@@ -53,6 +53,7 @@ fn enroll_response_accepted_round_trip() {
             .to_vec(),
         ca_certificate: b"-----BEGIN CERTIFICATE-----\nfake-ca\n-----END CERTIFICATE-----".to_vec(),
         reserved_resources: None,
+        existing_reservations: None,
     };
 
     let mut buf = Vec::new();
@@ -78,6 +79,7 @@ fn enroll_response_rejected_round_trip() {
         client_private_key: Vec::new(),
         ca_certificate: Vec::new(),
         reserved_resources: None,
+        existing_reservations: None,
     };
 
     let mut buf = Vec::new();

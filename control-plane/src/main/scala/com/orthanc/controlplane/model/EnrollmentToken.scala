@@ -23,7 +23,7 @@ final case class EnrollmentToken(
     maxUses: Int,
     usageCount: Int,
     status: String,
-    requestedCpuCores: Int,
+    requestedCpuCores: Double,
     requestedRamMb: Long,
     requestedDiskIoMbps: Int,
     label: Option[String],

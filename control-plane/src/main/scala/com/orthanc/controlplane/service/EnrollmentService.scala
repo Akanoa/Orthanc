@@ -36,7 +36,7 @@ class EnrollmentService(
   def createToken(
       projectId: UUID,
       createdBy: UUID,
-      requestedCpuCores: Int,
+      requestedCpuCores: Double,
       requestedRamMb: Long,
       requestedDiskIoMbps: Int,
       usageMode: String,
@@ -153,15 +153,16 @@ class EnrollmentService(
       clientCertificate: Array[Byte],
       clientPrivateKey: Array[Byte],
       caCertificate: Array[Byte],
-      reservedResources: ResourceEnvelope
+      reservedResources: ResourceEnvelope,
+      existingReservations: ResourceEnvelope
   )
 
-  case class ResourceEnvelope(cpuCores: Int, ramMb: Long, diskIoMbps: Int)
+  case class ResourceEnvelope(cpuCores: Double, ramMb: Long, diskIoMbps: Int)
 
   /** Enroll a node using an enrollment token (FR-001 through FR-004). */
   def enrollNode(
       tokenSecret: String,
-      cpuCores: Int,
+      cpuCores: Double,
       ramMb: Long,
       diskIoMbps: Int,
       hostname: String,
@@ -198,7 +199,7 @@ class EnrollmentService(
   private def validateAndEnroll(
       token: EnrollmentToken,
       projectId: UUID,
-      cpuCores: Int,
+      cpuCores: Double,
       ramMb: Long,
       diskIoMbps: Int,
       hostname: String,
@@ -277,6 +278,9 @@ class EnrollmentService(
         )
       )
 
+      // Query aggregated reservations for this hostname (includes the just-inserted registration)
+      val aggregated = registrationRepository.sumReservationsByHostname(hostname)
+
       logger.info(s"Enrolled node id=$nodeId in project=$projectId")
       Right(
         EnrollmentResult(
@@ -289,28 +293,56 @@ class EnrollmentService(
             token.requestedCpuCores,
             token.requestedRamMb,
             token.requestedDiskIoMbps
+          ),
+          existingReservations = ResourceEnvelope(
+            aggregated.cpuCores,
+            aggregated.ramMb,
+            aggregated.diskIoMbps
           )
         )
       )
 
   // --- US4: Node Lifecycle ---
 
+  /** Enriched node registration with hostname-level aggregated reservations. */
+  case class EnrichedNodeRegistration(
+      registration: NodeRegistration,
+      totalReserved: AggregatedReservations
+  )
+
   /** List enrolled nodes for a project.
     * When no status filter is specified, DECOMMISSIONED nodes are excluded
     * so they don't appear in the UI (feature 038, US2).
+    * Each node is enriched with aggregated per-hostname reservations.
     */
   def listEnrolledNodes(
       projectId: UUID,
       statusFilter: Option[String]
-  ): Either[String, List[NodeRegistration]] =
+  ): Either[String, List[EnrichedNodeRegistration]] =
     DB.readOnly { implicit session =>
-      statusFilter match
+      val nodes = statusFilter match
         case Some(_) =>
-          Right(registrationRepository.listByProjectId(projectId, statusFilter))
+          registrationRepository.listByProjectId(projectId, statusFilter)
         case None =>
-          Right(registrationRepository.listByProjectIdExcluding(
+          registrationRepository.listByProjectIdExcluding(
             projectId, RegistrationStatus.Decommissioned.value
-          ))
+          )
+
+      // Batch-query aggregated reservations per distinct hostname
+      val hostnames = nodes.map(_.nodeHostname).distinct
+      val aggregations = hostnames.map { h =>
+        h -> registrationRepository.sumReservationsByHostname(h)
+      }.toMap
+
+      Right(nodes.map { n =>
+        EnrichedNodeRegistration(
+          registration = n,
+          totalReserved = aggregations.getOrElse(
+            n.nodeHostname,
+            AggregatedReservations(0.0, 0L, 0)
+          )
+        )
+      })
     }
 
   /** Unenroll a node (transition to DRAINING). */

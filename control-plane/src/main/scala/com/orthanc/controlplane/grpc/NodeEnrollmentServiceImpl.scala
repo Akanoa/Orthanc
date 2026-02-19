@@ -137,6 +137,13 @@ class NodeEnrollmentServiceImpl(
               ramMb = result.reservedResources.ramMb,
               diskIoMbps = result.reservedResources.diskIoMbps
             )
+          ),
+          existingReservations = Some(
+            ResourceEnvelopeRequest(
+              cpuCores = result.existingReservations.cpuCores,
+              ramMb = result.existingReservations.ramMb,
+              diskIoMbps = result.existingReservations.diskIoMbps
+            )
           )
         )
       case Left(error) =>
@@ -179,9 +186,9 @@ class NodeEnrollmentServiceImpl(
       projectId = UUID.fromString(request.projectId),
       statusFilter = statusFilter
     ) match
-      case Right(nodes) =>
+      case Right(enrichedNodes) =>
         ListEnrolledNodesResponse(
-          nodes = nodes.map(toNodeInfo)
+          nodes = enrichedNodes.map(toNodeInfo)
         )
       case Left(error) =>
         throw Status.INTERNAL.withDescription(error).asRuntimeException()
@@ -243,8 +250,10 @@ class NodeEnrollmentServiceImpl(
     )
 
   private def toNodeInfo(
-      reg: com.orthanc.controlplane.model.NodeRegistration
+      enriched: enrollmentService.EnrichedNodeRegistration
   ): EnrolledNodeInfo =
+    val reg = enriched.registration
+    val total = enriched.totalReserved
     EnrolledNodeInfo(
       nodeId = reg.id.toString,
       projectId = reg.projectId.toString,
@@ -267,5 +276,12 @@ class NodeEnrollmentServiceImpl(
       enrolledAt = Some(toTimestamp(reg.enrolledAt)),
       lastHeartbeatAt = reg.lastHeartbeatAt.map(toTimestamp),
       enrollmentTokenId = reg.enrollmentTokenId.toString,
-      decommissionedAt = reg.decommissionedAt.map(toTimestamp)
+      decommissionedAt = reg.decommissionedAt.map(toTimestamp),
+      nodeTotalReserved = Some(
+        ResourceEnvelopeRequest(
+          cpuCores = total.cpuCores,
+          ramMb = total.ramMb,
+          diskIoMbps = total.diskIoMbps
+        )
+      )
     )

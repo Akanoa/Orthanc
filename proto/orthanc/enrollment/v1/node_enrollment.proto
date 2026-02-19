@@ -51,7 +51,7 @@ service NodeEnrollmentService {
 // --- Enrollment Token Messages ---
 
 message ResourceEnvelopeRequest {
-  uint32 cpu_cores = 1;
+  double cpu_cores = 1;
   uint64 ram_mb = 2;
   uint32 disk_io_mbps = 3;
 }
@@ -120,7 +120,7 @@ message RevokeEnrollmentTokenResponse {
 // --- Node Enrollment Messages ---
 
 message NodeCapacityDeclaration {
-  uint32 total_cpu_cores = 1;
+  double total_cpu_cores = 1;
   uint64 total_ram_mb = 2;
   uint32 total_disk_io_mbps = 3;
 }
@@ -144,6 +144,7 @@ message EnrollNodeResponse {
   bytes client_private_key = 6; // PEM-encoded private key
   bytes ca_certificate = 7; // PEM-encoded CA cert for verifying control plane
   ResourceEnvelopeRequest reserved_resources = 8; // What was reserved
+  ResourceEnvelopeRequest existing_reservations = 9; // Sum of all active reservations on same hostname
 }
 
 // --- Unenrollment Messages ---
@@ -181,6 +182,7 @@ message EnrolledNodeInfo {
   uint32 active_uruks = 9;
   string enrollment_token_id = 10; // The token used to enroll this node
   google.protobuf.Timestamp decommissioned_at = 11; // Set when status transitions to DECOMMISSIONED
+  ResourceEnvelopeRequest node_total_reserved = 12; // Aggregated reservations across all projects on this hostname
 }
 
 message ListEnrolledNodesRequest {
