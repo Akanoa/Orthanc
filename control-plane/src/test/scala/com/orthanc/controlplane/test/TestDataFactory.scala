@@ -218,7 +218,7 @@ object TestDataFactory:
         .single
         .apply()
         .getOrElse(throw new IllegalStateException("Tenant not found"))
-    val dummyHash = Array.fill[Byte](32)(0)
+    val dummyHash = UUID.randomUUID().toString.getBytes.padTo(32, 0.toByte).take(32)
     sql"""INSERT INTO enrollment_tokens (id, project_id, tenant_id, enrollment_scope,
             secret_hash, usage_mode, max_uses, usage_count, status,
             requested_cpu_cores, requested_ram_mb, requested_disk_storage_mb,

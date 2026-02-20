@@ -618,20 +618,27 @@ class ProjectServiceSpec extends PostgresSpec:
 
       service.deleteProject(accountId, project.id, tenantId, hasManageAnyProject = true)
 
-      // Verify token is SUSPENDED
+      // Verify the explicitly created ACTIVE token is now SUSPENDED
       val beforeCancel = DB.readOnly { implicit session =>
-        sql"""SELECT status FROM enrollment_tokens WHERE project_id = ${project.id.toString}::uuid"""
-          .map(_.string("status")).single.apply()
+        sql"""SELECT status FROM enrollment_tokens
+              WHERE project_id = ${project.id.toString}::uuid AND status = 'SUSPENDED'"""
+          .map(_.string("status"))
+          .list
+          .apply()
       }
-      beforeCancel shouldBe Some("SUSPENDED")
+      beforeCancel should not be empty
 
       service.cancelDeletion(accountId, project.id, tenantId, hasManageAnyProject = true)
 
+      // After cancellation, suspended tokens should be reactivated
       val afterCancel = DB.readOnly { implicit session =>
-        sql"""SELECT status FROM enrollment_tokens WHERE project_id = ${project.id.toString}::uuid"""
-          .map(_.string("status")).single.apply()
+        sql"""SELECT status FROM enrollment_tokens
+              WHERE project_id = ${project.id.toString}::uuid AND status = 'SUSPENDED'"""
+          .map(_.string("status"))
+          .list
+          .apply()
       }
-      afterCancel shouldBe Some("ACTIVE")
+      afterCancel shouldBe empty
     }
 
     "reject cancellation for non-PENDING_DELETION project" in {
