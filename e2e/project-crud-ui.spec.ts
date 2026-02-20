@@ -38,7 +38,7 @@ async function getSessionCookie(page: Page): Promise<string | undefined> {
   return cookies.find((c) => c.name === "session")?.value;
 }
 
-/** Create a tenant via API and navigate to its project list in the UI. */
+/** Create a tenant via API and navigate to its project list without full reload. */
 async function createTenantAndNavigate(
   page: Page,
   request: any,
@@ -52,13 +52,34 @@ async function createTenantAndNavigate(
   expect(res.ok()).toBeTruthy();
   const tenantId = (await res.json()).id;
 
-  // Navigate to tenant's project list
-  await page.goto(`/#/tenants/${tenantId}`);
+  // Navigate via hash change (no full reload) to the projects view
+  await page.evaluate(
+    (id) => {
+      window.location.hash = `#/tenants/${id}/projects`;
+    },
+    tenantId,
+  );
   await expect(page.locator("h1")).toContainText(tenantName, {
     timeout: 10_000,
   });
 
   return tenantId;
+}
+
+/** Refresh the current projects view by navigating away and back. */
+async function refreshProjectsView(page: Page, tenantId: string) {
+  await page.evaluate(() => {
+    window.location.hash = "#/tenants";
+  });
+  await expect(page.locator("h1")).toContainText("My Tenants", {
+    timeout: 10_000,
+  });
+  await page.evaluate(
+    (id) => {
+      window.location.hash = `#/tenants/${id}/projects`;
+    },
+    tenantId,
+  );
 }
 
 /** Create a project via API. */
@@ -96,8 +117,8 @@ test.describe("Project CRUD UI interactions", () => {
     );
     await createProjectViaApi(request, cookie!, tenantId, "Original Name");
 
-    // Reload the project list to see the project
-    await page.goto(`/#/tenants/${tenantId}`);
+    // Refresh the project list to see the API-created project
+    await refreshProjectsView(page, tenantId);
     await expect(page.locator(".card-title")).toContainText("Original Name", {
       timeout: 10_000,
     });
@@ -150,7 +171,7 @@ test.describe("Project CRUD UI interactions", () => {
     );
     await createProjectViaApi(request, cookie!, tenantId, "Doomed Project");
 
-    await page.goto(`/#/tenants/${tenantId}`);
+    await refreshProjectsView(page, tenantId);
     await expect(page.locator(".card-title")).toContainText("Doomed Project", {
       timeout: 10_000,
     });
@@ -231,7 +252,7 @@ test.describe("Project CRUD UI interactions", () => {
     );
     await createProjectViaApi(request, cookie!, tenantId, "Survivor Project");
 
-    await page.goto(`/#/tenants/${tenantId}`);
+    await refreshProjectsView(page, tenantId);
     await expect(page.locator(".card-title")).toContainText(
       "Survivor Project",
       { timeout: 10_000 },
@@ -280,7 +301,7 @@ test.describe("Project CRUD UI interactions", () => {
       "Unchanged Project",
     );
 
-    await page.goto(`/#/tenants/${tenantId}`);
+    await refreshProjectsView(page, tenantId);
     await expect(page.locator(".card-title")).toContainText(
       "Unchanged Project",
       { timeout: 10_000 },
@@ -328,7 +349,7 @@ test.describe("Project CRUD UI interactions", () => {
       "Clickable Project",
     );
 
-    await page.goto(`/#/tenants/${tenantId}`);
+    await refreshProjectsView(page, tenantId);
     await expect(page.locator(".card-title")).toContainText(
       "Clickable Project",
       { timeout: 10_000 },
@@ -340,9 +361,7 @@ test.describe("Project CRUD UI interactions", () => {
 
       // Should navigate to project detail (nodes view)
       await expect(page).toHaveURL(
-        new RegExp(
-          `#/tenants/${tenantId}/projects/${projectId}`,
-        ),
+        new RegExp(`#/tenants/${tenantId}/projects/${projectId}`),
         { timeout: 10_000 },
       );
     });
