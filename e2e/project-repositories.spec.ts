@@ -624,7 +624,7 @@ test.describe("Project repository management via UI", () => {
       "Repository card appears with correct details",
       async () => {
         // Wait for the repo card to appear
-        await expect(page.locator(".card")).toHaveCount(1, {
+        await expect(page.locator(".repo-card")).toHaveCount(1, {
           timeout: 10_000,
         });
 
@@ -632,12 +632,12 @@ test.describe("Project repository management via UI", () => {
         await expect(page.locator(".card-title")).toContainText("e2e-main");
 
         // Verify URL is shown
-        await expect(page.locator(".card")).toContainText(
+        await expect(page.locator(".repo-card")).toContainText(
           "https://github.com/e2e/test-repo.git",
         );
 
         // Verify credential type badge
-        await expect(page.locator(".card")).toContainText("HTTPS");
+        await expect(page.locator(".repo-card")).toContainText("HTTPS");
 
         // Verify action buttons
         await expect(page.locator(".edit-repo-btn")).toBeVisible();
@@ -715,7 +715,7 @@ test.describe("Project repository management via UI", () => {
       await expect(page.locator(".card-title")).toContainText("edited-repo", {
         timeout: 10_000,
       });
-      await expect(page.locator(".card")).toContainText(
+      await expect(page.locator(".repo-card")).toContainText(
         "https://github.com/new/repo.git",
       );
     });
