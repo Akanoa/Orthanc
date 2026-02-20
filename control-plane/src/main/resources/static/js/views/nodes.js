@@ -20,6 +20,37 @@ export async function renderNodes(app, params) {
     </div>
     <div id="token-banner"></div>
     <div class="section">
+      <div class="section-header">
+        <h2>Git Repositories</h2>
+        <span id="add-repo-toggle"></span>
+      </div>
+      <div id="add-repo-form" class="hidden">
+        <div class="form-inline" style="flex-wrap:wrap;gap:8px;align-items:flex-start;">
+          <input type="text" id="repoLabelInput" placeholder="Label (e.g. main)" style="width:120px;" />
+          <input type="text" id="repoUrlInput" placeholder="Repository URL" style="flex:1;min-width:200px;" />
+          <select id="repoCredTypeSelect">
+            <option value="HTTPS">HTTPS</option>
+            <option value="SSH">SSH</option>
+          </select>
+        </div>
+        <div id="repo-https-fields" class="form-inline" style="gap:8px;margin-top:8px;">
+          <input type="text" id="repoUsernameInput" placeholder="Username" style="width:160px;" />
+          <input type="password" id="repoTokenInput" placeholder="Token / PAT" style="flex:1;min-width:200px;" />
+        </div>
+        <div id="repo-ssh-fields" class="hidden" style="margin-top:8px;">
+          <textarea id="repoPrivateKeyInput" placeholder="Private key (PEM)" rows="4" style="width:100%;font-family:monospace;font-size:12px;"></textarea>
+          <input type="password" id="repoPassphraseInput" placeholder="Passphrase (optional)" style="width:200px;margin-top:4px;" />
+        </div>
+        <div class="form-inline" style="gap:8px;margin-top:8px;">
+          <button id="saveRepoBtn" class="primary">Save</button>
+          <button id="cancelRepoBtn">Cancel</button>
+        </div>
+        <div id="repo-form-error" class="error"></div>
+      </div>
+      <div id="repo-list"><div class="loading">Loading...</div></div>
+    </div>
+    <div class="section">
+      <div class="section-header"><h2>Enrolled Nodes</h2></div>
       <div id="node-list"><div class="loading">Loading...</div></div>
     </div>
   `;
@@ -28,7 +59,10 @@ export async function renderNodes(app, params) {
     navigate(`#/tenants/${tenantId}/projects`);
   });
 
-  await loadNodes(app, tenantId, projectId);
+  await Promise.all([
+    loadNodes(app, tenantId, projectId),
+    loadRepositories(app, tenantId, projectId),
+  ]);
 }
 
 async function loadNodes(app, tenantId, projectId) {
@@ -243,6 +277,240 @@ function showTokenResult(app, result, createBtn) {
     bannerEl.innerHTML = "";
     createBtn.classList.remove("hidden");
   });
+}
+
+// --- Git Repositories ---
+
+async function loadRepositories(app, tenantId, projectId) {
+  const listEl = app.querySelector("#repo-list");
+  const toggleEl = app.querySelector("#add-repo-toggle");
+
+  try {
+    // Fetch tenant role for permission check
+    const tenants = await api.listTenants();
+    const tenant = tenants.find((t) => t.id === tenantId);
+    const canManage =
+      tenant && MANAGE_NODE_ROLES.has((tenant.role || "").toUpperCase());
+
+    if (canManage) {
+      toggleEl.innerHTML = `<button id="showAddRepoBtn" class="primary small">+ Add Repository</button>`;
+      setupRepoForm(app, tenantId, projectId);
+    }
+
+    const repos = await api.listRepositories(projectId);
+    if (repos.length === 0) {
+      listEl.innerHTML = `<div class="empty-state"><p>No git repositories configured.</p></div>`;
+      return;
+    }
+
+    listEl.innerHTML = repos.map((r) => renderRepoCard(r, canManage)).join("");
+    setupRepoActions(app, tenantId, projectId);
+  } catch (e) {
+    listEl.innerHTML = `<div class="error">${escapeHtml(e.message)}</div>`;
+  }
+}
+
+function renderRepoCard(r, canManage) {
+  const typeBadge =
+    r.credential_type === "HTTPS"
+      ? `<span class="badge badge-active">HTTPS</span>`
+      : `<span class="badge badge-draining">SSH</span>`;
+
+  let credInfo = "";
+  if (r.credential_type === "HTTPS" && r.username) {
+    credInfo = `User: ${escapeHtml(r.username)} · Token: ********`;
+  } else if (r.credential_type === "SSH" && r.ssh_key_fingerprint) {
+    credInfo = `Key: ${escapeHtml(r.ssh_key_fingerprint)}`;
+  }
+
+  const actions = canManage
+    ? `
+      <button class="small edit-repo-btn" data-repo-id="${r.id}" data-label="${escapeAttr(r.label)}" data-url="${escapeAttr(r.repository_url)}" data-type="${r.credential_type}" data-username="${escapeAttr(r.username || "")}">Edit</button>
+      <button class="small test-conn-btn" data-repo-id="${r.id}" title="Test connection">Test</button>
+      <button class="small danger remove-repo-btn" data-repo-id="${r.id}" data-label="${escapeAttr(r.label)}">Remove</button>
+    `
+    : "";
+
+  return `
+    <div class="card card-static" style="margin-bottom:8px;">
+      <div class="project-card-header">
+        <div>
+          <span class="card-title">${escapeHtml(r.label)}</span>
+          ${typeBadge}
+        </div>
+        <div class="project-actions">${actions}</div>
+      </div>
+      <div class="card-meta">${escapeHtml(r.repository_url)}</div>
+      ${credInfo ? `<div class="card-meta" style="font-size:12px;opacity:0.7;">${credInfo}</div>` : ""}
+      <div class="repo-card-msg" data-msg-for="${r.id}"></div>
+    </div>
+  `;
+}
+
+function setupRepoForm(app, tenantId, projectId) {
+  const form = app.querySelector("#add-repo-form");
+  const showBtn = app.querySelector("#showAddRepoBtn");
+  if (!showBtn) return;
+
+  showBtn.addEventListener("click", () => {
+    clearRepoForm(app);
+    form.classList.remove("hidden");
+    form.dataset.editId = "";
+    showBtn.classList.add("hidden");
+    app.querySelector("#repoLabelInput").focus();
+  });
+
+  // Credential type toggle
+  app.querySelector("#repoCredTypeSelect").addEventListener("change", (e) => {
+    toggleCredFields(app, e.target.value);
+  });
+
+  app.querySelector("#cancelRepoBtn").addEventListener("click", () => {
+    form.classList.add("hidden");
+    showBtn.classList.remove("hidden");
+    clearRepoForm(app);
+  });
+
+  app.querySelector("#saveRepoBtn").addEventListener("click", async () => {
+    const errEl = app.querySelector("#repo-form-error");
+    errEl.textContent = "";
+
+    const label = app.querySelector("#repoLabelInput").value.trim();
+    const repoUrl = app.querySelector("#repoUrlInput").value.trim();
+    const credType = app.querySelector("#repoCredTypeSelect").value;
+
+    if (!label || !repoUrl) {
+      errEl.textContent = "Label and URL are required";
+      return;
+    }
+
+    const data = {
+      label,
+      repository_url: repoUrl,
+      credential_type: credType,
+    };
+
+    if (credType === "HTTPS") {
+      data.username = app.querySelector("#repoUsernameInput").value.trim();
+      data.token = app.querySelector("#repoTokenInput").value;
+    } else {
+      data.private_key = app.querySelector("#repoPrivateKeyInput").value;
+      data.passphrase =
+        app.querySelector("#repoPassphraseInput").value || null;
+    }
+
+    try {
+      const editId = form.dataset.editId;
+      if (editId) {
+        await api.updateRepository(projectId, editId, data);
+      } else {
+        await api.addRepository(projectId, data);
+      }
+      form.classList.add("hidden");
+      showBtn.classList.remove("hidden");
+      clearRepoForm(app);
+      await loadRepositories(app, tenantId, projectId);
+    } catch (e) {
+      errEl.textContent = e.message;
+    }
+  });
+}
+
+function setupRepoActions(app, tenantId, projectId) {
+  // Edit buttons
+  app.querySelectorAll(".edit-repo-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const form = app.querySelector("#add-repo-form");
+      const showBtn = app.querySelector("#showAddRepoBtn");
+      form.dataset.editId = btn.dataset.repoId;
+      app.querySelector("#repoLabelInput").value = btn.dataset.label;
+      app.querySelector("#repoUrlInput").value = btn.dataset.url;
+      app.querySelector("#repoCredTypeSelect").value = btn.dataset.type;
+      toggleCredFields(app, btn.dataset.type);
+      if (btn.dataset.type === "HTTPS") {
+        app.querySelector("#repoUsernameInput").value =
+          btn.dataset.username || "";
+        app.querySelector("#repoTokenInput").value = "";
+      } else {
+        app.querySelector("#repoPrivateKeyInput").value = "";
+        app.querySelector("#repoPassphraseInput").value = "";
+      }
+      form.classList.remove("hidden");
+      if (showBtn) showBtn.classList.add("hidden");
+      app.querySelector("#repoLabelInput").focus();
+    });
+  });
+
+  // Test connection buttons
+  app.querySelectorAll(".test-conn-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const repoId = btn.dataset.repoId;
+      const msgEl = app.querySelector(`[data-msg-for="${repoId}"]`);
+      msgEl.textContent = "Testing...";
+      msgEl.className = "repo-card-msg";
+      try {
+        const result = await api.testRepositoryConnection(projectId, repoId);
+        if (result.success) {
+          msgEl.textContent = result.message;
+          msgEl.className = "repo-card-msg success-msg";
+        } else {
+          msgEl.textContent = result.message;
+          msgEl.className = "repo-card-msg error";
+        }
+      } catch (e) {
+        msgEl.textContent = e.message;
+        msgEl.className = "repo-card-msg error";
+      }
+      setTimeout(() => {
+        msgEl.textContent = "";
+        msgEl.className = "repo-card-msg";
+      }, 5000);
+    });
+  });
+
+  // Remove buttons
+  app.querySelectorAll(".remove-repo-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const repoId = btn.dataset.repoId;
+      const label = btn.dataset.label;
+      if (!confirm(`Remove repository "${label}"? This cannot be undone.`))
+        return;
+      try {
+        await api.removeRepository(projectId, repoId);
+        await loadRepositories(app, tenantId, projectId);
+      } catch (e) {
+        const msgEl = app.querySelector(`[data-msg-for="${repoId}"]`);
+        if (msgEl) {
+          msgEl.textContent = e.message;
+          msgEl.className = "repo-card-msg error";
+        }
+      }
+    });
+  });
+}
+
+function toggleCredFields(app, credType) {
+  const httpsFields = app.querySelector("#repo-https-fields");
+  const sshFields = app.querySelector("#repo-ssh-fields");
+  if (credType === "HTTPS") {
+    httpsFields.classList.remove("hidden");
+    sshFields.classList.add("hidden");
+  } else {
+    httpsFields.classList.add("hidden");
+    sshFields.classList.remove("hidden");
+  }
+}
+
+function clearRepoForm(app) {
+  app.querySelector("#repoLabelInput").value = "";
+  app.querySelector("#repoUrlInput").value = "";
+  app.querySelector("#repoCredTypeSelect").value = "HTTPS";
+  app.querySelector("#repoUsernameInput").value = "";
+  app.querySelector("#repoTokenInput").value = "";
+  app.querySelector("#repoPrivateKeyInput").value = "";
+  app.querySelector("#repoPassphraseInput").value = "";
+  app.querySelector("#repo-form-error").textContent = "";
+  toggleCredFields(app, "HTTPS");
 }
 
 function statusClass(status) {

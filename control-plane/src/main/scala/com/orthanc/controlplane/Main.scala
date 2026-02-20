@@ -21,6 +21,7 @@ import com.orthanc.controlplane.api.{
   MembershipEndpoints,
   OpenApiEndpoints,
   ProjectEndpoints,
+  ProjectRepositoryEndpoints,
   SessionEndpoints,
   TenantEndpoints,
   VersionEndpoint,
@@ -49,15 +50,19 @@ import com.orthanc.controlplane.repository.{
   NodeCredentialRepository,
   NodeRegistrationRepository,
   ProjectRepository,
+  ProjectRepositoryRepository,
+  SystemSettingsRepository,
   TenantRepository
 }
 import com.orthanc.controlplane.service.{
   AccountService,
   CertificateService,
+  EncryptionService,
   EnrollmentScopeService,
   EnrollmentService,
   HeartbeatService,
   MembershipService,
+  ProjectRepositoryService,
   ProjectService,
   StalenessService,
   TenantService
@@ -70,6 +75,7 @@ import org.apache.pekko.cluster.typed.{ClusterSingleton, SingletonActor}
 import org.flywaydb.core.Flyway
 import scalikejdbc.{ConnectionPool, ConnectionPoolSettings}
 
+import scalikejdbc.DB
 import java.util.concurrent.atomic.AtomicReference
 import scala.concurrent.{Await, ExecutionContext, Future}
 import scala.concurrent.duration.Duration
@@ -115,6 +121,34 @@ object Main extends LazyLogging:
       migrationsApplied.migrationsExecuted
     )
 
+    // Encryption key validation (fail-fast)
+    val encryptionService = config.encryption.key match
+      case None =>
+        logger.error("ORTHANC_ENCRYPTION_KEY environment variable is not set. Cannot start.")
+        System.exit(1)
+        throw new IllegalStateException("unreachable")
+      case Some(key) =>
+        val svc = EncryptionService(key)
+        val systemSettingsRepo = SystemSettingsRepository()
+        val fingerprint = svc.keyFingerprint
+        DB.autoCommit { implicit session =>
+          systemSettingsRepo.get("encryption_key_fingerprint") match
+            case None =>
+              systemSettingsRepo.upsert("encryption_key_fingerprint", fingerprint)
+              logger.info("Encryption key fingerprint stored (first startup)")
+            case Some(stored) =>
+              if stored != fingerprint then
+                logger.error(
+                  "Encryption key mismatch! Stored fingerprint does not match current key. " +
+                  "This would make existing encrypted credentials unreadable. Aborting."
+                )
+                System.exit(1)
+              else
+                logger.info("Encryption key fingerprint verified")
+        }
+        svc
+    logger.info("Encryption service initialized")
+
     val healthStatus = new AtomicReference[HealthStatus](HealthStatus.Healthy)
 
     // Repositories
@@ -125,6 +159,9 @@ object Main extends LazyLogging:
     val invitationRepository = InvitationRepository()
     val projectRepository = ProjectRepository()
     val auditRepository = AuditRepository()
+
+    val projectRepositoryRepository = ProjectRepositoryRepository()
+    val systemSettingsRepository = SystemSettingsRepository()
 
     // Auth infrastructure
     val credentialStore = WebAuthnCredentialStore()
@@ -180,6 +217,12 @@ object Main extends LazyLogging:
       auditRepository
     )
     val heartbeatService = HeartbeatService(nodeRegistrationRepository, auditRepository)
+    val projectRepositoryService = ProjectRepositoryService(
+      projectRepositoryRepository,
+      projectRepository,
+      encryptionService,
+      auditRepository
+    )
 
     // Staleness sweep (Cluster Singleton — exactly one instance across all nodes)
     val stalenessService = StalenessService(nodeRegistrationRepository, auditRepository, projectRepository)
@@ -240,6 +283,8 @@ object Main extends LazyLogging:
         sessionManager,
         authorizationService
       )
+    val projectRepositoryEndpoints =
+      ProjectRepositoryEndpoints(projectRepositoryService, projectService, sessionManager, authorizationService)
     val auditEndpoints =
       AuditEndpoints(auditRepository, sessionManager, authorizationService)
 
@@ -250,8 +295,8 @@ object Main extends LazyLogging:
     ) ++ webAuthnEndpoints.endpoints ++ sessionEndpoints.endpoints
       ++ accountEndpoints.endpoints ++ tenantEndpoints.endpoints
       ++ invitationEndpoints.endpoints ++ membershipEndpoints.endpoints
-      ++ projectEndpoints.endpoints ++ enrollmentEndpoints.endpoints
-      ++ auditEndpoints.endpoints
+      ++ projectEndpoints.endpoints ++ projectRepositoryEndpoints.endpoints
+      ++ enrollmentEndpoints.endpoints ++ auditEndpoints.endpoints
 
     // OpenAPI doc endpoints (include themselves in the spec for self-documentation)
     val openApiEndpoints = OpenApiEndpoints(coreEndpoints)
@@ -263,8 +308,8 @@ object Main extends LazyLogging:
     ) ++ webAuthnEndpoints.routes ++ sessionEndpoints.routes
       ++ accountEndpoints.routes ++ tenantEndpoints.routes
       ++ invitationEndpoints.routes ++ membershipEndpoints.routes
-      ++ projectEndpoints.routes ++ enrollmentEndpoints.routes
-      ++ auditEndpoints.routes
+      ++ projectEndpoints.routes ++ projectRepositoryEndpoints.routes
+      ++ enrollmentEndpoints.routes ++ auditEndpoints.routes
 
     // Static file serving for the PoC HTML page
     val staticRoute = pathEndOrSingleSlash {

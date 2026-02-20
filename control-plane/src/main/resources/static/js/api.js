@@ -102,6 +102,28 @@ export function unenrollNode(projectId, nodeId, reason) {
   });
 }
 
+// --- Project Repositories ---
+
+export function listRepositories(projectId) {
+  return request("GET", `/api/v1/projects/${projectId}/repositories`);
+}
+
+export function addRepository(projectId, data) {
+  return request("POST", `/api/v1/projects/${projectId}/repositories`, data);
+}
+
+export function updateRepository(projectId, repoId, data) {
+  return request("PUT", `/api/v1/projects/${projectId}/repositories/${repoId}`, data);
+}
+
+export function removeRepository(projectId, repoId) {
+  return request("DELETE", `/api/v1/projects/${projectId}/repositories/${repoId}`);
+}
+
+export function testRepositoryConnection(projectId, repoId) {
+  return request("POST", `/api/v1/projects/${projectId}/repositories/${repoId}/test-connection`);
+}
+
 export function logout() {
   return request("POST", "/session/logout");
 }
