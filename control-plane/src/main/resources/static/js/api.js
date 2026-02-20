@@ -54,12 +54,33 @@ export function declineInvitation(id) {
   return request("POST", `/api/v1/invitations/${id}/decline`);
 }
 
-export function listProjects(tenantId) {
-  return request("GET", `/api/v1/tenants/${tenantId}/projects`);
+export function listProjects(tenantId, includeDeleted = false) {
+  const qs = includeDeleted ? "?include_deleted=true" : "";
+  return request("GET", `/api/v1/tenants/${tenantId}/projects${qs}`);
 }
 
 export function createProject(tenantId, name) {
   return request("POST", `/api/v1/tenants/${tenantId}/projects`, { name });
+}
+
+export function getProject(projectId) {
+  return request("GET", `/api/v1/projects/${projectId}`);
+}
+
+export function renameProject(projectId, name) {
+  return request("PUT", `/api/v1/projects/${projectId}`, { name });
+}
+
+export function deleteProject(projectId) {
+  return request("DELETE", `/api/v1/projects/${projectId}`);
+}
+
+export function cancelDeletion(projectId) {
+  return request("POST", `/api/v1/projects/${projectId}/cancel-deletion`);
+}
+
+export function restoreProject(projectId) {
+  return request("POST", `/api/v1/projects/${projectId}/restore`);
 }
 
 export function listEnrolledNodes(projectId) {
