@@ -162,13 +162,14 @@ object Main extends LazyLogging:
         invitationRepository,
         auditRepository
       )
-    val projectService =
-      ProjectService(projectRepository, membershipRepository, auditRepository)
     val enrollmentScopeService = EnrollmentScopeService(auditRepository)
 
     // gRPC service layer
     val enrollmentTokenRepository = EnrollmentTokenRepository()
     val nodeRegistrationRepository = NodeRegistrationRepository()
+
+    val projectService =
+      ProjectService(projectRepository, membershipRepository, auditRepository, enrollmentTokenRepository, nodeRegistrationRepository)
     val nodeCredentialRepository = NodeCredentialRepository()
 
     val certificateService = CertificateService(config.ca)
@@ -181,7 +182,7 @@ object Main extends LazyLogging:
     val heartbeatService = HeartbeatService(nodeRegistrationRepository, auditRepository)
 
     // Staleness sweep (Cluster Singleton — exactly one instance across all nodes)
-    val stalenessService = StalenessService(nodeRegistrationRepository, auditRepository)
+    val stalenessService = StalenessService(nodeRegistrationRepository, auditRepository, projectRepository)
     ClusterSingleton(system).init(
       SingletonActor(
         StalenessSweepActor(stalenessService, config.staleness),

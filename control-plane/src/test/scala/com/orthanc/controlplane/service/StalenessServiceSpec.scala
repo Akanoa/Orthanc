@@ -1,7 +1,7 @@
 package com.orthanc.controlplane.service
 
 import com.orthanc.controlplane.model.RegistrationStatus
-import com.orthanc.controlplane.repository.{AuditRepository, NodeRegistrationRepository}
+import com.orthanc.controlplane.repository.{AuditRepository, NodeRegistrationRepository, ProjectRepository}
 import com.orthanc.controlplane.test.{PostgresSpec, TestDataFactory}
 import scalikejdbc.*
 
@@ -14,7 +14,8 @@ class StalenessServiceSpec extends PostgresSpec:
 
   private val registrationRepository = NodeRegistrationRepository()
   private val auditRepository = AuditRepository()
-  private val service = StalenessService(registrationRepository, auditRepository)
+  private val projectRepository = ProjectRepository()
+  private val service = StalenessService(registrationRepository, auditRepository, projectRepository)
   private val threshold = 5.minutes
 
   "StalenessService.sweepStaleNodes" should {
@@ -309,6 +310,103 @@ class StalenessServiceSpec extends PostgresSpec:
 
       val count = service.sweepDrainingNodes(threshold)
       count shouldBe 0
+    }
+  }
+
+  "StalenessService.sweepPendingDeletionProjects" should {
+
+    "soft-delete PENDING_DELETION project with all nodes DECOMMISSIONED" in {
+      val (tenantId, projectId, nodeId) = setupActiveNode()
+
+      // Transition project to PENDING_DELETION
+      DB.autoCommit { implicit session =>
+        sql"""UPDATE projects SET status = 'PENDING_DELETION', deletion_requested_at = now(),
+              updated_at = now() WHERE id = ${projectId.toString}::uuid""".update.apply()
+      }
+      // Decommission the node
+      DB.autoCommit { implicit session =>
+        sql"""UPDATE node_registrations SET status = 'DECOMMISSIONED', decommissioned_at = now()
+              WHERE id = ${nodeId.toString}::uuid""".update.apply()
+      }
+
+      val count = service.sweepPendingDeletionProjects()
+      count shouldBe 1
+
+      val status = DB.readOnly { implicit session =>
+        sql"SELECT status FROM projects WHERE id = ${projectId.toString}::uuid"
+          .map(_.string("status")).single.apply()
+      }
+      status shouldBe Some("DELETED")
+    }
+
+    "not finalize PENDING_DELETION project with DRAINING nodes" in {
+      val (tenantId, projectId, nodeId) = setupActiveNode()
+
+      DB.autoCommit { implicit session =>
+        sql"""UPDATE projects SET status = 'PENDING_DELETION', deletion_requested_at = now(),
+              updated_at = now() WHERE id = ${projectId.toString}::uuid""".update.apply()
+        sql"""UPDATE node_registrations SET status = 'DRAINING'
+              WHERE id = ${nodeId.toString}::uuid""".update.apply()
+      }
+
+      val count = service.sweepPendingDeletionProjects()
+      count shouldBe 0
+
+      val status = DB.readOnly { implicit session =>
+        sql"SELECT status FROM projects WHERE id = ${projectId.toString}::uuid"
+          .map(_.string("status")).single.apply()
+      }
+      status shouldBe Some("PENDING_DELETION")
+    }
+
+    "finalize multiple PENDING_DELETION projects in one sweep" in {
+      val (_, projectId1, nodeId1) = setupActiveNode()
+      val (_, projectId2, nodeId2) = setupActiveNode()
+
+      DB.autoCommit { implicit session =>
+        sql"""UPDATE projects SET status = 'PENDING_DELETION', deletion_requested_at = now(),
+              updated_at = now() WHERE id IN (${projectId1.toString}::uuid, ${projectId2.toString}::uuid)""".update.apply()
+        sql"""UPDATE node_registrations SET status = 'DECOMMISSIONED', decommissioned_at = now()
+              WHERE id IN (${nodeId1.toString}::uuid, ${nodeId2.toString}::uuid)""".update.apply()
+      }
+
+      val count = service.sweepPendingDeletionProjects()
+      count shouldBe 2
+    }
+
+    "create audit entry for each finalized project" in {
+      val (tenantId, projectId, nodeId) = setupActiveNode()
+
+      DB.autoCommit { implicit session =>
+        sql"""UPDATE projects SET status = 'PENDING_DELETION', deletion_requested_at = now(),
+              updated_at = now() WHERE id = ${projectId.toString}::uuid""".update.apply()
+        sql"""UPDATE node_registrations SET status = 'DECOMMISSIONED', decommissioned_at = now()
+              WHERE id = ${nodeId.toString}::uuid""".update.apply()
+      }
+
+      service.sweepPendingDeletionProjects()
+
+      val auditEntries = DB.readOnly { implicit session =>
+        sql"""SELECT action, details FROM audit_entries
+              WHERE resource_id = ${projectId.toString}::uuid AND action = 'PROJECT_SOFT_DELETED'"""
+          .map(rs => (rs.string("action"), rs.stringOpt("details")))
+          .list.apply()
+      }
+      auditEntries should have size 1
+      auditEntries.head._2.get should include("sweep_all_nodes_decommissioned")
+    }
+
+    "not touch ACTIVE projects" in {
+      val (_, projectId, _) = setupActiveNode()
+
+      val count = service.sweepPendingDeletionProjects()
+      count shouldBe 0
+
+      val status = DB.readOnly { implicit session =>
+        sql"SELECT status FROM projects WHERE id = ${projectId.toString}::uuid"
+          .map(_.string("status")).single.apply()
+      }
+      status shouldBe Some("ACTIVE")
     }
   }
 
