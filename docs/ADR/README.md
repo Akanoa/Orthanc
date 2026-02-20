@@ -61,6 +61,7 @@ reused. If a decision is reversed, the original ADR is marked
 | [0021](0021-agent-git-interaction.md) | Agent-Git Interaction | Accepted |
 | [0022](0022-formal-verification-tooling.md) | Formal Verification Tooling | Accepted |
 | [0023](0023-account-tenancy-rbac.md) | Account Management, Tenancy, and Role-Based Access Control | Proposed |
+| [0024](0024-git-credential-sharing.md) | Git Credential Sharing Between Control-Plane and Node Agents | Proposed |
 
 ## Agent Interaction Model
 
