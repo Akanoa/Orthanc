@@ -34,6 +34,8 @@ final case class CaConfig(
     certPem: Option[String]
 )
 
+final case class EncryptionConfig(key: Option[String])
+
 final case class StalenessConfig(
     threshold: FiniteDuration,
     sweepInterval: FiniteDuration,
@@ -48,6 +50,7 @@ final case class AppConfig(
     db: DbConfig,
     webauthn: WebAuthnConfig,
     ca: CaConfig,
+    encryption: EncryptionConfig,
     staleness: StalenessConfig
 )
 
@@ -85,6 +88,12 @@ object AppConfig extends LazyLogging:
         certPem =
           if orthanc.hasPath("ca.cert-pem") then
             Some(orthanc.getString("ca.cert-pem"))
+          else None
+      ),
+      encryption = EncryptionConfig(
+        key =
+          if orthanc.hasPath("encryption.key") then
+            Some(orthanc.getString("encryption.key"))
           else None
       ),
       staleness = StalenessConfig(

@@ -424,6 +424,218 @@ button.small {
     cursor: pointer;
 }
 
+/* Git Repository form */
+
+.repo-form {
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    padding: 16px;
+    margin-bottom: 16px;
+}
+
+.repo-form-title {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #374151;
+    margin-bottom: 12px;
+}
+
+.repo-form-grid {
+    display: grid;
+    grid-template-columns: 140px 1fr auto;
+    gap: 8px;
+    align-items: start;
+}
+
+.repo-form-grid input[type="text"],
+.repo-form-grid input[type="password"],
+.repo-form-grid select,
+.repo-form-grid textarea {
+    width: 100%;
+    padding: 8px 12px;
+    font-size: 14px;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    outline: none;
+    background: #fff;
+}
+
+.repo-form-grid input[type="text"]:focus,
+.repo-form-grid input[type="password"]:focus,
+.repo-form-grid select:focus,
+.repo-form-grid textarea:focus {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+}
+
+.repo-form-grid select {
+    appearance: auto;
+    cursor: pointer;
+}
+
+.repo-form-row {
+    display: contents;
+}
+
+.repo-form-label {
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: #6b7280;
+    padding-top: 10px;
+}
+
+.repo-cred-section {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid #f3f4f6;
+}
+
+.repo-cred-section-title {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #6b7280;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    margin-bottom: 8px;
+}
+
+.repo-cred-fields {
+    display: grid;
+    grid-template-columns: 140px 1fr;
+    gap: 8px;
+    align-items: start;
+}
+
+.repo-cred-fields input[type="text"],
+.repo-cred-fields input[type="password"],
+.repo-cred-fields textarea {
+    width: 100%;
+    padding: 8px 12px;
+    font-size: 14px;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    outline: none;
+    background: #fff;
+}
+
+.repo-cred-fields input[type="text"]:focus,
+.repo-cred-fields input[type="password"]:focus,
+.repo-cred-fields textarea:focus {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+}
+
+.repo-cred-fields textarea {
+    font-family: 'SF Mono', 'Menlo', 'Monaco', 'Consolas', monospace;
+    font-size: 12px;
+    resize: vertical;
+}
+
+.repo-form-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid #f3f4f6;
+}
+
+.repo-form-error {
+    color: #dc2626;
+    font-size: 0.8rem;
+    margin-top: 8px;
+}
+
+/* Git Repository card */
+
+.repo-card {
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    padding: 14px 16px;
+    margin-bottom: 8px;
+    transition: border-color 0.15s;
+}
+
+.repo-card:hover {
+    border-color: #d1d5db;
+}
+
+.repo-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.repo-card-info {
+    min-width: 0;
+    flex: 1;
+}
+
+.repo-card-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.repo-card-label .card-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.repo-card-url {
+    color: #6b7280;
+    font-size: 0.82rem;
+    margin-top: 3px;
+    font-family: 'SF Mono', 'Menlo', 'Monaco', 'Consolas', monospace;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.repo-card-cred {
+    font-size: 0.78rem;
+    color: #9ca3af;
+    margin-top: 2px;
+}
+
+.repo-card-actions {
+    flex-shrink: 0;
+    display: flex;
+    gap: 4px;
+}
+
+.repo-card-msg {
+    font-size: 0.8rem;
+    margin-top: 6px;
+    min-height: 0;
+    transition: all 0.2s;
+}
+
+.repo-card-msg:empty {
+    display: none;
+}
+
+.repo-card-msg.success-msg {
+    color: #059669;
+}
+
+.repo-card-msg.error {
+    color: #dc2626;
+}
+
+.badge-ssh {
+    background: #ede9fe;
+    color: #5b21b6;
+}
+
+.badge-https {
+    background: #dbeafe;
+    color: #1e40af;
+}
+
 /* WebAuthn-specific (login view) */
 
 #no-webauthn {

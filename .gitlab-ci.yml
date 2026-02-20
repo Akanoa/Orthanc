@@ -181,6 +181,9 @@ e2e:webauthn:
       done
     # Generate a self-signed CA for gRPC mTLS (CertificateService needs these)
     - (cd control-plane && sbt "runMain com.orthanc.controlplane.service.GenerateCa")
+    # Generate a random AES-256 encryption key for credential storage
+    - export ORTHANC_ENCRYPTION_KEY="$(openssl rand -base64 32)"
+    - echo "Encryption key length=${#ORTHANC_ENCRYPTION_KEY} (expected 44)"
     # Start the pre-compiled control-plane in background
     - (cd control-plane && sbt run) &
     # Wait for the app to be ready (up to 120s)
@@ -197,8 +200,8 @@ e2e:webauthn:
         fi
         sleep 1
       done
-    # Run e2e tests (only webauthn + dashboard + project-crud specs; enrollment has its own job)
-    - (cd e2e && npx playwright test webauthn.spec.ts dashboard.spec.ts project-crud.spec.ts project-crud-ui.spec.ts)
+    # Run e2e tests (only webauthn + dashboard + project-crud + repo specs; enrollment has its own job)
+    - (cd e2e && npx playwright test webauthn.spec.ts dashboard.spec.ts project-crud.spec.ts project-crud-ui.spec.ts project-repositories.spec.ts)
   after_script:
     - kill $(jobs -p) 2>/dev/null || true
   artifacts:
@@ -278,6 +281,9 @@ e2e:enrollment:
       done
     # Generate a self-signed CA for gRPC mTLS
     - (cd control-plane && sbt "runMain com.orthanc.controlplane.service.GenerateCa")
+    # Generate a random AES-256 encryption key for credential storage
+    - export ORTHANC_ENCRYPTION_KEY="$(openssl rand -base64 32)"
+    - echo "Encryption key length=${#ORTHANC_ENCRYPTION_KEY} (expected 44)"
     # Start control-plane in background
     - (cd control-plane && sbt run) &
     # Wait for the app to be ready (up to 120s)

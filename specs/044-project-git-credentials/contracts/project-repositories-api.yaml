@@ -1,0 +1,207 @@
+# Project Repositories REST API Contract
+# Endpoints for managing git repository registrations on projects
+# Base path: /api/v1/projects/{project_id}/repositories
+
+paths:
+  /api/v1/projects/{project_id}/repositories:
+    post:
+      summary: Add a git repository to a project (project owner or Admin/Owner)
+      description: |
+        Registers a new labeled git repository with encrypted credentials on the project.
+        The label must be unique within the project. Credentials are encrypted at rest
+        using AES-256-GCM. The credential secret (token or private key) is never returned
+        in the response.
+      tags: [Project Repositories]
+      security: [sessionCookie]
+      parameters:
+        - name: project_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/AddHttpsRepositoryRequest'
+                - $ref: '#/components/schemas/AddSshRepositoryRequest'
+      responses:
+        '201':
+          description: Repository registered successfully
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectRepositoryResponse' }
+        '400': { description: 'Invalid input (malformed URL, missing fields, invalid label)' }
+        '401': { description: 'Not authenticated' }
+        '404': { description: 'Project not found or not authorized' }
+        '409': { description: 'Duplicate label within this project' }
+
+    get:
+      summary: List git repositories for a project (any project member)
+      description: |
+        Returns all registered git repositories for the project. Credentials are masked:
+        tokens are not returned, SSH keys show only their fingerprint.
+      tags: [Project Repositories]
+      security: [sessionCookie]
+      parameters:
+        - name: project_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: List of repositories
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ProjectRepositoryResponse' }
+        '401': { description: 'Not authenticated' }
+        '404': { description: 'Project not found or not authorized' }
+
+  /api/v1/projects/{project_id}/repositories/{repository_id}:
+    put:
+      summary: Update a git repository registration (project owner or Admin/Owner)
+      description: |
+        Updates the label, URL, or credentials of an existing repository registration.
+        All fields in the request body are required (full replacement, not partial update).
+        Previous encrypted credentials are overwritten.
+      tags: [Project Repositories]
+      security: [sessionCookie]
+      parameters:
+        - name: project_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: repository_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/UpdateHttpsRepositoryRequest'
+                - $ref: '#/components/schemas/UpdateSshRepositoryRequest'
+      responses:
+        '200':
+          description: Repository updated successfully
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectRepositoryResponse' }
+        '400': { description: 'Invalid input' }
+        '401': { description: 'Not authenticated' }
+        '404': { description: 'Project or repository not found' }
+        '409': { description: 'Duplicate label within this project' }
+
+    delete:
+      summary: Remove a git repository registration (project owner or Admin/Owner)
+      description: |
+        Removes the repository registration and its encrypted credentials.
+        This is a hard delete — the data cannot be recovered.
+      tags: [Project Repositories]
+      security: [sessionCookie]
+      parameters:
+        - name: project_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: repository_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: 'Repository removed successfully' }
+        '401': { description: 'Not authenticated' }
+        '404': { description: 'Project or repository not found' }
+
+  /api/v1/projects/{project_id}/repositories/{repository_id}/test-connection:
+    post:
+      summary: Test git repository connection (project owner or Admin/Owner)
+      description: |
+        Attempts to connect to the remote repository using the stored credentials.
+        Performs a lightweight operation (equivalent to git ls-remote) to verify access.
+        Does not modify any data. This is an optional validation action.
+      tags: [Project Repositories]
+      security: [sessionCookie]
+      parameters:
+        - name: project_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: repository_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Connection test result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TestConnectionResponse' }
+        '401': { description: 'Not authenticated' }
+        '404': { description: 'Project or repository not found' }
+
+components:
+  schemas:
+    AddHttpsRepositoryRequest:
+      type: object
+      required: [label, repository_url, credential_type, username, token]
+      properties:
+        label: { type: string, maxLength: 100, example: "main" }
+        repository_url: { type: string, maxLength: 2048, example: "https://gitlab.com/org/repo.git" }
+        credential_type: { type: string, enum: [HTTPS] }
+        username: { type: string, example: "deploy-token" }
+        token: { type: string, description: "Personal access token (write-only, never returned)" }
+
+    AddSshRepositoryRequest:
+      type: object
+      required: [label, repository_url, credential_type, private_key]
+      properties:
+        label: { type: string, maxLength: 100, example: "main" }
+        repository_url: { type: string, maxLength: 2048, example: "git@gitlab.com:org/repo.git" }
+        credential_type: { type: string, enum: [SSH] }
+        private_key: { type: string, description: "PEM-encoded private key (write-only, never returned)" }
+        passphrase: { type: string, description: "Optional key passphrase (write-only)" }
+
+    UpdateHttpsRepositoryRequest:
+      type: object
+      required: [label, repository_url, credential_type, username, token]
+      properties:
+        label: { type: string, maxLength: 100 }
+        repository_url: { type: string, maxLength: 2048 }
+        credential_type: { type: string, enum: [HTTPS] }
+        username: { type: string }
+        token: { type: string }
+
+    UpdateSshRepositoryRequest:
+      type: object
+      required: [label, repository_url, credential_type, private_key]
+      properties:
+        label: { type: string, maxLength: 100 }
+        repository_url: { type: string, maxLength: 2048 }
+        credential_type: { type: string, enum: [SSH] }
+        private_key: { type: string }
+        passphrase: { type: string }
+
+    ProjectRepositoryResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        label: { type: string }
+        repository_url: { type: string }
+        credential_type: { type: string, enum: [HTTPS, SSH] }
+        username: { type: string, nullable: true, description: "Only for HTTPS repos" }
+        ssh_key_fingerprint: { type: string, nullable: true, description: "SHA-256 fingerprint, only for SSH repos" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    TestConnectionResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        message: { type: string, description: "Success confirmation or error details" }
