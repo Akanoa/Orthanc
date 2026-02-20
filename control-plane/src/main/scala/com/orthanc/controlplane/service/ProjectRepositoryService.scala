@@ -445,11 +445,9 @@ class ProjectRepositoryService(
           sb.toString().trim
         }
         // Sanitize: remove temp file paths from error output
-        val keyPath = Option(tempKeyFile).map(_.toAbsolutePath.toString).getOrElse("")
-        val askPassPath = Option(tempAskPassFile).map(_.toAbsolutePath.toString).getOrElse("")
-        val sanitized = Option(errorOutput).getOrElse("")
-          .replace(keyPath, "<key>")
-          .replace(askPassPath, "<askpass>")
+        var sanitized = Option(errorOutput).getOrElse("")
+        Option(tempKeyFile).foreach(p => sanitized = sanitized.replace(p.toAbsolutePath.toString, "<key>"))
+        Option(tempAskPassFile).foreach(p => sanitized = sanitized.replace(p.toAbsolutePath.toString, "<askpass>"))
         Right(TestConnectionResponse(false, s"Connection failed (exit code ${process.exitValue()}): $sanitized"))
     catch
       case e: UnsupportedOperationException =>
