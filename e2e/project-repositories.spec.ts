@@ -1478,9 +1478,9 @@ test.describe("Project repository management via UI", () => {
         await page.locator(".test-conn-btn").click();
 
         const msgLocator = page.locator(`[data-msg-for="${repoId}"]`);
-        await expect(msgLocator).not.toBeEmpty({ timeout: 15_000 });
-        const text = await msgLocator.textContent();
-        expect(text).toContain("not yet supported");
+        await expect(msgLocator).toContainText("not yet supported", {
+          timeout: 15_000,
+        });
       },
     );
 
