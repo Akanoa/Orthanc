@@ -104,7 +104,8 @@ object Main extends LazyLogging:
       ConnectionPoolSettings(
         initialSize = 2,
         maxSize = 10,
-        connectionTimeoutMillis = 3000L
+        connectionTimeoutMillis = 3000L,
+        validationQuery = "SELECT 1"
       )
     )
     logger.info("Database connection pool initialized")
