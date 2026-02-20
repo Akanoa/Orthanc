@@ -1,7 +1,7 @@
 package com.orthanc.controlplane.service
 
 import com.orthanc.controlplane.model.{AuditAction, ResourceType}
-import com.orthanc.controlplane.repository.{AuditRepository, NodeRegistrationRepository}
+import com.orthanc.controlplane.repository.{AuditRepository, NodeRegistrationRepository, ProjectRepository}
 import com.typesafe.scalalogging.LazyLogging
 import scalikejdbc.*
 
@@ -11,7 +11,8 @@ import scala.concurrent.duration.FiniteDuration
 
 class StalenessService(
     registrationRepository: NodeRegistrationRepository,
-    auditRepository: AuditRepository
+    auditRepository: AuditRepository,
+    projectRepository: ProjectRepository
 ) extends LazyLogging:
 
   private val systemActorId: UUID = UUID.fromString("00000000-0000-0000-0000-000000000000")
@@ -68,6 +69,49 @@ class StalenessService(
       )
     }
     transitions.size
+
+  /** Sweep all PENDING_DELETION projects that have no remaining
+    * non-decommissioned project-scoped nodes, transitioning them to DELETED.
+    * Returns the count of soft-deleted projects.
+    */
+  def sweepPendingDeletionProjects(): Int =
+    val finalized = DB.localTx { implicit session =>
+      val results =
+        sql"""UPDATE projects SET status = 'DELETED', deleted_at = now(), updated_at = now()
+              WHERE status = 'PENDING_DELETION'
+                AND id NOT IN (
+                  SELECT DISTINCT project_id FROM node_registrations
+                  WHERE enrollment_scope = 'PROJECT'
+                    AND status != 'DECOMMISSIONED'
+                )
+              RETURNING id, tenant_id"""
+          .map(rs =>
+            (
+              UUID.fromString(rs.string("id")),
+              UUID.fromString(rs.string("tenant_id"))
+            )
+          )
+          .list
+          .apply()
+      results.foreach { case (projectId, tenantId) =>
+        auditRepository.insert(
+          actorId = systemActorId,
+          tenantId = Some(tenantId),
+          action = AuditAction.ProjectSoftDeleted.value,
+          resourceType = ResourceType.Project.value,
+          resourceId = projectId,
+          details = Some("""{"trigger":"sweep_all_nodes_decommissioned"}""")
+        )
+      }
+      results
+    }
+    finalized.foreach { case (projectId, _) =>
+      logger.info(
+        "Project {} auto-finalized: PENDING_DELETION → DELETED (all nodes decommissioned)",
+        projectId
+      )
+    }
+    finalized.size
 
   private def formatDuration(d: Duration): String =
     val totalSeconds = d.getSeconds

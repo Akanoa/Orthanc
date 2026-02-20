@@ -5,7 +5,8 @@ import com.orthanc.controlplane.repository.{
   AuditRepository,
   EnrollmentTokenRepository,
   NodeCredentialRepository,
-  NodeRegistrationRepository
+  NodeRegistrationRepository,
+  ProjectRepository
 }
 import com.orthanc.controlplane.test.{PostgresSpec, TestDataFactory}
 import scalikejdbc.*
@@ -1611,7 +1612,7 @@ class EnrollmentServiceSpec extends PostgresSpec:
 
     "auto-decommissioned DRAINING nodes disappear from default listing" in {
       val (accountId, _, projectId) = setupProjectWithOwner()
-      val stalenessService = StalenessService(registrationRepository, auditRepository)
+      val stalenessService = StalenessService(registrationRepository, auditRepository, ProjectRepository())
 
       // Create a multi-use token and enroll two nodes
       val Right((_, rawSecret)) = service.createToken(

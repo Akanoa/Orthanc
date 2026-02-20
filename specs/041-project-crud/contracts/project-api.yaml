@@ -1,0 +1,348 @@
+openapi: "3.0.3"
+info:
+  title: Project CRUD API (041-project-crud)
+  description: |
+    Contract for project rename, delete (with draining and soft-delete),
+    cancel deletion, restore, and enhanced listing.
+  version: "1.0.0"
+
+paths:
+  /api/v1/projects/{project_id}:
+    get:
+      summary: Get project details
+      description: |
+        Returns a single project by ID, including its status. For PENDING_DELETION
+        projects, includes draining node count. For DELETED projects, includes
+        deletion timestamp. Requires tenant membership.
+      operationId: getProject
+      tags: [Projects]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Project found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectResponse"
+        "404":
+          description: Project not found or caller not a tenant member
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+    put:
+      summary: Rename a project
+      description: |
+        Updates the project name. Only the project owner or a user with
+        Admin/Owner role (ManageAnyProject permission) can rename.
+        Rejects the request if the project is not in ACTIVE status.
+      operationId: updateProject
+      tags: [Projects]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProjectRequest"
+      responses:
+        "200":
+          description: Project renamed successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectResponse"
+        "409":
+          description: |
+            Conflict — duplicate name in tenant, or project is not in ACTIVE status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Project not found or insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+    delete:
+      summary: Request project deletion
+      description: |
+        Requests deletion of a project. If project-scoped nodes exist, they are
+        transitioned to DRAINING status and the project enters PENDING_DELETION.
+        If no nodes exist, the project is soft-deleted immediately (status = DELETED).
+        Repeated requests on an already PENDING_DELETION project are idempotent.
+        Only the project owner or Admin/Owner role can delete.
+      operationId: deleteProject
+      tags: [Projects]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: |
+            Deletion initiated or completed. Body indicates the outcome.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteProjectResponse"
+        "404":
+          description: Project not found or insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/projects/{project_id}/cancel-deletion:
+    post:
+      summary: Cancel a pending project deletion
+      description: |
+        Cancels a pending project deletion, restoring the project to ACTIVE status.
+        DRAINING nodes are restored to ACTIVE. SUSPENDED enrollment tokens are
+        reactivated. Nodes that have already reached DECOMMISSIONED are not restored.
+        Rejected if the project is not in PENDING_DELETION state (already soft-deleted
+        or still active). Only the project owner or Admin/Owner role can cancel.
+      operationId: cancelProjectDeletion
+      tags: [Projects]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Deletion cancelled, project restored to ACTIVE
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectResponse"
+        "409":
+          description: Project is not in PENDING_DELETION state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Project not found or insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/projects/{project_id}/restore:
+    post:
+      summary: Restore a soft-deleted project
+      description: |
+        Restores a DELETED project back to ACTIVE status. The project name must
+        not conflict with another non-deleted project in the same tenant.
+        SUSPENDED enrollment tokens are NOT automatically reactivated — the user
+        must manage tokens separately. Only the project owner or Admin/Owner role
+        can restore.
+      operationId: restoreProject
+      tags: [Projects]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Project restored to ACTIVE status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectResponse"
+        "409":
+          description: |
+            Project is not in DELETED state, or name conflicts with an existing
+            non-deleted project in the same tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Project not found or insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/tenants/{tenant_id}/projects:
+    get:
+      summary: List projects in a tenant
+      description: |
+        Returns projects in the tenant. By default, only ACTIVE and PENDING_DELETION
+        projects are returned. Use the include_deleted query parameter to also include
+        DELETED projects. Projects in PENDING_DELETION state include a draining node count.
+        Requires ViewProjects permission (any tenant role).
+      operationId: listProjects
+      tags: [Projects]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - name: include_deleted
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: When true, includes DELETED projects in the response
+      responses:
+        "200":
+          description: List of projects
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProjectResponse"
+        "404":
+          description: Tenant not found or caller not a member
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: session_id
+      description: Session cookie set by the authentication flow (passkey-based)
+
+  parameters:
+    ProjectId:
+      name: project_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: The project's unique identifier
+    TenantId:
+      name: tenant_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: The tenant's unique identifier
+
+  schemas:
+    UpdateProjectRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: The new project name (must be unique among non-deleted projects within the tenant)
+
+    ProjectResponse:
+      type: object
+      required: [id, tenant_id, name, owner_id, status, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        owner_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [ACTIVE, PENDING_DELETION, DELETED]
+          description: Project lifecycle status
+        draining_node_count:
+          type: integer
+          nullable: true
+          description: |
+            Number of project-scoped nodes not yet DECOMMISSIONED.
+            Present only when status is PENDING_DELETION.
+        deletion_requested_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When deletion was requested. Present for PENDING_DELETION and DELETED.
+        deleted_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the project was soft-deleted. Present only when status is DELETED.
+        created_at:
+          type: string
+          format: date-time
+
+    DeleteProjectResponse:
+      type: object
+      required: [outcome]
+      properties:
+        outcome:
+          type: string
+          enum: [deleted, pending_deletion, already_pending]
+          description: |
+            - deleted: Project was soft-deleted immediately (no nodes to drain)
+            - pending_deletion: Project entered PENDING_DELETION, nodes are draining
+            - already_pending: Project was already in PENDING_DELETION (idempotent)
+        draining_node_count:
+          type: integer
+          nullable: true
+          description: Number of nodes transitioned to DRAINING (for pending_deletion outcome)
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: Human-readable error message

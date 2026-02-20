@@ -2,7 +2,7 @@ package com.orthanc.controlplane.api
 
 import com.orthanc.controlplane.auth.{AuthorizationService, SessionManager}
 import com.orthanc.controlplane.model.{ErrorResponse, Permission, TenantRole}
-import com.orthanc.controlplane.service.ProjectService
+import com.orthanc.controlplane.service.{DeleteOutcome, ProjectService}
 import com.typesafe.scalalogging.LazyLogging
 import io.circe.{Encoder, Decoder}
 import io.circe.generic.semiauto.*
@@ -34,12 +34,25 @@ final case class ProjectResponse(
     tenantId: UUID,
     name: String,
     ownerId: UUID,
+    status: String,
+    deletionRequestedAt: Option[Instant],
+    deletedAt: Option[Instant],
+    drainingNodeCount: Option[Long],
     createdAt: Instant
 )
 object ProjectResponse:
   given Encoder[ProjectResponse] = deriveEncoder
   given Decoder[ProjectResponse] = deriveDecoder
   given Schema[ProjectResponse] = Schema.derived
+
+final case class DeleteProjectResponse(
+    outcome: String,
+    drainingNodeCount: Int
+)
+object DeleteProjectResponse:
+  given Encoder[DeleteProjectResponse] = deriveEncoder
+  given Decoder[DeleteProjectResponse] = deriveDecoder
+  given Schema[DeleteProjectResponse] = Schema.derived
 
 class ProjectEndpoints(
     projectService: ProjectService,
@@ -49,6 +62,22 @@ class ProjectEndpoints(
     extends LazyLogging:
 
   private val base = AuthEndpointSecurity.securedEndpoint(sessionManager)
+
+  private def toProjectResponse(
+      p: com.orthanc.controlplane.model.Project,
+      drainingCount: Option[Long] = None
+  ): ProjectResponse =
+    ProjectResponse(
+      p.id,
+      p.tenantId,
+      p.name,
+      p.ownerId,
+      p.status,
+      p.deletionRequestedAt,
+      p.deletedAt,
+      drainingCount,
+      p.createdAt
+    )
 
   // --- POST /api/v1/tenants/{tenant_id}/projects ---
 
@@ -78,13 +107,7 @@ class ProjectEndpoints(
                 .createProject(membership.accountId, tenantId, req.name)
                 .left
                 .map(msg => ErrorResponse(409, "Conflict", msg))
-            yield ProjectResponse(
-              project.id,
-              project.tenantId,
-              project.name,
-              project.ownerId,
-              project.createdAt
-            )
+            yield toProjectResponse(project)
           }
       )
     )
@@ -95,25 +118,32 @@ class ProjectEndpoints(
     base.get
       .in("api" / "v1" / "tenants")
       .in(path[UUID]("tenant_id") / "projects")
+      .in(query[Option[Boolean]]("include_deleted"))
       .out(jsonBody[List[ProjectResponse]])
       .summary("List projects in a tenant (requires membership)")
       .description(
-        "Returns all projects in the specified tenant. Requires the ViewProjects permission (any role)."
+        "Returns all projects in the specified tenant. Pass include_deleted=true to include soft-deleted projects. Requires the ViewProjects permission (any role)."
       )
       .tag("Projects")
 
   val listProjectsRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
       listProjectsEndpoint.serverLogic(ctx =>
-        tenantId =>
+        (tenantId, includeDeleted) =>
           Future {
             for _ <- authorizationService
                 .authorize(ctx.accountId, tenantId, Permission.ViewProjects)
                 .left
                 .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
-            yield projectService.listProjects(tenantId).map { p =>
-              ProjectResponse(p.id, p.tenantId, p.name, p.ownerId, p.createdAt)
-            }
+            yield projectService
+              .listProjects(tenantId, includeDeleted.getOrElse(false))
+              .map { p =>
+                val drainingCount =
+                  if p.status == "PENDING_DELETION" then
+                    Some(projectService.countDrainingNodes(p.id))
+                  else None
+                toProjectResponse(p, drainingCount)
+              }
           }
       )
     )
@@ -127,7 +157,7 @@ class ProjectEndpoints(
       .out(jsonBody[ProjectResponse])
       .summary("Get project details (requires membership in project's tenant)")
       .description(
-        "Returns details for a specific project. Requires active membership in the project's parent tenant."
+        "Returns details for a specific project. For PENDING_DELETION projects, includes the count of nodes still draining. Requires active membership in the project's parent tenant."
       )
       .tag("Projects")
 
@@ -145,13 +175,12 @@ class ProjectEndpoints(
                 .requireMembership(ctx.accountId, project.tenantId)
                 .left
                 .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
-            yield ProjectResponse(
-              project.id,
-              project.tenantId,
-              project.name,
-              project.ownerId,
-              project.createdAt
-            )
+            yield
+              val drainingCount =
+                if project.status == "PENDING_DELETION" then
+                  Some(projectService.countDrainingNodes(project.id))
+                else None
+              toProjectResponse(project, drainingCount)
           }
       )
     )
@@ -166,7 +195,7 @@ class ProjectEndpoints(
       .out(jsonBody[ProjectResponse])
       .summary("Update project (project owner or Admin/Owner)")
       .description(
-        "Updates the project name. Allowed for the project owner, or tenant Admin/Owner with ManageAnyProject permission."
+        "Updates the project name. Rejects rename if project is not ACTIVE. Allowed for the project owner, or tenant Admin/Owner with ManageAnyProject permission."
       )
       .tag("Projects")
 
@@ -198,13 +227,7 @@ class ProjectEndpoints(
                 )
                 .left
                 .map(msg => ErrorResponse(409, "Conflict", msg))
-            yield ProjectResponse(
-              updated.id,
-              updated.tenantId,
-              updated.name,
-              updated.ownerId,
-              updated.createdAt
-            )
+            yield toProjectResponse(updated)
           }
       )
     )
@@ -215,10 +238,10 @@ class ProjectEndpoints(
     base.delete
       .in("api" / "v1" / "projects")
       .in(path[UUID]("project_id"))
-      .out(jsonBody[MessageResponse])
+      .out(jsonBody[DeleteProjectResponse])
       .summary("Delete project (project owner or Admin/Owner)")
       .description(
-        "Deletes the project. Allowed for the project owner, or tenant Admin/Owner with ManageAnyProject permission."
+        "Requests project deletion. Projects with active nodes transition to PENDING_DELETION with nodes draining. Projects without nodes are soft-deleted immediately."
       )
       .tag("Projects")
 
@@ -240,7 +263,7 @@ class ProjectEndpoints(
                 membership.role,
                 Permission.ManageAnyProject
               )
-              _ <- projectService
+              result <- projectService
                 .deleteProject(
                   membership.accountId,
                   projectId,
@@ -249,7 +272,102 @@ class ProjectEndpoints(
                 )
                 .left
                 .map(msg => ErrorResponse(409, "Conflict", msg))
-            yield MessageResponse("Project deleted")
+            yield
+              val outcomeStr = result.outcome match
+                case DeleteOutcome.Deleted         => "deleted"
+                case DeleteOutcome.PendingDeletion => "pending_deletion"
+                case DeleteOutcome.AlreadyPending  => "already_pending"
+              DeleteProjectResponse(outcomeStr, result.drainingNodeCount)
+          }
+      )
+    )
+
+  // --- POST /api/v1/projects/{project_id}/cancel-deletion ---
+
+  val cancelDeletionEndpoint =
+    base.post
+      .in("api" / "v1" / "projects")
+      .in(path[UUID]("project_id") / "cancel-deletion")
+      .out(jsonBody[ProjectResponse])
+      .summary("Cancel pending project deletion (project owner or Admin/Owner)")
+      .description(
+        "Cancels a pending deletion request. Restores the project to ACTIVE, un-drains nodes, and reactivates suspended enrollment tokens."
+      )
+      .tag("Projects")
+
+  val cancelDeletionRoute: Route =
+    PekkoHttpServerInterpreter().toRoute(
+      cancelDeletionEndpoint.serverLogic(ctx =>
+        projectId =>
+          Future {
+            for
+              project <- projectService
+                .getProjectForAuth(projectId)
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Project not found"))
+              membership <- authorizationService
+                .requireMembership(ctx.accountId, project.tenantId)
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
+              hasManageAny = TenantRole.hasPermission(
+                membership.role,
+                Permission.ManageAnyProject
+              )
+              restored <- projectService
+                .cancelDeletion(
+                  membership.accountId,
+                  projectId,
+                  project.tenantId,
+                  hasManageAny
+                )
+                .left
+                .map(msg => ErrorResponse(409, "Conflict", msg))
+            yield toProjectResponse(restored)
+          }
+      )
+    )
+
+  // --- POST /api/v1/projects/{project_id}/restore ---
+
+  val restoreProjectEndpoint =
+    base.post
+      .in("api" / "v1" / "projects")
+      .in(path[UUID]("project_id") / "restore")
+      .out(jsonBody[ProjectResponse])
+      .summary("Restore a deleted project (project owner or Admin/Owner)")
+      .description(
+        "Restores a soft-deleted project to ACTIVE status. Fails if another non-deleted project with the same name exists in the tenant. Does not reactivate enrollment tokens."
+      )
+      .tag("Projects")
+
+  val restoreProjectRoute: Route =
+    PekkoHttpServerInterpreter().toRoute(
+      restoreProjectEndpoint.serverLogic(ctx =>
+        projectId =>
+          Future {
+            for
+              project <- projectService
+                .getProjectForAuth(projectId)
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Project not found"))
+              membership <- authorizationService
+                .requireMembership(ctx.accountId, project.tenantId)
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
+              hasManageAny = TenantRole.hasPermission(
+                membership.role,
+                Permission.ManageAnyProject
+              )
+              restored <- projectService
+                .restoreProject(
+                  membership.accountId,
+                  projectId,
+                  project.tenantId,
+                  hasManageAny
+                )
+                .left
+                .map(msg => ErrorResponse(409, "Conflict", msg))
+            yield toProjectResponse(restored)
           }
       )
     )
@@ -259,7 +377,9 @@ class ProjectEndpoints(
     listProjectsEndpoint.endpoint,
     getProjectEndpoint.endpoint,
     updateProjectEndpoint.endpoint,
-    deleteProjectEndpoint.endpoint
+    deleteProjectEndpoint.endpoint,
+    cancelDeletionEndpoint.endpoint,
+    restoreProjectEndpoint.endpoint
   )
 
   val routes: List[Route] = List(
@@ -267,5 +387,7 @@ class ProjectEndpoints(
     listProjectsRoute,
     getProjectRoute,
     updateProjectRoute,
-    deleteProjectRoute
+    deleteProjectRoute,
+    cancelDeletionRoute,
+    restoreProjectRoute
   )

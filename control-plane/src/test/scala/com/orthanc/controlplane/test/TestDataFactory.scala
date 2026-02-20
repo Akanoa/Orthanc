@@ -90,7 +90,7 @@ object TestDataFactory:
           VALUES (${id.toString}::uuid, ${tenantId.toString}::uuid, $name,
                   ${ownerId.toString}::uuid, $now, $now)""".update
       .apply()
-    Project(id, tenantId, name, ownerId, now, now)
+    Project(id = id, tenantId = tenantId, name = name, ownerId = ownerId, createdAt = now, updatedAt = now)
 
   def createEnrollmentToken(
       projectId: UUID,
@@ -192,7 +192,8 @@ object TestDataFactory:
       projectId: Option[UUID] = None,
       scope: String = "TENANT",
       status: String = "ACTIVE",
-      id: UUID = UUID.randomUUID()
+      id: UUID = UUID.randomUUID(),
+      hostname: String = s"compat-test-node-${UUID.randomUUID().toString.take(8)}"
   )(using DBSession): UUID =
     // Create a dummy project if none provided (old tests didn't always have one)
     val resolvedProjectId = projectId.getOrElse {
@@ -218,7 +219,7 @@ object TestDataFactory:
         .single
         .apply()
         .getOrElse(throw new IllegalStateException("Tenant not found"))
-    val dummyHash = Array.fill[Byte](32)(0)
+    val dummyHash = UUID.randomUUID().toString.getBytes.padTo(32, 0.toByte).take(32)
     sql"""INSERT INTO enrollment_tokens (id, project_id, tenant_id, enrollment_scope,
             secret_hash, usage_mode, max_uses, usage_count, status,
             requested_cpu_cores, requested_ram_mb, requested_disk_storage_mb,
@@ -235,7 +236,7 @@ object TestDataFactory:
             reserved_disk_storage_mb, node_hostname)
           VALUES (${id.toString}::uuid, ${resolvedProjectId.toString}::uuid,
                   ${tenantId.toString}::uuid, $scope, ${tokenId.toString}::uuid,
-                  $mappedStatus, 0, 0, 0, 'compat-test-node')""".update.apply()
+                  $mappedStatus, 0, 0, 0, $hostname)""".update.apply()
     id
 
   def createNodeCredential(

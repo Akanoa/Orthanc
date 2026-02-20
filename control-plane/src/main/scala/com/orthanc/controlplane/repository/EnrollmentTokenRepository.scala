@@ -63,6 +63,14 @@ class EnrollmentTokenRepository:
             AND usage_count < max_uses
             AND status = 'ACTIVE'""".update.apply() > 0
 
+  def suspendByProjectId(projectId: UUID)(using DBSession): Int =
+    sql"""UPDATE enrollment_tokens SET status = 'SUSPENDED'
+          WHERE project_id = ${projectId.toString}::uuid AND status = 'ACTIVE'""".update.apply()
+
+  def reactivateByProjectId(projectId: UUID)(using DBSession): Int =
+    sql"""UPDATE enrollment_tokens SET status = 'ACTIVE'
+          WHERE project_id = ${projectId.toString}::uuid AND status = 'SUSPENDED'""".update.apply()
+
   private def toEnrollmentToken(rs: WrappedResultSet): EnrollmentToken =
     EnrollmentToken(
       id = UUID.fromString(rs.string("id")),
