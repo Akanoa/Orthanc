@@ -401,9 +401,11 @@ class ProjectRepositoryService(
     var tempAskPassFile: Path = null
     try
       // Write private key to temp file with restricted permissions
+      // Normalize: CRLF → LF (web forms may submit CRLF) and ensure trailing newline (OpenSSH requires it)
+      val normalizedKey = privateKey.replace("\r\n", "\n").stripSuffix("\n") + "\n"
       tempKeyFile = Files.createTempFile("orthanc-ssh-", ".key")
       Files.setPosixFilePermissions(tempKeyFile, PosixFilePermissions.fromString("rw-------"))
-      Files.write(tempKeyFile, privateKey.getBytes("UTF-8"))
+      Files.write(tempKeyFile, normalizedKey.getBytes("UTF-8"))
 
       // Build GIT_SSH_COMMAND
       val sshCmd = new StringBuilder(s"ssh -i ${tempKeyFile.toAbsolutePath}")
