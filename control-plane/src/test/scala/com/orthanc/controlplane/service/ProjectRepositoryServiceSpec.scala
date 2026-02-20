@@ -589,6 +589,25 @@ class ProjectRepositoryServiceSpec extends PostgresSpec:
       resp.message should not include "my-secret-passphrase"
     }
 
+    "not corrupt error message when no passphrase is set" in {
+      val (accountId, tenantId, projectId) = setupProject()
+
+      val pemKey = "-----BEGIN OPENSSH PRIVATE KEY-----\nno-passphrase-key\n-----END OPENSSH PRIVATE KEY-----"
+      val added = service.addRepository(
+        accountId, projectId, tenantId,
+        "ssh-no-pass", "git@github.com:example/nonexistent.git", "SSH",
+        None, None, Some(pemKey), None,
+        hasManageAnyProject = false
+      ).toOption.get
+
+      val result = service.testConnection(accountId, projectId, added.id, tenantId, hasManageAnyProject = false)
+      result.isRight shouldBe true
+      val resp = result.toOption.get
+      resp.success shouldBe false
+      // Regression: String.replace("", "<askpass>") was inserting <askpass> between every character
+      resp.message should not include "<askpass>"
+    }
+
     "handle SSH URL with non-standard port" in {
       val (accountId, tenantId, projectId) = setupProject()
 
