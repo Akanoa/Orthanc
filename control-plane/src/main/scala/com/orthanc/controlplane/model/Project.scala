@@ -8,6 +8,10 @@ final case class Project(
     tenantId: UUID,
     name: String,
     ownerId: UUID,
+    status: String = "ACTIVE",
+    deletionRequestedAt: Option[Instant] = None,
+    deletionRequestedBy: Option[UUID] = None,
+    deletedAt: Option[Instant] = None,
     createdAt: Instant,
     updatedAt: Instant
 )

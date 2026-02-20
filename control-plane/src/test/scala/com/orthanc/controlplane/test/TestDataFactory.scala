@@ -90,7 +90,7 @@ object TestDataFactory:
           VALUES (${id.toString}::uuid, ${tenantId.toString}::uuid, $name,
                   ${ownerId.toString}::uuid, $now, $now)""".update
       .apply()
-    Project(id, tenantId, name, ownerId, now, now)
+    Project(id = id, tenantId = tenantId, name = name, ownerId = ownerId, createdAt = now, updatedAt = now)
 
   def createEnrollmentToken(
       projectId: UUID,

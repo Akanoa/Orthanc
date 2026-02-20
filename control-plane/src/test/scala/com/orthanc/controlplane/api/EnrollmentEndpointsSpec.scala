@@ -60,7 +60,7 @@ class EnrollmentEndpointsSpec
   private val credentialRepository = NodeCredentialRepository()
 
   private val projectService =
-    ProjectService(projectRepository, membershipRepository, auditRepository)
+    ProjectService(projectRepository, membershipRepository, auditRepository, tokenRepository, registrationRepository)
   private val enrollmentService =
     EnrollmentService(
       tokenRepository,

@@ -33,6 +33,9 @@ object StalenessSweepActor extends LazyLogging:
                 val decommissionedCount = stalenessService.sweepDrainingNodes(config.drainingDecommissionThreshold)
                 if decommissionedCount > 0 then
                   logger.debug("Draining sweep completed: {} node(s) auto-decommissioned", decommissionedCount)
+                val finalizedCount = stalenessService.sweepPendingDeletionProjects()
+                if finalizedCount > 0 then
+                  logger.info("Project deletion sweep completed: {} project(s) finalized", finalizedCount)
               catch
                 case ex: Exception =>
                   logger.error("Staleness sweep failed", ex)

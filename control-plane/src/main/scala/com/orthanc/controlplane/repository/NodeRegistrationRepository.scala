@@ -188,6 +188,32 @@ class NodeRegistrationRepository:
       .list
       .apply()
 
+  def drainProjectScopedNodes(projectId: UUID)(using DBSession): List[UUID] =
+    sql"""UPDATE node_registrations SET status = 'DRAINING'
+          WHERE project_id = ${projectId.toString}::uuid
+            AND enrollment_scope = 'PROJECT'
+            AND status IN ('ACTIVE', 'STALE')
+          RETURNING id"""
+      .map(rs => UUID.fromString(rs.string("id")))
+      .list
+      .apply()
+
+  def restoreDrainingToActive(projectId: UUID)(using DBSession): Int =
+    sql"""UPDATE node_registrations SET status = 'ACTIVE'
+          WHERE project_id = ${projectId.toString}::uuid
+            AND enrollment_scope = 'PROJECT'
+            AND status = 'DRAINING'""".update.apply()
+
+  def countNonDecommissionedByProject(projectId: UUID)(using DBSession): Long =
+    sql"""SELECT COUNT(*) AS cnt FROM node_registrations
+          WHERE project_id = ${projectId.toString}::uuid
+            AND enrollment_scope = 'PROJECT'
+            AND status != 'DECOMMISSIONED'"""
+      .map(_.long("cnt"))
+      .single
+      .apply()
+      .getOrElse(0L)
+
   private def toNodeRegistration(rs: WrappedResultSet): NodeRegistration =
     NodeRegistration(
       id = UUID.fromString(rs.string("id")),

@@ -28,6 +28,10 @@ enum AuditAction(val value: String):
   case NodeDecommissioned extends AuditAction("NODE_DECOMMISSIONED")
   case NodeCredentialIssued extends AuditAction("NODE_CREDENTIAL_ISSUED")
   case NodeScopeNarrowed extends AuditAction("NODE_SCOPE_NARROWED")
+  case ProjectDeletionRequested extends AuditAction("PROJECT_DELETION_REQUESTED")
+  case ProjectDeletionCancelled extends AuditAction("PROJECT_DELETION_CANCELLED")
+  case ProjectSoftDeleted extends AuditAction("PROJECT_SOFT_DELETED")
+  case ProjectRestored extends AuditAction("PROJECT_RESTORED")
 
 enum ResourceType(val value: String):
   case Account extends ResourceType("ACCOUNT")
