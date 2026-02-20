@@ -384,6 +384,46 @@ button.small {
     min-width: 0;
 }
 
+/* Project card layout */
+
+.project-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.project-card-header .card-title {
+    margin-right: 8px;
+}
+
+.project-actions {
+    flex-shrink: 0;
+}
+
+.project-card-error:empty {
+    display: none;
+}
+
+/* Project toolbar */
+
+#project-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.toggle-label {
+    font-size: 0.85rem;
+    color: #6b7280;
+    cursor: pointer;
+    user-select: none;
+}
+
+.toggle-label input[type="checkbox"] {
+    margin-right: 4px;
+    cursor: pointer;
+}
+
 /* WebAuthn-specific (login view) */
 
 #no-webauthn {
