@@ -555,6 +555,297 @@ test.describe("Project repository CRUD via API", () => {
 
     await cleanup(cdpSession, authenticatorId);
   });
+
+  test("full SSH repository lifecycle: add, list, update, remove", async ({
+    page,
+    request,
+  }) => {
+    const healthRes = await request.get("/health");
+    expect(healthRes.ok()).toBeTruthy();
+
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+    const cookie = await getSessionCookie(page);
+    expect(cookie).toBeDefined();
+
+    const tenantId = await createTenantViaApi(
+      request,
+      cookie!,
+      "SSH Lifecycle E2E Org",
+    );
+    const projectId = await createProjectViaApi(
+      request,
+      cookie!,
+      tenantId,
+      "SSH Lifecycle Project",
+    );
+
+    let repoId: string;
+    let originalFingerprint: string;
+
+    // Step 1: Add SSH repository with private key + passphrase
+    await test.step("Add SSH repository returns 201", async () => {
+      const res = await request.post(
+        `/api/v1/projects/${projectId}/repositories`,
+        {
+          headers: { Cookie: `session=${cookie}` },
+          data: {
+            label: "ssh-lifecycle",
+            repository_url: "git@github.com:example/lifecycle.git",
+            credential_type: "SSH",
+            private_key:
+              "-----BEGIN OPENSSH PRIVATE KEY-----\nfake-key-content-for-e2e-testing\n-----END OPENSSH PRIVATE KEY-----",
+            passphrase: "test-passphrase",
+          },
+        },
+      );
+      expect(res.status()).toBe(201);
+      const body = await res.json();
+      repoId = body.id;
+      expect(body.label).toBe("ssh-lifecycle");
+      expect(body.repository_url).toBe(
+        "git@github.com:example/lifecycle.git",
+      );
+      expect(body.credential_type).toBe("SSH");
+      expect(body.ssh_key_fingerprint).toBeDefined();
+      expect(body.ssh_key_fingerprint).toMatch(/^SHA256:/);
+      originalFingerprint = body.ssh_key_fingerprint;
+      // Private key must NOT be returned
+      expect(body.private_key).toBeUndefined();
+      expect(body.passphrase).toBeUndefined();
+    });
+
+    // Step 2: List repositories
+    await test.step("List returns SSH repo with fingerprint", async () => {
+      const res = await request.get(
+        `/api/v1/projects/${projectId}/repositories`,
+        {
+          headers: { Cookie: `session=${cookie}` },
+        },
+      );
+      expect(res.ok()).toBeTruthy();
+      const repos = await res.json();
+      expect(repos.length).toBe(1);
+      expect(repos[0].label).toBe("ssh-lifecycle");
+      expect(repos[0].ssh_key_fingerprint).toBe(originalFingerprint);
+      expect(repos[0].private_key).toBeUndefined();
+    });
+
+    // Step 3: Update label/URL without re-entering key
+    await test.step(
+      "Update label without key preserves credentials",
+      async () => {
+        const res = await request.put(
+          `/api/v1/projects/${projectId}/repositories/${repoId!}`,
+          {
+            headers: { Cookie: `session=${cookie}` },
+            data: {
+              label: "ssh-updated",
+              repository_url: "git@gitlab.com:example/updated.git",
+              credential_type: "SSH",
+            },
+          },
+        );
+        expect(res.ok()).toBeTruthy();
+        const body = await res.json();
+        expect(body.label).toBe("ssh-updated");
+        expect(body.repository_url).toBe(
+          "git@gitlab.com:example/updated.git",
+        );
+        // Fingerprint should be preserved
+        expect(body.ssh_key_fingerprint).toBe(originalFingerprint);
+      },
+    );
+
+    // Step 4: Update with a new private key
+    await test.step(
+      "Update with new key changes fingerprint",
+      async () => {
+        const res = await request.put(
+          `/api/v1/projects/${projectId}/repositories/${repoId!}`,
+          {
+            headers: { Cookie: `session=${cookie}` },
+            data: {
+              label: "ssh-updated",
+              repository_url: "git@gitlab.com:example/updated.git",
+              credential_type: "SSH",
+              private_key:
+                "-----BEGIN OPENSSH PRIVATE KEY-----\ndifferent-key-content-for-update-test\n-----END OPENSSH PRIVATE KEY-----",
+            },
+          },
+        );
+        expect(res.ok()).toBeTruthy();
+        const body = await res.json();
+        expect(body.ssh_key_fingerprint).toBeDefined();
+        expect(body.ssh_key_fingerprint).toMatch(/^SHA256:/);
+        // Fingerprint should change with new key
+        expect(body.ssh_key_fingerprint).not.toBe(originalFingerprint);
+      },
+    );
+
+    // Step 5: Verify update persisted
+    await test.step("List reflects updated SSH repository", async () => {
+      const res = await request.get(
+        `/api/v1/projects/${projectId}/repositories`,
+        {
+          headers: { Cookie: `session=${cookie}` },
+        },
+      );
+      expect(res.ok()).toBeTruthy();
+      const repos = await res.json();
+      expect(repos.length).toBe(1);
+      expect(repos[0].label).toBe("ssh-updated");
+      expect(repos[0].ssh_key_fingerprint).not.toBe(originalFingerprint);
+    });
+
+    // Step 6: Remove repository
+    await test.step("Remove SSH repository returns 204", async () => {
+      const res = await request.delete(
+        `/api/v1/projects/${projectId}/repositories/${repoId!}`,
+        {
+          headers: { Cookie: `session=${cookie}` },
+        },
+      );
+      expect(res.status()).toBe(204);
+    });
+
+    // Step 7: Verify removal
+    await test.step("List returns empty after removal", async () => {
+      const res = await request.get(
+        `/api/v1/projects/${projectId}/repositories`,
+        {
+          headers: { Cookie: `session=${cookie}` },
+        },
+      );
+      expect(res.ok()).toBeTruthy();
+      const repos = await res.json();
+      expect(repos.length).toBe(0);
+    });
+
+    await cleanup(cdpSession, authenticatorId);
+  });
+
+  test("SSH test-connection returns not-yet-supported", async ({
+    page,
+    request,
+  }) => {
+    const healthRes = await request.get("/health");
+    expect(healthRes.ok()).toBeTruthy();
+
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+    const cookie = await getSessionCookie(page);
+    expect(cookie).toBeDefined();
+
+    const tenantId = await createTenantViaApi(
+      request,
+      cookie!,
+      "SSH TestConn E2E Org",
+    );
+    const projectId = await createProjectViaApi(
+      request,
+      cookie!,
+      tenantId,
+      "SSH TestConn Project",
+    );
+
+    let repoId: string;
+
+    await test.step("Add SSH repo for test-connection", async () => {
+      const res = await request.post(
+        `/api/v1/projects/${projectId}/repositories`,
+        {
+          headers: { Cookie: `session=${cookie}` },
+          data: {
+            label: "ssh-conn-test",
+            repository_url: "git@github.com:example/conn-test.git",
+            credential_type: "SSH",
+            private_key:
+              "-----BEGIN OPENSSH PRIVATE KEY-----\nfake-key-content-for-e2e-testing\n-----END OPENSSH PRIVATE KEY-----",
+          },
+        },
+      );
+      expect(res.status()).toBe(201);
+      repoId = (await res.json()).id;
+    });
+
+    await test.step(
+      "Test-connection returns not-yet-supported for SSH",
+      async () => {
+        const res = await request.post(
+          `/api/v1/projects/${projectId}/repositories/${repoId!}/test-connection`,
+          {
+            headers: { Cookie: `session=${cookie}` },
+          },
+        );
+        expect(res.ok()).toBeTruthy();
+        const body = await res.json();
+        expect(body.success).toBe(false);
+        expect(body.message).toContain("not yet supported");
+      },
+    );
+
+    await cleanup(cdpSession, authenticatorId);
+  });
+
+  test("SSH validation rejects empty private key", async ({
+    page,
+    request,
+  }) => {
+    const healthRes = await request.get("/health");
+    expect(healthRes.ok()).toBeTruthy();
+
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+    const cookie = await getSessionCookie(page);
+    expect(cookie).toBeDefined();
+
+    const tenantId = await createTenantViaApi(
+      request,
+      cookie!,
+      "SSH Validation E2E Org",
+    );
+    const projectId = await createProjectViaApi(
+      request,
+      cookie!,
+      tenantId,
+      "SSH Validation Project",
+    );
+
+    await test.step("Empty private key is rejected with 400", async () => {
+      const res = await request.post(
+        `/api/v1/projects/${projectId}/repositories`,
+        {
+          headers: { Cookie: `session=${cookie}` },
+          data: {
+            label: "empty-key",
+            repository_url: "git@github.com:example/repo.git",
+            credential_type: "SSH",
+            private_key: "",
+          },
+        },
+      );
+      expect(res.status()).toBe(400);
+    });
+
+    await test.step(
+      "Passphrase without private key is rejected with 400",
+      async () => {
+        const res = await request.post(
+          `/api/v1/projects/${projectId}/repositories`,
+          {
+            headers: { Cookie: `session=${cookie}` },
+            data: {
+              label: "no-key",
+              repository_url: "git@github.com:example/repo.git",
+              credential_type: "SSH",
+              passphrase: "orphan-passphrase",
+            },
+          },
+        );
+        expect(res.status()).toBe(400);
+      },
+    );
+
+    await cleanup(cdpSession, authenticatorId);
+  });
 });
 
 // ===========================================================================
@@ -864,6 +1155,334 @@ test.describe("Project repository management via UI", () => {
       const text = await msgLocator.textContent();
       expect(text!.length).toBeGreaterThan(0);
     });
+
+    await cleanup(cdpSession, authenticatorId);
+  });
+
+  test("add SSH repository via form and verify list rendering", async ({
+    page,
+    request,
+  }) => {
+    const healthRes = await request.get("/health");
+    expect(healthRes.ok()).toBeTruthy();
+
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+    const cookie = await getSessionCookie(page);
+    expect(cookie).toBeDefined();
+
+    const tenantId = await createTenantViaApi(
+      request,
+      cookie!,
+      "SSH UI Add E2E Org",
+    );
+    const projectId = await createProjectViaApi(
+      request,
+      cookie!,
+      tenantId,
+      "SSH UI Add Project",
+    );
+
+    await navigateToProjectDetail(page, tenantId, projectId);
+
+    await test.step("Empty state shows no repositories message", async () => {
+      await expect(page.locator("#repo-list .empty-state")).toBeVisible({
+        timeout: 10_000,
+      });
+    });
+
+    await test.step(
+      "Fill and submit the SSH add repository form",
+      async () => {
+        await page.locator("#showAddRepoBtn").click();
+        await expect(page.locator("#add-repo-form")).toBeVisible();
+
+        // Switch to SSH credential type
+        await page.locator("#repoCredTypeSelect").selectOption("SSH");
+        // Verify SSH fields visible, HTTPS fields hidden
+        await expect(page.locator("#repo-ssh-fields")).toBeVisible();
+        await expect(page.locator("#repo-https-fields")).toBeHidden();
+
+        // Fill SSH credentials
+        await page.locator("#repoLabelInput").fill("e2e-ssh-repo");
+        await page
+          .locator("#repoUrlInput")
+          .fill("git@github.com:e2e/ssh-test.git");
+        await page
+          .locator("#repoPrivateKeyInput")
+          .fill(
+            "-----BEGIN OPENSSH PRIVATE KEY-----\nfake-key-content-for-e2e-testing\n-----END OPENSSH PRIVATE KEY-----",
+          );
+        await page.locator("#repoPassphraseInput").fill("e2e-passphrase");
+
+        // Submit
+        await page.locator("#saveRepoBtn").click();
+        await expect(page.locator("#add-repo-form")).toBeHidden({
+          timeout: 10_000,
+        });
+      },
+    );
+
+    await test.step(
+      "SSH repository card appears with correct details",
+      async () => {
+        await expect(page.locator(".repo-card")).toHaveCount(1, {
+          timeout: 10_000,
+        });
+
+        // Verify label
+        await expect(page.locator(".card-title")).toContainText(
+          "e2e-ssh-repo",
+        );
+
+        // Verify URL is shown
+        await expect(page.locator(".repo-card")).toContainText(
+          "git@github.com:e2e/ssh-test.git",
+        );
+
+        // Verify credential type badge shows SSH
+        await expect(page.locator(".repo-card")).toContainText("SSH");
+
+        // Verify fingerprint is displayed (Key: SHA256:...)
+        await expect(page.locator(".repo-card")).toContainText("Key: SHA256:");
+
+        // Verify private key does NOT appear in card text
+        const cardText = await page.locator(".repo-card").textContent();
+        expect(cardText).not.toContain("BEGIN OPENSSH PRIVATE KEY");
+        expect(cardText).not.toContain("fake-key-content");
+
+        // Verify action buttons
+        await expect(page.locator(".edit-repo-btn")).toBeVisible();
+        await expect(page.locator(".test-conn-btn")).toBeVisible();
+        await expect(page.locator(".remove-repo-btn")).toBeVisible();
+      },
+    );
+
+    await cleanup(cdpSession, authenticatorId);
+  });
+
+  test("edit SSH repository via form", async ({ page, request }) => {
+    const healthRes = await request.get("/health");
+    expect(healthRes.ok()).toBeTruthy();
+
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+    const cookie = await getSessionCookie(page);
+    expect(cookie).toBeDefined();
+
+    const tenantId = await createTenantViaApi(
+      request,
+      cookie!,
+      "SSH UI Edit E2E Org",
+    );
+    const projectId = await createProjectViaApi(
+      request,
+      cookie!,
+      tenantId,
+      "SSH UI Edit Project",
+    );
+
+    // Add an SSH repo via API first
+    await request.post(`/api/v1/projects/${projectId}/repositories`, {
+      headers: { Cookie: `session=${cookie}` },
+      data: {
+        label: "ssh-to-edit",
+        repository_url: "git@github.com:old/ssh-repo.git",
+        credential_type: "SSH",
+        private_key:
+          "-----BEGIN OPENSSH PRIVATE KEY-----\nfake-key-content-for-e2e-testing\n-----END OPENSSH PRIVATE KEY-----",
+        passphrase: "old-passphrase",
+      },
+    });
+
+    await navigateToProjectDetail(page, tenantId, projectId);
+
+    await test.step(
+      "Click edit opens form with SSH fields visible",
+      async () => {
+        await expect(page.locator(".edit-repo-btn")).toBeVisible({
+          timeout: 10_000,
+        });
+        await page.locator(".edit-repo-btn").click();
+        await expect(page.locator("#add-repo-form")).toBeVisible();
+
+        // Credential type should be set to SSH
+        await expect(page.locator("#repoCredTypeSelect")).toHaveValue("SSH");
+        // SSH fields visible, HTTPS hidden
+        await expect(page.locator("#repo-ssh-fields")).toBeVisible();
+        await expect(page.locator("#repo-https-fields")).toBeHidden();
+
+        // Form pre-filled with label and URL
+        await expect(page.locator("#repoLabelInput")).toHaveValue(
+          "ssh-to-edit",
+        );
+        await expect(page.locator("#repoUrlInput")).toHaveValue(
+          "git@github.com:old/ssh-repo.git",
+        );
+
+        // Private key should be empty with placeholder
+        await expect(page.locator("#repoPrivateKeyInput")).toHaveValue("");
+        await expect(page.locator("#repoPrivateKeyInput")).toHaveAttribute(
+          "placeholder",
+          "Leave blank to keep current",
+        );
+
+        // Passphrase should be empty with placeholder
+        await expect(page.locator("#repoPassphraseInput")).toHaveValue("");
+        await expect(page.locator("#repoPassphraseInput")).toHaveAttribute(
+          "placeholder",
+          "Leave blank to keep current",
+        );
+      },
+    );
+
+    await test.step(
+      "Update label without re-entering key preserves fingerprint",
+      async () => {
+        // Get original fingerprint from card before editing
+        const originalCard = await page.locator(".repo-card").textContent();
+        const fpMatch = originalCard?.match(/Key: (SHA256:\S+)/);
+        const originalFingerprint = fpMatch ? fpMatch[1] : "";
+        expect(originalFingerprint).toMatch(/^SHA256:/);
+
+        await page.locator("#repoLabelInput").fill("ssh-edited");
+        // Leave private key and passphrase blank
+        await page.locator("#saveRepoBtn").click();
+        await expect(page.locator("#add-repo-form")).toBeHidden({
+          timeout: 10_000,
+        });
+
+        // Verify card shows new label
+        await expect(page.locator(".card-title")).toContainText("ssh-edited", {
+          timeout: 10_000,
+        });
+
+        // Verify fingerprint is preserved
+        await expect(page.locator(".repo-card")).toContainText(
+          originalFingerprint,
+        );
+      },
+    );
+
+    await cleanup(cdpSession, authenticatorId);
+  });
+
+  test("remove SSH repository with confirmation dialog", async ({
+    page,
+    request,
+  }) => {
+    const healthRes = await request.get("/health");
+    expect(healthRes.ok()).toBeTruthy();
+
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+    const cookie = await getSessionCookie(page);
+    expect(cookie).toBeDefined();
+
+    const tenantId = await createTenantViaApi(
+      request,
+      cookie!,
+      "SSH UI Remove E2E Org",
+    );
+    const projectId = await createProjectViaApi(
+      request,
+      cookie!,
+      tenantId,
+      "SSH UI Remove Project",
+    );
+
+    // Add an SSH repo via API
+    await request.post(`/api/v1/projects/${projectId}/repositories`, {
+      headers: { Cookie: `session=${cookie}` },
+      data: {
+        label: "ssh-doomed",
+        repository_url: "git@github.com:doomed/ssh-repo.git",
+        credential_type: "SSH",
+        private_key:
+          "-----BEGIN OPENSSH PRIVATE KEY-----\nfake-key-content-for-e2e-testing\n-----END OPENSSH PRIVATE KEY-----",
+      },
+    });
+
+    await navigateToProjectDetail(page, tenantId, projectId);
+
+    await test.step("Remove button triggers confirm dialog", async () => {
+      await expect(page.locator(".remove-repo-btn")).toBeVisible({
+        timeout: 10_000,
+      });
+
+      page.once("dialog", async (dialog: Dialog) => {
+        expect(dialog.type()).toBe("confirm");
+        expect(dialog.message()).toContain("ssh-doomed");
+        await dialog.accept();
+      });
+
+      await page.locator(".remove-repo-btn").click();
+    });
+
+    await test.step("Repository disappears from list", async () => {
+      await expect(page.locator("#repo-list .empty-state")).toBeVisible({
+        timeout: 10_000,
+      });
+      await expect(page.locator("#repo-list")).toContainText(
+        "No git repositories configured",
+      );
+    });
+
+    await cleanup(cdpSession, authenticatorId);
+  });
+
+  test("test connection button shows not-yet-supported for SSH", async ({
+    page,
+    request,
+  }) => {
+    const healthRes = await request.get("/health");
+    expect(healthRes.ok()).toBeTruthy();
+
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+    const cookie = await getSessionCookie(page);
+    expect(cookie).toBeDefined();
+
+    const tenantId = await createTenantViaApi(
+      request,
+      cookie!,
+      "SSH UI ConnTest E2E Org",
+    );
+    const projectId = await createProjectViaApi(
+      request,
+      cookie!,
+      tenantId,
+      "SSH UI ConnTest Project",
+    );
+
+    // Add an SSH repo via API
+    const addRes = await request.post(
+      `/api/v1/projects/${projectId}/repositories`,
+      {
+        headers: { Cookie: `session=${cookie}` },
+        data: {
+          label: "ssh-conn-ui",
+          repository_url: "git@github.com:example/conn-ui.git",
+          credential_type: "SSH",
+          private_key:
+            "-----BEGIN OPENSSH PRIVATE KEY-----\nfake-key-content-for-e2e-testing\n-----END OPENSSH PRIVATE KEY-----",
+        },
+      },
+    );
+    const repoId = (await addRes.json()).id;
+
+    await navigateToProjectDetail(page, tenantId, projectId);
+
+    await test.step(
+      "Click test connection shows not-yet-supported message",
+      async () => {
+        await expect(page.locator(".test-conn-btn")).toBeVisible({
+          timeout: 10_000,
+        });
+        await page.locator(".test-conn-btn").click();
+
+        const msgLocator = page.locator(`[data-msg-for="${repoId}"]`);
+        await expect(msgLocator).toContainText("not yet supported", {
+          timeout: 15_000,
+        });
+      },
+    );
 
     await cleanup(cdpSession, authenticatorId);
   });
