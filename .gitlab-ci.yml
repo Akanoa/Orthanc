@@ -181,8 +181,8 @@ e2e:webauthn:
         fi
         sleep 1
       done
-    # Run e2e tests (only webauthn + dashboard specs; enrollment has its own job)
-    - (cd e2e && npx playwright test webauthn.spec.ts dashboard.spec.ts)
+    # Run e2e tests (only webauthn + dashboard + project-crud specs; enrollment has its own job)
+    - (cd e2e && npx playwright test webauthn.spec.ts dashboard.spec.ts project-crud.spec.ts)
   after_script:
     - kill $(jobs -p) 2>/dev/null || true
   artifacts:
