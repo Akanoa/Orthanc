@@ -6,9 +6,30 @@ workflow:
     - if: $CI_COMMIT_BRANCH
 
 stages:
+  - build
   - test
   - e2e
   - verify
+
+# ---------------------------------------------------------------------------
+# Build: E2E test Docker image (pushed to GitLab Container Registry)
+# ---------------------------------------------------------------------------
+
+build-e2e-image:
+  stage: build
+  image: docker:latest
+  services:
+    - docker:dind
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+    - docker build -t "$CI_REGISTRY_IMAGE/e2e:latest" -t "$CI_REGISTRY_IMAGE/e2e:$CI_COMMIT_SHORT_SHA" -f ci/e2e.Dockerfile .
+    - docker push "$CI_REGISTRY_IMAGE/e2e:latest"
+    - docker push "$CI_REGISTRY_IMAGE/e2e:$CI_COMMIT_SHORT_SHA"
+  rules:
+    - changes:
+        - ci/e2e.Dockerfile
 
 # ---------------------------------------------------------------------------
 # Scala control-plane — shared base
@@ -107,7 +128,10 @@ sbt:test:integration:
 
 e2e:webauthn:
   stage: e2e
-  image: eclipse-temurin:21-jdk-noble
+  image: $CI_REGISTRY_IMAGE/e2e:latest
+  needs:
+    - job: build-e2e-image
+      optional: true
   services:
     - name: postgres:16-alpine
       alias: postgres
@@ -137,15 +161,7 @@ e2e:webauthn:
       paths:
         - e2e/node_modules
   before_script:
-    - apt-get update -qq && apt-get install -y -qq curl git nodejs npm postgresql-client > /dev/null 2>&1
-    # Install sbt
-    - |
-      if ! command -v sbt >/dev/null 2>&1; then
-        curl -fSL "https://github.com/sbt/sbt/releases/download/v${SBT_VERSION}/sbt-${SBT_VERSION}.tgz" | tar xz -C /usr/local
-        ln -s /usr/local/sbt/bin/sbt /usr/local/bin/sbt
-      fi
-    # Install Playwright + Chromium
-    - cd e2e && npm install && npx playwright install --with-deps chromium && cd ..
+    - cd e2e && npm install && cd ..
   script:
     # Compile first (heavy work) while PostgreSQL service stays idle
     - (cd control-plane && sbt compile)
@@ -202,7 +218,10 @@ e2e:webauthn:
 
 e2e:enrollment:
   stage: e2e
-  image: eclipse-temurin:21-jdk-noble
+  image: $CI_REGISTRY_IMAGE/e2e:latest
+  needs:
+    - job: build-e2e-image
+      optional: true
   services:
     - name: postgres:16-alpine
       alias: postgres
@@ -237,20 +256,9 @@ e2e:enrollment:
         - node-agent/target
         - .cargo-home
   before_script:
-    - apt-get update -qq && apt-get install -y -qq curl git nodejs npm postgresql-client protobuf-compiler > /dev/null 2>&1
-    # Install Rust toolchain
-    - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
-    - . "$HOME/.cargo/env"
-    # Install sbt
-    - |
-      if ! command -v sbt >/dev/null 2>&1; then
-        curl -fSL "https://github.com/sbt/sbt/releases/download/v${SBT_VERSION}/sbt-${SBT_VERSION}.tgz" | tar xz -C /usr/local
-        ln -s /usr/local/sbt/bin/sbt /usr/local/bin/sbt
-      fi
-    # Build Rust agent binary
+    - cd e2e && npm install && cd ..
+    # Build Rust agent binary (Rust toolchain is pre-installed in the image)
     - (cd node-agent && cargo build --release)
-    # Install Playwright + Chromium
-    - cd e2e && npm install && npx playwright install --with-deps chromium && cd ..
   script:
     # Compile control-plane
     - (cd control-plane && sbt compile)
