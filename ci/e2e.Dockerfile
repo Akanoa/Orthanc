@@ -20,12 +20,14 @@ ARG SBT_VERSION=1.10.7
 ARG PLAYWRIGHT_VERSION=1.58.2
 
 # System packages: Node.js 20.x LTS, npm, postgresql-client, curl, git,
-# protobuf-compiler, and build essentials for native npm modules
+# protobuf-compiler + libprotobuf-dev (well-known .proto types),
+# build-essential (C linker for Rust crates with build scripts)
 RUN apt-get update -qq \
     && apt-get install -y -qq --no-install-recommends \
        curl git ca-certificates gnupg \
        postgresql-client \
-       protobuf-compiler \
+       protobuf-compiler libprotobuf-dev \
+       build-essential \
     && mkdir -p /etc/apt/keyrings \
     && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
        | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg \
