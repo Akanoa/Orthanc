@@ -643,3 +643,13 @@ button.small {
     font-weight: bold;
     margin-bottom: 16px;
 }
+
+/* Build footer */
+
+.build-footer {
+    text-align: center;
+    padding: 24px 0 12px;
+    font-size: 0.7rem;
+    color: #9ca3af;
+    font-family: 'SF Mono', 'Menlo', 'Monaco', 'Consolas', monospace;
+}

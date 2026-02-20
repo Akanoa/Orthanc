@@ -8,6 +8,7 @@
     </head>
     <body>
         <div id="app"><div class="loading">Loading...</div></div>
+        <footer id="build-footer" class="build-footer"></footer>
 
         <script type="module">
             import { checkSession } from "/js/api.js";
@@ -43,6 +44,20 @@
                 }
             }
             start();
+
+            // Fetch build info and display commit in footer
+            try {
+                const res = await fetch("/version");
+                if (res.ok) {
+                    const info = await res.json();
+                    const hash = info.gitCommitHash || "";
+                    const short = hash.substring(0, 8);
+                    document.getElementById("build-footer").textContent =
+                        short ? `build ${short}` : "";
+                }
+            } catch (_) {
+                // Silently ignore — footer stays empty
+            }
         </script>
     </body>
 </html>
