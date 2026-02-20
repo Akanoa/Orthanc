@@ -25,27 +25,54 @@ export async function renderNodes(app, params) {
         <span id="add-repo-toggle"></span>
       </div>
       <div id="add-repo-form" class="hidden">
-        <div class="form-inline" style="flex-wrap:wrap;gap:8px;align-items:flex-start;">
-          <input type="text" id="repoLabelInput" placeholder="Label (e.g. main)" style="width:120px;" />
-          <input type="text" id="repoUrlInput" placeholder="Repository URL" style="flex:1;min-width:200px;" />
-          <select id="repoCredTypeSelect">
-            <option value="HTTPS">HTTPS</option>
-            <option value="SSH">SSH</option>
-          </select>
+        <div class="repo-form">
+          <div class="repo-form-title" id="repo-form-title">Add Repository</div>
+          <div class="repo-form-grid">
+            <div class="repo-form-row">
+              <label class="repo-form-label" for="repoLabelInput">Label</label>
+              <input type="text" id="repoLabelInput" placeholder="e.g. main, deploy-key" />
+              <div></div>
+            </div>
+            <div class="repo-form-row">
+              <label class="repo-form-label" for="repoUrlInput">URL</label>
+              <input type="text" id="repoUrlInput" placeholder="https://github.com/org/repo.git" />
+              <div></div>
+            </div>
+            <div class="repo-form-row">
+              <label class="repo-form-label" for="repoCredTypeSelect">Auth</label>
+              <select id="repoCredTypeSelect">
+                <option value="HTTPS">HTTPS (token)</option>
+                <option value="SSH">SSH (private key)</option>
+              </select>
+              <div></div>
+            </div>
+          </div>
+          <div class="repo-cred-section">
+            <div id="repo-https-fields">
+              <div class="repo-cred-section-title">HTTPS Credentials</div>
+              <div class="repo-cred-fields">
+                <label class="repo-form-label" for="repoUsernameInput">Username</label>
+                <input type="text" id="repoUsernameInput" placeholder="deploy-user" />
+                <label class="repo-form-label" for="repoTokenInput">Token / PAT</label>
+                <input type="password" id="repoTokenInput" placeholder="ghp_... or glpat-..." />
+              </div>
+            </div>
+            <div id="repo-ssh-fields" class="hidden">
+              <div class="repo-cred-section-title">SSH Credentials</div>
+              <div class="repo-cred-fields">
+                <label class="repo-form-label" for="repoPrivateKeyInput">Private key</label>
+                <textarea id="repoPrivateKeyInput" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----&#10;..." rows="5"></textarea>
+                <label class="repo-form-label" for="repoPassphraseInput">Passphrase</label>
+                <input type="password" id="repoPassphraseInput" placeholder="Optional" />
+              </div>
+            </div>
+          </div>
+          <div class="repo-form-actions">
+            <button id="saveRepoBtn" class="primary">Save Repository</button>
+            <button id="cancelRepoBtn">Cancel</button>
+          </div>
+          <div id="repo-form-error" class="repo-form-error"></div>
         </div>
-        <div id="repo-https-fields" class="form-inline" style="gap:8px;margin-top:8px;">
-          <input type="text" id="repoUsernameInput" placeholder="Username" style="width:160px;" />
-          <input type="password" id="repoTokenInput" placeholder="Token / PAT" style="flex:1;min-width:200px;" />
-        </div>
-        <div id="repo-ssh-fields" class="hidden" style="margin-top:8px;">
-          <textarea id="repoPrivateKeyInput" placeholder="Private key (PEM)" rows="4" style="width:100%;font-family:monospace;font-size:12px;"></textarea>
-          <input type="password" id="repoPassphraseInput" placeholder="Passphrase (optional)" style="width:200px;margin-top:4px;" />
-        </div>
-        <div class="form-inline" style="gap:8px;margin-top:8px;">
-          <button id="saveRepoBtn" class="primary">Save</button>
-          <button id="cancelRepoBtn">Cancel</button>
-        </div>
-        <div id="repo-form-error" class="error"></div>
       </div>
       <div id="repo-list"><div class="loading">Loading...</div></div>
     </div>
@@ -313,8 +340,8 @@ async function loadRepositories(app, tenantId, projectId) {
 function renderRepoCard(r, canManage) {
   const typeBadge =
     r.credential_type === "HTTPS"
-      ? `<span class="badge badge-active">HTTPS</span>`
-      : `<span class="badge badge-draining">SSH</span>`;
+      ? `<span class="badge badge-https">HTTPS</span>`
+      : `<span class="badge badge-ssh">SSH</span>`;
 
   let credInfo = "";
   if (r.credential_type === "HTTPS" && r.username) {
@@ -332,16 +359,18 @@ function renderRepoCard(r, canManage) {
     : "";
 
   return `
-    <div class="card card-static" style="margin-bottom:8px;">
-      <div class="project-card-header">
-        <div>
-          <span class="card-title">${escapeHtml(r.label)}</span>
-          ${typeBadge}
+    <div class="repo-card">
+      <div class="repo-card-header">
+        <div class="repo-card-info">
+          <div class="repo-card-label">
+            <span class="card-title">${escapeHtml(r.label)}</span>
+            ${typeBadge}
+          </div>
+          <div class="repo-card-url">${escapeHtml(r.repository_url)}</div>
+          ${credInfo ? `<div class="repo-card-cred">${credInfo}</div>` : ""}
         </div>
-        <div class="project-actions">${actions}</div>
+        <div class="repo-card-actions">${actions}</div>
       </div>
-      <div class="card-meta">${escapeHtml(r.repository_url)}</div>
-      ${credInfo ? `<div class="card-meta" style="font-size:12px;opacity:0.7;">${credInfo}</div>` : ""}
       <div class="repo-card-msg" data-msg-for="${r.id}"></div>
     </div>
   `;
@@ -354,6 +383,8 @@ function setupRepoForm(app, tenantId, projectId) {
 
   showBtn.addEventListener("click", () => {
     clearRepoForm(app);
+    app.querySelector("#repo-form-title").textContent = "Add Repository";
+    app.querySelector("#saveRepoBtn").textContent = "Save Repository";
     form.classList.remove("hidden");
     form.dataset.editId = "";
     showBtn.classList.add("hidden");
@@ -423,6 +454,8 @@ function setupRepoActions(app, tenantId, projectId) {
       const form = app.querySelector("#add-repo-form");
       const showBtn = app.querySelector("#showAddRepoBtn");
       form.dataset.editId = btn.dataset.repoId;
+      app.querySelector("#repo-form-title").textContent = "Edit Repository";
+      app.querySelector("#saveRepoBtn").textContent = "Update Repository";
       app.querySelector("#repoLabelInput").value = btn.dataset.label;
       app.querySelector("#repoUrlInput").value = btn.dataset.url;
       app.querySelector("#repoCredTypeSelect").value = btn.dataset.type;
