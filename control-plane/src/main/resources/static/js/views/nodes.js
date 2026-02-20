@@ -463,10 +463,15 @@ function setupRepoActions(app, tenantId, projectId) {
       if (btn.dataset.type === "HTTPS") {
         app.querySelector("#repoUsernameInput").value =
           btn.dataset.username || "";
-        app.querySelector("#repoTokenInput").value = "";
+        const tokenInput = app.querySelector("#repoTokenInput");
+        tokenInput.value = "";
+        tokenInput.placeholder = "Leave blank to keep current";
       } else {
-        app.querySelector("#repoPrivateKeyInput").value = "";
+        const keyInput = app.querySelector("#repoPrivateKeyInput");
+        keyInput.value = "";
+        keyInput.placeholder = "Leave blank to keep current";
         app.querySelector("#repoPassphraseInput").value = "";
+        app.querySelector("#repoPassphraseInput").placeholder = "Leave blank to keep current";
       }
       form.classList.remove("hidden");
       if (showBtn) showBtn.classList.add("hidden");
@@ -540,8 +545,11 @@ function clearRepoForm(app) {
   app.querySelector("#repoCredTypeSelect").value = "HTTPS";
   app.querySelector("#repoUsernameInput").value = "";
   app.querySelector("#repoTokenInput").value = "";
+  app.querySelector("#repoTokenInput").placeholder = "ghp_... or glpat-...";
   app.querySelector("#repoPrivateKeyInput").value = "";
+  app.querySelector("#repoPrivateKeyInput").placeholder = "-----BEGIN OPENSSH PRIVATE KEY-----\n...";
   app.querySelector("#repoPassphraseInput").value = "";
+  app.querySelector("#repoPassphraseInput").placeholder = "Optional";
   app.querySelector("#repo-form-error").textContent = "";
   toggleCredFields(app, "HTTPS");
 }

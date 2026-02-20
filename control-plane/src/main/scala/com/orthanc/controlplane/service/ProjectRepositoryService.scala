@@ -115,7 +115,7 @@ class ProjectRepositoryService(
   ): Either[String, ProjectRepositoryResponse] =
     for
       _ <- validateUrl(repositoryUrl)
-      _ <- validateCredentialFields(credentialType, username, token, privateKey)
+      _ <- validateCredentialFields(credentialType, username, token, privateKey, isUpdate = true)
       _ <- validateLabel(label)
       result <- DB.localTx { implicit session =>
         checkProjectOwnership(accountId, projectId, tenantId, hasManageAnyProject) match
@@ -130,7 +130,9 @@ class ProjectRepositoryService(
                   case Some(existing) if existing.entity.id != repositoryId =>
                     Left(s"Repository with label '$label' already exists in this project")
                   case _ =>
-                    val credentials = encryptCredentials(credentialType, username, token, privateKey, passphrase)
+                    val newCredentials = encryptCredentials(credentialType, username, token, privateKey, passphrase)
+                    // Merge: keep existing encrypted credentials when new ones are not provided
+                    val credentials = mergeCredentials(newCredentials, row, credentialType)
                     projectRepositoryRepository.update(
                       repositoryId, label, repositoryUrl, credentialType, credentials, accountId
                     )
@@ -250,15 +252,16 @@ class ProjectRepositoryService(
       credentialType: String,
       username: Option[String],
       token: Option[String],
-      privateKey: Option[String]
+      privateKey: Option[String],
+      isUpdate: Boolean = false
   ): Either[String, Unit] =
     credentialType match
       case "HTTPS" =>
         if username.forall(_.isBlank) then Left("Username is required for HTTPS credentials")
-        else if token.forall(_.isBlank) then Left("Token is required for HTTPS credentials")
+        else if !isUpdate && token.forall(_.isBlank) then Left("Token is required for HTTPS credentials")
         else Right(())
       case "SSH" =>
-        if privateKey.forall(_.isBlank) then Left("Private key is required for SSH credentials")
+        if !isUpdate && privateKey.forall(_.isBlank) then Left("Private key is required for SSH credentials")
         else Right(())
       case _ => Left("Credential type must be 'HTTPS' or 'SSH'")
 
@@ -299,6 +302,26 @@ class ProjectRepositoryService(
           encryptedPassphrase = passphrase.filter(_.nonEmpty).map(encryptionService.encryptString)
         )
       case _ => EncryptedCredentials()
+
+  /** Merge new encrypted credentials with existing ones from the database row.
+    * If a new credential field is None (not provided), keep the existing encrypted value. */
+  private def mergeCredentials(
+      newCreds: EncryptedCredentials,
+      existingRow: ProjectRepositoryRow,
+      credentialType: String
+  ): EncryptedCredentials =
+    credentialType match
+      case "HTTPS" =>
+        EncryptedCredentials(
+          encryptedUsername = newCreds.encryptedUsername.orElse(existingRow.encryptedUsername),
+          encryptedToken = newCreds.encryptedToken.orElse(existingRow.encryptedToken)
+        )
+      case "SSH" =>
+        EncryptedCredentials(
+          encryptedPrivateKey = newCreds.encryptedPrivateKey.orElse(existingRow.encryptedPrivateKey),
+          encryptedPassphrase = newCreds.encryptedPassphrase.orElse(existingRow.encryptedPassphrase)
+        )
+      case _ => newCreds
 
   private def toResponse(
       entity: ProjectRepositoryEntity,

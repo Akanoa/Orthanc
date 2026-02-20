@@ -298,6 +298,61 @@ class ProjectRepositoryServiceSpec extends PostgresSpec:
       result.toOption.get.username shouldBe Some("new-user")
     }
 
+    "update label without re-entering HTTPS token preserves credentials" in {
+      val (accountId, tenantId, projectId) = setupProject()
+
+      val added = service.addRepository(
+        accountId, projectId, tenantId,
+        "main", "https://gitlab.com/org/repo.git", "HTTPS",
+        Some("deploy-user"), Some("secret-token"), None, None,
+        hasManageAnyProject = false
+      ).toOption.get
+
+      // Update only label and URL — leave token blank
+      val result = service.updateRepository(
+        accountId, projectId, added.id, tenantId,
+        "renamed", "https://gitlab.com/org/new-repo.git", "HTTPS",
+        Some("deploy-user"), None, None, None,
+        hasManageAnyProject = false
+      )
+      result.isRight shouldBe true
+      result.toOption.get.label shouldBe "renamed"
+      result.toOption.get.username shouldBe Some("deploy-user")
+
+      // Verify the original token is still decryptable
+      val creds = service.getDecryptedCredentials(projectId)
+      creds should have length 1
+      creds.head.token shouldBe Some("secret-token")
+    }
+
+    "update label without re-entering SSH key preserves credentials" in {
+      val (accountId, tenantId, projectId) = setupProject()
+
+      val pemKey = "-----BEGIN OPENSSH PRIVATE KEY-----\nmy-ssh-key\n-----END OPENSSH PRIVATE KEY-----"
+      val added = service.addRepository(
+        accountId, projectId, tenantId,
+        "deploy", "git@gitlab.com:org/repo.git", "SSH",
+        None, None, Some(pemKey), Some("my-passphrase"),
+        hasManageAnyProject = false
+      ).toOption.get
+
+      // Update only label — leave private key and passphrase blank
+      val result = service.updateRepository(
+        accountId, projectId, added.id, tenantId,
+        "renamed-ssh", "git@gitlab.com:org/repo.git", "SSH",
+        None, None, None, None,
+        hasManageAnyProject = false
+      )
+      result.isRight shouldBe true
+      result.toOption.get.label shouldBe "renamed-ssh"
+
+      // Verify the original SSH credentials are still decryptable
+      val creds = service.getDecryptedCredentials(projectId)
+      creds should have length 1
+      creds.head.privateKey shouldBe Some(pemKey)
+      creds.head.passphrase shouldBe Some("my-passphrase")
+    }
+
     "reject update by non-owner" in {
       val ownerId = UUID.randomUUID()
       val memberId = UUID.randomUUID()

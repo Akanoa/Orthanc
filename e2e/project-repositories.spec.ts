@@ -149,7 +149,7 @@ test.describe("Project repository CRUD via API", () => {
       expect(repos[0].token).toBeUndefined();
     });
 
-    // Step 3: Update repository
+    // Step 3: Update repository (with new credentials)
     await test.step("Update repository label and URL", async () => {
       const res = await request.put(
         `/api/v1/projects/${projectId}/repositories/${repoId!}`,
@@ -173,7 +173,30 @@ test.describe("Project repository CRUD via API", () => {
       expect(body.username).toBe("new-user");
     });
 
-    // Step 4: Verify update persisted
+    // Step 4: Update without re-entering token (should preserve existing)
+    await test.step(
+      "Update label without token preserves credentials",
+      async () => {
+        const res = await request.put(
+          `/api/v1/projects/${projectId}/repositories/${repoId!}`,
+          {
+            headers: { Cookie: `session=${cookie}` },
+            data: {
+              label: "renamed-repo",
+              repository_url: "https://gitlab.com/example/updated.git",
+              credential_type: "HTTPS",
+              username: "new-user",
+            },
+          },
+        );
+        expect(res.ok()).toBeTruthy();
+        const body = await res.json();
+        expect(body.label).toBe("renamed-repo");
+        expect(body.username).toBe("new-user");
+      },
+    );
+
+    // Step 5: Verify update persisted
     await test.step("List reflects updated repository", async () => {
       const res = await request.get(
         `/api/v1/projects/${projectId}/repositories`,
@@ -184,7 +207,7 @@ test.describe("Project repository CRUD via API", () => {
       expect(res.ok()).toBeTruthy();
       const repos = await res.json();
       expect(repos.length).toBe(1);
-      expect(repos[0].label).toBe("updated-repo");
+      expect(repos[0].label).toBe("renamed-repo");
     });
 
     // Step 5: Remove repository
@@ -697,13 +720,16 @@ test.describe("Project repository management via UI", () => {
       );
     });
 
-    await test.step("Update the label and save", async () => {
+    await test.step("Update label without re-entering token", async () => {
       await page.locator("#repoLabelInput").fill("edited-repo");
       await page.locator("#repoUrlInput").fill(
         "https://github.com/new/repo.git",
       );
-      await page.locator("#repoUsernameInput").fill("new-user");
-      await page.locator("#repoTokenInput").fill("new-token");
+      // Leave token blank — placeholder should say "Leave blank to keep current"
+      await expect(page.locator("#repoTokenInput")).toHaveAttribute(
+        "placeholder",
+        "Leave blank to keep current",
+      );
 
       await page.locator("#saveRepoBtn").click();
       await expect(page.locator("#add-repo-form")).toBeHidden({

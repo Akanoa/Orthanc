@@ -131,8 +131,9 @@ class ProjectRepositoryEndpoints(
       .summary("Update a git repository registration (project owner or Admin/Owner)")
       .description(
         "Updates the label, URL, or credentials of an existing repository registration. " +
-        "All fields in the request body are required (full replacement, not partial update). " +
-        "Previous encrypted credentials are overwritten."
+        "Label, URL, and credential type are required. " +
+        "Credential secrets (token, private key, passphrase) are optional on update — " +
+        "omit or leave blank to keep existing encrypted values."
       )
       .tag("Project Repositories")
 
