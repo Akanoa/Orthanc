@@ -768,7 +768,7 @@ test.describe("Project repository CRUD via API", () => {
     });
 
     await test.step(
-      "Test-connection returns not-yet-supported for SSH",
+      "Test-connection returns real connection result for SSH",
       async () => {
         const res = await request.post(
           `/api/v1/projects/${projectId}/repositories/${repoId!}/test-connection`,
@@ -779,7 +779,8 @@ test.describe("Project repository CRUD via API", () => {
         expect(res.ok()).toBeTruthy();
         const body = await res.json();
         expect(body.success).toBe(false);
-        expect(body.message).toContain("not yet supported");
+        expect(body.message).not.toContain("not yet supported");
+        expect(body.message.length).toBeGreaterThan(0);
       },
     );
 
@@ -1470,7 +1471,7 @@ test.describe("Project repository management via UI", () => {
     await navigateToProjectDetail(page, tenantId, projectId);
 
     await test.step(
-      "Click test connection shows not-yet-supported message",
+      "Click test connection shows real connection result for SSH",
       async () => {
         await expect(page.locator(".test-conn-btn")).toBeVisible({
           timeout: 10_000,
@@ -1478,9 +1479,15 @@ test.describe("Project repository management via UI", () => {
         await page.locator(".test-conn-btn").click();
 
         const msgLocator = page.locator(`[data-msg-for="${repoId}"]`);
-        await expect(msgLocator).toContainText("not yet supported", {
+        // Wait for the loading state to pass and real result to appear
+        await expect(msgLocator).not.toContainText("not yet supported", {
           timeout: 15_000,
         });
+        await expect(msgLocator).not.toContainText("Testing...", {
+          timeout: 15_000,
+        });
+        const text = await msgLocator.textContent();
+        expect(text!.length).toBeGreaterThan(0);
       },
     );
 

@@ -524,6 +524,109 @@ class ProjectRepositoryServiceSpec extends PostgresSpec:
     }
   }
 
+  "ProjectRepositoryService.testConnection" should {
+
+    "return connection error for SSH repo with fake key" in {
+      val (accountId, tenantId, projectId) = setupProject()
+
+      val pemKey = "-----BEGIN OPENSSH PRIVATE KEY-----\nfake-key-for-test\n-----END OPENSSH PRIVATE KEY-----"
+      val added = service.addRepository(
+        accountId, projectId, tenantId,
+        "ssh-test", "git@github.com:example/nonexistent.git", "SSH",
+        None, None, Some(pemKey), None,
+        hasManageAnyProject = false
+      ).toOption.get
+
+      val result = service.testConnection(accountId, projectId, added.id, tenantId, hasManageAnyProject = false)
+      result.isRight shouldBe true
+      val resp = result.toOption.get
+      resp.success shouldBe false
+      resp.message should not include "not yet supported"
+      resp.message should not be empty
+    }
+
+    "return failure when SSH private key is missing" in {
+      val (accountId, tenantId, projectId) = setupProject()
+
+      val pemKey = "-----BEGIN OPENSSH PRIVATE KEY-----\ntemp-key\n-----END OPENSSH PRIVATE KEY-----"
+      val added = service.addRepository(
+        accountId, projectId, tenantId,
+        "ssh-no-key", "git@github.com:example/repo.git", "SSH",
+        None, None, Some(pemKey), None,
+        hasManageAnyProject = false
+      ).toOption.get
+
+      // Set the encrypted private key to an empty byte array (simulates missing/cleared key)
+      // Cannot set to NULL due to DB CHECK constraint, but empty decrypts to ""
+      DB.autoCommit { implicit session =>
+        sql"""UPDATE project_repositories SET encrypted_private_key = ${encryptionService.encryptString("")}
+              WHERE id = ${added.id.toString}::uuid"""
+          .update.apply()
+      }
+
+      val result = service.testConnection(accountId, projectId, added.id, tenantId, hasManageAnyProject = false)
+      result.isRight shouldBe true
+      val resp = result.toOption.get
+      resp.success shouldBe false
+      resp.message should include("No SSH private key")
+    }
+
+    "not expose private key content in error message" in {
+      val (accountId, tenantId, projectId) = setupProject()
+
+      val secretKey = "-----BEGIN OPENSSH PRIVATE KEY-----\nSUPER-SECRET-KEY-CONTENT-12345\n-----END OPENSSH PRIVATE KEY-----"
+      val added = service.addRepository(
+        accountId, projectId, tenantId,
+        "ssh-secret", "git@github.com:example/nonexistent.git", "SSH",
+        None, None, Some(secretKey), Some("my-secret-passphrase"),
+        hasManageAnyProject = false
+      ).toOption.get
+
+      val result = service.testConnection(accountId, projectId, added.id, tenantId, hasManageAnyProject = false)
+      result.isRight shouldBe true
+      val resp = result.toOption.get
+      resp.message should not include "SUPER-SECRET-KEY-CONTENT-12345"
+      resp.message should not include "my-secret-passphrase"
+    }
+
+    "not corrupt error message when no passphrase is set" in {
+      val (accountId, tenantId, projectId) = setupProject()
+
+      val pemKey = "-----BEGIN OPENSSH PRIVATE KEY-----\nno-passphrase-key\n-----END OPENSSH PRIVATE KEY-----"
+      val added = service.addRepository(
+        accountId, projectId, tenantId,
+        "ssh-no-pass", "git@github.com:example/nonexistent.git", "SSH",
+        None, None, Some(pemKey), None,
+        hasManageAnyProject = false
+      ).toOption.get
+
+      val result = service.testConnection(accountId, projectId, added.id, tenantId, hasManageAnyProject = false)
+      result.isRight shouldBe true
+      val resp = result.toOption.get
+      resp.success shouldBe false
+      // Regression: String.replace("", "<askpass>") was inserting <askpass> between every character
+      resp.message should not include "<askpass>"
+    }
+
+    "handle SSH URL with non-standard port" in {
+      val (accountId, tenantId, projectId) = setupProject()
+
+      val pemKey = "-----BEGIN OPENSSH PRIVATE KEY-----\nport-test-key\n-----END OPENSSH PRIVATE KEY-----"
+      val added = service.addRepository(
+        accountId, projectId, tenantId,
+        "ssh-port", "ssh://git@example.com:2222/repo.git", "SSH",
+        None, None, Some(pemKey), None,
+        hasManageAnyProject = false
+      ).toOption.get
+
+      val result = service.testConnection(accountId, projectId, added.id, tenantId, hasManageAnyProject = false)
+      result.isRight shouldBe true
+      val resp = result.toOption.get
+      resp.success shouldBe false
+      resp.message should not include "not yet supported"
+    }
+  }
+
   // --- Helpers ---
 
   private def setupProject(): (UUID, UUID, UUID) =

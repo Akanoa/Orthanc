@@ -19,8 +19,11 @@ import io.circe.syntax.*
 import scalikejdbc.*
 
 import java.io.{BufferedReader, File, InputStreamReader}
+import java.nio.file.{Files, Path}
+import java.nio.file.attribute.PosixFilePermissions
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import scala.util.{Try, Using}
 
 /** Decrypted credential payload for agent delivery. */
@@ -42,7 +45,7 @@ class ProjectRepositoryService(
 ) extends LazyLogging:
 
   private val HttpsUrlPattern = "^https://".r
-  private val SshUrlPattern = "^git@[^:]+:.+".r
+  private val SshUrlPattern = "^(git@[^:]+:.+|ssh://.+)".r
 
   def addRepository(
       accountId: UUID,
@@ -197,9 +200,12 @@ class ProjectRepositoryService(
                   val tok = row.encryptedToken.map(encryptionService.decryptString).getOrElse("")
                   testHttpsConnection(row.entity.repositoryUrl, user, tok)
                 case "SSH" =>
-                  // SSH test-connection is more complex (requires temp key file);
-                  // for now, return a descriptive message
-                  Right(TestConnectionResponse(false, "SSH connection testing is not yet supported"))
+                  row.encryptedPrivateKey.map(encryptionService.decryptString) match
+                    case None | Some("") =>
+                      Right(TestConnectionResponse(false, "No SSH private key configured"))
+                    case Some(key) =>
+                      val pass = row.encryptedPassphrase.map(encryptionService.decryptString)
+                      testSshConnection(row.entity.repositoryUrl, key, pass)
                 case _ =>
                   Left("Unknown credential type")
               result
@@ -246,7 +252,7 @@ class ProjectRepositoryService(
     if url.isBlank then Left("Repository URL must not be empty")
     else if HttpsUrlPattern.findFirstIn(url).isDefined then Right(())
     else if SshUrlPattern.findFirstIn(url).isDefined then Right(())
-    else Left("Repository URL must be an HTTPS URL (https://...) or SSH URL (git@host:path)")
+    else Left("Repository URL must be an HTTPS URL (https://...) or SSH URL (git@host:path or ssh://...)")
 
   private def validateCredentialFields(
       credentialType: String,
@@ -389,3 +395,67 @@ class ProjectRepositoryService(
         }
         TestConnectionResponse(false, s"Connection failed (exit code $exitCode): $errorOutput")
     }.toEither.left.map(e => s"Connection test error: ${e.getMessage}")
+
+  private def testSshConnection(url: String, privateKey: String, passphrase: Option[String]): Either[String, TestConnectionResponse] =
+    var tempKeyFile: Path = null
+    var tempAskPassFile: Path = null
+    try
+      // Write private key to temp file with restricted permissions
+      // Normalize: CRLF → LF (web forms may submit CRLF) and ensure trailing newline (OpenSSH requires it)
+      val normalizedKey = privateKey.replace("\r\n", "\n").stripSuffix("\n") + "\n"
+      tempKeyFile = Files.createTempFile("orthanc-ssh-", ".key")
+      Files.setPosixFilePermissions(tempKeyFile, PosixFilePermissions.fromString("rw-------"))
+      Files.write(tempKeyFile, normalizedKey.getBytes("UTF-8"))
+
+      // Build GIT_SSH_COMMAND
+      val sshCmd = new StringBuilder(s"ssh -i ${tempKeyFile.toAbsolutePath}")
+      sshCmd.append(" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null")
+      if passphrase.forall(_.isEmpty) then
+        sshCmd.append(" -o BatchMode=yes")
+
+      val processBuilder = new ProcessBuilder("git", "ls-remote", "--exit-code", url)
+      processBuilder.redirectErrorStream(true)
+      val env = processBuilder.environment()
+      env.put("GIT_SSH_COMMAND", sshCmd.toString())
+      env.put("GIT_TERMINAL_PROMPT", "0")
+
+      // Handle passphrase via SSH_ASKPASS
+      passphrase.filter(_.nonEmpty).foreach { pass =>
+        tempAskPassFile = Files.createTempFile("orthanc-askpass-", ".sh")
+        Files.setPosixFilePermissions(tempAskPassFile, PosixFilePermissions.fromString("rwx------"))
+        Files.write(tempAskPassFile, s"#!/bin/sh\necho '$pass'".getBytes("UTF-8"))
+        env.put("SSH_ASKPASS", tempAskPassFile.toAbsolutePath.toString)
+        env.put("SSH_ASKPASS_REQUIRE", "force")
+        env.put("DISPLAY", "")
+      }
+
+      val process = processBuilder.start()
+      val completed = process.waitFor(30, TimeUnit.SECONDS)
+
+      if !completed then
+        process.destroyForcibly()
+        Right(TestConnectionResponse(false, "Connection timed out after 30 seconds"))
+      else if process.exitValue() == 0 then
+        Right(TestConnectionResponse(true, "Successfully connected to remote repository"))
+      else
+        val errorOutput = Using.resource(new BufferedReader(new InputStreamReader(process.getInputStream))) { reader =>
+          val sb = new StringBuilder
+          var line = reader.readLine()
+          while line != null do
+            sb.append(line).append("\n")
+            line = reader.readLine()
+          sb.toString().trim
+        }
+        // Sanitize: remove temp file paths from error output
+        var sanitized = Option(errorOutput).getOrElse("")
+        Option(tempKeyFile).foreach(p => sanitized = sanitized.replace(p.toAbsolutePath.toString, "<key>"))
+        Option(tempAskPassFile).foreach(p => sanitized = sanitized.replace(p.toAbsolutePath.toString, "<askpass>"))
+        Right(TestConnectionResponse(false, s"Connection failed (exit code ${process.exitValue()}): $sanitized"))
+    catch
+      case e: UnsupportedOperationException =>
+        Right(TestConnectionResponse(false, s"SSH connection test not available on this platform: ${e.getMessage}"))
+      case e: Exception =>
+        Left(s"Connection test error: ${e.getMessage}")
+    finally
+      try if tempKeyFile != null then Files.deleteIfExists(tempKeyFile) catch case _: Exception => ()
+      try if tempAskPassFile != null then Files.deleteIfExists(tempAskPassFile) catch case _: Exception => ()
