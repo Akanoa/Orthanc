@@ -72,7 +72,7 @@
 
 **Purpose**: Final validation and cleanup
 
-- [ ] T008 Verify the complete pipeline works end-to-end by pushing the branch and confirming: build-e2e-image builds and pushes the image, e2e:webauthn passes, e2e:enrollment passes, and job durations meet SC-001/SC-002 targets
+- [X] T008 Verify the complete pipeline works end-to-end by pushing the branch and confirming: build-e2e-image builds and pushes the image, e2e:webauthn passes, e2e:enrollment passes, and job durations meet SC-001/SC-002 targets
 - [X] T009 Add a comment at the top of ci/e2e.Dockerfile documenting the update procedure: when to rebuild (Playwright version bump, new system dep) and how the automated rebuild trigger works
 
 ---
