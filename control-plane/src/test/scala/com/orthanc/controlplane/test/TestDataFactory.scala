@@ -192,7 +192,8 @@ object TestDataFactory:
       projectId: Option[UUID] = None,
       scope: String = "TENANT",
       status: String = "ACTIVE",
-      id: UUID = UUID.randomUUID()
+      id: UUID = UUID.randomUUID(),
+      hostname: String = s"compat-test-node-${UUID.randomUUID().toString.take(8)}"
   )(using DBSession): UUID =
     // Create a dummy project if none provided (old tests didn't always have one)
     val resolvedProjectId = projectId.getOrElse {
@@ -235,7 +236,7 @@ object TestDataFactory:
             reserved_disk_storage_mb, node_hostname)
           VALUES (${id.toString}::uuid, ${resolvedProjectId.toString}::uuid,
                   ${tenantId.toString}::uuid, $scope, ${tokenId.toString}::uuid,
-                  $mappedStatus, 0, 0, 0, 'compat-test-node')""".update.apply()
+                  $mappedStatus, 0, 0, 0, $hostname)""".update.apply()
     id
 
   def createNodeCredential(
