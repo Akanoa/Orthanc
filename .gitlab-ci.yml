@@ -4,7 +4,6 @@ workflow:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 stages:
-  - .pre
   - build
   - test
   - e2e
@@ -19,6 +18,8 @@ preflight:
   image: alpine:latest
   script:
     - echo "Pipeline OK"
+  rules:
+    - when: always
 
 # ---------------------------------------------------------------------------
 # Build: E2E test Docker image (pushed to GitLab Container Registry)
