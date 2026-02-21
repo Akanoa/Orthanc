@@ -26,15 +26,71 @@ pub struct CredentialStore {
     base_dir: PathBuf,
 }
 
-/// Expand `~` at the start of a path to the user's home directory.
+/// Expand `~` and environment variable references (`${VAR}`, `$VAR`) in a path.
+///
+/// Deployment platforms may inject literal `${APP_HOME}/credentials/node1`
+/// without shell expansion. This function resolves those references at runtime.
 pub fn expand_path(path: &Path) -> PathBuf {
     let s = path.to_string_lossy();
-    if s.starts_with("~/") || s == "~" {
+
+    // First expand environment variable references
+    let expanded = expand_env_vars(&s);
+
+    // Then expand tilde
+    if expanded.starts_with("~/") || expanded == "~" {
         if let Some(home) = dirs_next_home() {
-            return home.join(s.strip_prefix("~/").unwrap_or(""));
+            return home.join(expanded.strip_prefix("~/").unwrap_or(""));
         }
     }
-    path.to_owned()
+    PathBuf::from(expanded)
+}
+
+/// Replace `${VAR}` and `$VAR` patterns with their environment variable values.
+/// Undefined variables resolve to an empty string.
+fn expand_env_vars(input: &str) -> String {
+    let mut result = String::with_capacity(input.len());
+    let bytes = input.as_bytes();
+    let len = bytes.len();
+    let mut i = 0;
+
+    while i < len {
+        if bytes[i] == b'$' && i + 1 < len {
+            if bytes[i + 1] == b'{' {
+                // ${VAR} syntax
+                if let Some(close) = input[i + 2..].find('}') {
+                    let var_name = &input[i + 2..i + 2 + close];
+                    if !var_name.is_empty() {
+                        result.push_str(&std::env::var(var_name).unwrap_or_default());
+                    } else {
+                        // Malformed ${} — leave as-is
+                        result.push_str("${}");
+                    }
+                    i += 2 + close + 1;
+                } else {
+                    // No closing brace — leave as-is
+                    result.push('$');
+                    i += 1;
+                }
+            } else if bytes[i + 1].is_ascii_alphabetic() || bytes[i + 1] == b'_' {
+                // $VAR syntax (alphanumeric + underscore)
+                let start = i + 1;
+                let mut end = start;
+                while end < len && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
+                    end += 1;
+                }
+                let var_name = &input[start..end];
+                result.push_str(&std::env::var(var_name).unwrap_or_default());
+                i = end;
+            } else {
+                result.push('$');
+                i += 1;
+            }
+        } else {
+            result.push(bytes[i] as char);
+            i += 1;
+        }
+    }
+    result
 }
 
 fn dirs_next_home() -> Option<PathBuf> {

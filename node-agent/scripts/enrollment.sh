@@ -10,6 +10,18 @@ log() {
     echo "[orthanc-enrollment] $1" >&2
 }
 
+# Expand environment variable references in ORTHANC_CREDENTIAL_DIR.
+# Deployment platforms may inject paths like "${APP_HOME}/credentials/node1"
+# as literal strings (no shell expansion at injection time).
+if [ -n "${ORTHANC_CREDENTIAL_DIR:-}" ]; then
+    _original_dir="$ORTHANC_CREDENTIAL_DIR"
+    eval ORTHANC_CREDENTIAL_DIR="\"$ORTHANC_CREDENTIAL_DIR\"" 2>/dev/null || ORTHANC_CREDENTIAL_DIR="$_original_dir"
+    export ORTHANC_CREDENTIAL_DIR
+    if [ "$ORTHANC_CREDENTIAL_DIR" != "$_original_dir" ]; then
+        log "expanded ORTHANC_CREDENTIAL_DIR: $_original_dir => $ORTHANC_CREDENTIAL_DIR"
+    fi
+fi
+
 # Check that the agent binary is available
 if ! command -v "$ORTHANC_AGENT_BIN" >/dev/null 2>&1; then
     log "ERROR: $ORTHANC_AGENT_BIN not found in PATH"
