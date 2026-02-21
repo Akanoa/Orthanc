@@ -260,6 +260,34 @@ button.small {
     justify-content: space-between;
     align-items: center;
     margin-bottom: 12px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.section-chevron {
+    display: inline-block;
+    margin-right: 6px;
+    transition: transform 0.25s ease;
+}
+
+.section.collapsed .section-chevron {
+    transform: rotate(-90deg);
+}
+
+.section-body {
+    overflow: hidden;
+    transition: max-height 0.25s ease-out;
+}
+
+.section.collapsed .section-body {
+    max-height: 0 !important;
+}
+
+.section-count {
+    font-size: 0.85em;
+    font-weight: normal;
+    color: #888;
+    margin-left: 4px;
 }
 
 /* Toolbar */

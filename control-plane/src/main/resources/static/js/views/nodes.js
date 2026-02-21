@@ -19,11 +19,12 @@ export async function renderNodes(app, params) {
       <div id="create-token-toggle"></div>
     </div>
     <div id="token-banner"></div>
-    <div class="section">
+    <div class="section" data-section="repos">
       <div class="section-header">
-        <h2>Git Repositories</h2>
+        <h2><span class="section-chevron">▾</span>Git Repositories<span class="section-count"></span></h2>
         <span id="add-repo-toggle"></span>
       </div>
+      <div class="section-body">
       <div id="add-repo-form" class="hidden">
         <div class="repo-form">
           <div class="repo-form-title" id="repo-form-title">Add Repository</div>
@@ -75,12 +76,14 @@ export async function renderNodes(app, params) {
         </div>
       </div>
       <div id="repo-list"><div class="loading">Loading...</div></div>
+      </div>
     </div>
-    <div class="section">
+    <div class="section" data-section="ai">
       <div class="section-header">
-        <h2>AI Providers</h2>
+        <h2><span class="section-chevron">▾</span>AI Providers<span class="section-count"></span></h2>
         <span id="add-ai-toggle"></span>
       </div>
+      <div class="section-body">
       <div id="add-ai-form" class="hidden">
         <div class="repo-form">
           <div class="repo-form-title" id="ai-form-title">Add AI Provider</div>
@@ -125,10 +128,13 @@ export async function renderNodes(app, params) {
         </div>
       </div>
       <div id="ai-list"><div class="loading">Loading...</div></div>
+      </div>
     </div>
-    <div class="section">
-      <div class="section-header"><h2>Enrolled Nodes</h2></div>
+    <div class="section" data-section="nodes">
+      <div class="section-header"><h2><span class="section-chevron">▾</span>Enrolled Nodes<span class="section-count"></span></h2></div>
+      <div class="section-body">
       <div id="node-list"><div class="loading">Loading...</div></div>
+      </div>
     </div>
   `;
 
@@ -141,6 +147,113 @@ export async function renderNodes(app, params) {
     loadRepositories(app, tenantId, projectId),
     loadAiProviders(app, tenantId, projectId),
   ]);
+
+  setupSectionCollapse(app, projectId);
+  restoreSectionState(app, projectId);
+}
+
+// --- Collapsible sections ---
+
+function setupSectionCollapse(app, projectId) {
+  app.querySelectorAll(".section[data-section]").forEach((section) => {
+    const header = section.querySelector(".section-header");
+    const body = section.querySelector(".section-body");
+    if (!header || !body) return;
+
+    // Set initial max-height for expanded sections
+    if (!section.classList.contains("collapsed")) {
+      body.style.maxHeight = body.scrollHeight + "px";
+    }
+
+    header.addEventListener("click", (e) => {
+      // Don't toggle if clicking on buttons inside the header
+      if (e.target.closest("button")) return;
+
+      const isCollapsing = !section.classList.contains("collapsed");
+
+      if (isCollapsing) {
+        // Cancel any open form before collapsing
+        const cancelBtn = section.querySelector("#cancelRepoBtn, #cancelAiBtn");
+        if (cancelBtn && !section.querySelector("#add-repo-form.hidden, #add-ai-form.hidden")) {
+          // Check if the form is actually visible
+          const repoForm = section.querySelector("#add-repo-form");
+          const aiForm = section.querySelector("#add-ai-form");
+          if ((repoForm && !repoForm.classList.contains("hidden")) ||
+              (aiForm && !aiForm.classList.contains("hidden"))) {
+            cancelBtn.click();
+          }
+        }
+        // Set explicit height before collapsing for smooth transition
+        body.style.maxHeight = body.scrollHeight + "px";
+        // Force reflow
+        body.offsetHeight;
+        body.style.maxHeight = "0";
+        section.classList.add("collapsed");
+      } else {
+        section.classList.remove("collapsed");
+        body.style.maxHeight = body.scrollHeight + "px";
+        // After transition, allow content to grow naturally
+        const onEnd = () => {
+          if (!section.classList.contains("collapsed")) {
+            body.style.maxHeight = body.scrollHeight + "px";
+          }
+          body.removeEventListener("transitionend", onEnd);
+        };
+        body.addEventListener("transitionend", onEnd);
+      }
+
+      // Update chevron
+      const chevron = section.querySelector(".section-chevron");
+      if (chevron) chevron.textContent = isCollapsing ? "▸" : "▾";
+
+      saveSectionState(app, projectId);
+    });
+  });
+}
+
+function saveSectionState(app, projectId) {
+  try {
+    const state = {};
+    app.querySelectorAll(".section[data-section]").forEach((section) => {
+      state[section.dataset.section] = section.classList.contains("collapsed");
+    });
+    localStorage.setItem(`orthanc-sections-${projectId}`, JSON.stringify(state));
+  } catch (_) {
+    // localStorage unavailable — silently ignore
+  }
+}
+
+function restoreSectionState(app, projectId) {
+  try {
+    const raw = localStorage.getItem(`orthanc-sections-${projectId}`);
+    if (!raw) return;
+    const state = JSON.parse(raw);
+    app.querySelectorAll(".section[data-section]").forEach((section) => {
+      const key = section.dataset.section;
+      if (state[key] === true) {
+        section.classList.add("collapsed");
+        const body = section.querySelector(".section-body");
+        if (body) body.style.maxHeight = "0";
+        const chevron = section.querySelector(".section-chevron");
+        if (chevron) chevron.textContent = "▸";
+      }
+    });
+  } catch (_) {
+    // localStorage unavailable or corrupted — default to expanded
+  }
+}
+
+function updateSectionCount(app, sectionKey, count) {
+  const section = app.querySelector(`.section[data-section="${sectionKey}"]`);
+  if (!section) return;
+  const countEl = section.querySelector(".section-count");
+  if (countEl) countEl.textContent = ` (${count})`;
+
+  // Update max-height if section is expanded (content may have changed)
+  if (!section.classList.contains("collapsed")) {
+    const body = section.querySelector(".section-body");
+    if (body) body.style.maxHeight = body.scrollHeight + "px";
+  }
 }
 
 async function loadNodes(app, tenantId, projectId) {
@@ -169,6 +282,7 @@ async function loadNodes(app, tenantId, projectId) {
     }
 
     const nodes = await api.listEnrolledNodes(projectId);
+    updateSectionCount(app, "nodes", nodes.length);
     if (nodes.length === 0) {
       listEl.innerHTML = `<div class="empty-state"><p>No nodes enrolled yet.</p></div>`;
       return;
@@ -376,6 +490,7 @@ async function loadRepositories(app, tenantId, projectId) {
     }
 
     const repos = await api.listRepositories(projectId);
+    updateSectionCount(app, "repos", repos.length);
     if (repos.length === 0) {
       listEl.innerHTML = `<div class="empty-state"><p>No git repositories configured.</p></div>`;
       return;
@@ -623,6 +738,7 @@ async function loadAiProviders(app, tenantId, projectId) {
     }
 
     const providers = await api.listAiProviders(projectId);
+    updateSectionCount(app, "ai", providers.length);
     if (providers.length === 0) {
       listEl.innerHTML = `<div class="empty-state"><p>No AI providers configured.</p></div>`;
       return;
