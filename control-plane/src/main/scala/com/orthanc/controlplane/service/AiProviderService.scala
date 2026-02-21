@@ -76,32 +76,48 @@ class AiProviderService(
         if hasManageAnyProject || project.ownerId == accountId then Right(())
         else Left("Not authorized: project owner or ManageAnyProject permission required")
 
-  /** Query an Ollama-compatible provider for available models.
+  /** Query a provider for available models, dispatching to provider-specific logic.
     * Returns (success, message, modelNames).
     */
   private def queryProviderModels(
       endpointUrl: String,
-      encryptedApiKey: Option[Array[Byte]]
+      encryptedApiKey: Option[Array[Byte]],
+      providerType: String
   ): (Boolean, String, List[String]) =
     try
-      val url = endpointUrl.stripSuffix("/") + "/api/tags"
+      val baseUrl = endpointUrl.stripSuffix("/")
+      val decryptedKey = encryptedApiKey.map(encryptionService.decryptString)
+
+      // Provider-specific: model listing URL and auth headers
+      val (modelsUrl, authHeaders) = providerType match
+        case "anthropic" =>
+          val url = s"$baseUrl/v1/models"
+          val headers = decryptedKey.map(k => List("x-api-key" -> k, "anthropic-version" -> "2023-06-01"))
+            .getOrElse(List("anthropic-version" -> "2023-06-01"))
+          (url, headers)
+        case "azure_openai" =>
+          val url = s"$baseUrl/openai/models?api-version=2024-06-01"
+          val headers = decryptedKey.map(k => List("api-key" -> k)).getOrElse(Nil)
+          (url, headers)
+        case "openai" | "ollama" | _ =>
+          val url = s"$baseUrl/v1/models"
+          val headers = decryptedKey.map(k => List("Authorization" -> s"Bearer $k")).getOrElse(Nil)
+          (url, headers)
+
       val reqBuilder = HttpRequest.newBuilder()
-        .uri(URI.create(url))
+        .uri(URI.create(modelsUrl))
         .timeout(Duration.ofSeconds(10))
         .GET()
 
-      // Forward stored API key as Bearer token if configured
-      encryptedApiKey.foreach { encrypted =>
-        val apiKey = encryptionService.decryptString(encrypted)
-        reqBuilder.header("Authorization", s"Bearer $apiKey")
-      }
+      authHeaders.foreach { case (name, value) => reqBuilder.header(name, value) }
 
       val response = httpClient.send(reqBuilder.build(), HttpResponse.BodyHandlers.ofString())
 
       if response.statusCode() == 200 then
+        // All providers use { "data": [{ "id": "model-name", ... }] } format
         val models = parseJson(response.body()).toOption
-          .flatMap(_.hcursor.downField("models").as[List[Json]].toOption)
-          .map(_.flatMap(_.hcursor.downField("name").as[String].toOption))
+          .flatMap(_.hcursor.downField("data").as[List[Json]].toOption)
+          .map(_.flatMap(_.hcursor.downField("id").as[String].toOption))
           .getOrElse(Nil)
         (true, s"Connected successfully. ${models.size} model(s) available.", models)
       else if response.statusCode() == 401 || response.statusCode() == 403 then
@@ -304,7 +320,7 @@ class AiProviderService(
             case Some(row) if row.entity.projectId != projectId => Left("AI provider not found")
             case Some(row) =>
               val (success, message, models) =
-                queryProviderModels(row.entity.endpointUrl, row.encryptedApiKey)
+                queryProviderModels(row.entity.endpointUrl, row.encryptedApiKey, row.entity.providerType)
               Right(AiProviderTestConnectionResponse(
                 success = success,
                 message = message,
@@ -327,6 +343,6 @@ class AiProviderService(
             case Some(row) if row.entity.projectId != projectId => Left("AI provider not found")
             case Some(row) =>
               val (_, _, models) =
-                queryProviderModels(row.entity.endpointUrl, row.encryptedApiKey)
+                queryProviderModels(row.entity.endpointUrl, row.encryptedApiKey, row.entity.providerType)
               Right(AiProviderListModelsResponse(models = models))
     }

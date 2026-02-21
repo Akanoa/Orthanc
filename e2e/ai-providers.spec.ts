@@ -353,3 +353,105 @@ test.describe("AI provider UI", () => {
     await cleanup(cdpSession, authenticatorId);
   });
 });
+
+// ===========================================================================
+// Multi-provider type tests (feature 051)
+// ===========================================================================
+
+test.describe("Multi-provider types via API", () => {
+  test("add Anthropic provider with auto-filled URL", async ({
+    page,
+    request,
+  }) => {
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+    const cookie = await getSessionCookie(page);
+    expect(cookie).toBeDefined();
+
+    const tenantId = await createTenantViaApi(request, cookie!, "Anthropic E2E Org");
+    const projectId = await createProjectViaApi(request, cookie!, tenantId, "Anthropic Project");
+
+    const res = await request.post(
+      `/api/v1/projects/${projectId}/ai-providers`,
+      {
+        headers: { Cookie: `session=${cookie}` },
+        data: {
+          label: "Claude API",
+          provider_type: "anthropic",
+          endpoint_url: "https://api.anthropic.com",
+          api_key: "sk-ant-test-key",
+        },
+      },
+    );
+    expect(res.status()).toBe(201);
+    const body = await res.json();
+    expect(body.provider_type).toBe("anthropic");
+    expect(body.endpoint_url).toBe("https://api.anthropic.com");
+    expect(body.has_api_key).toBe(true);
+    expect(body.api_key).toBeUndefined();
+
+    await cleanup(cdpSession, authenticatorId);
+  });
+
+  test("add OpenAI provider with auto-filled URL", async ({
+    page,
+    request,
+  }) => {
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+    const cookie = await getSessionCookie(page);
+    expect(cookie).toBeDefined();
+
+    const tenantId = await createTenantViaApi(request, cookie!, "OpenAI E2E Org");
+    const projectId = await createProjectViaApi(request, cookie!, tenantId, "OpenAI Project");
+
+    const res = await request.post(
+      `/api/v1/projects/${projectId}/ai-providers`,
+      {
+        headers: { Cookie: `session=${cookie}` },
+        data: {
+          label: "GPT API",
+          provider_type: "openai",
+          endpoint_url: "https://api.openai.com",
+          api_key: "sk-test-key",
+        },
+      },
+    );
+    expect(res.status()).toBe(201);
+    const body = await res.json();
+    expect(body.provider_type).toBe("openai");
+    expect(body.endpoint_url).toBe("https://api.openai.com");
+    expect(body.has_api_key).toBe(true);
+
+    await cleanup(cdpSession, authenticatorId);
+  });
+
+  test("add Azure OpenAI provider with custom URL", async ({
+    page,
+    request,
+  }) => {
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+    const cookie = await getSessionCookie(page);
+    expect(cookie).toBeDefined();
+
+    const tenantId = await createTenantViaApi(request, cookie!, "Azure E2E Org");
+    const projectId = await createProjectViaApi(request, cookie!, tenantId, "Azure Project");
+
+    const res = await request.post(
+      `/api/v1/projects/${projectId}/ai-providers`,
+      {
+        headers: { Cookie: `session=${cookie}` },
+        data: {
+          label: "Azure GPT",
+          provider_type: "azure_openai",
+          endpoint_url: "https://myresource.openai.azure.com",
+          api_key: "azure-key",
+        },
+      },
+    );
+    expect(res.status()).toBe(201);
+    const body = await res.json();
+    expect(body.provider_type).toBe("azure_openai");
+    expect(body.endpoint_url).toBe("https://myresource.openai.azure.com");
+
+    await cleanup(cdpSession, authenticatorId);
+  });
+});

@@ -94,6 +94,9 @@ export async function renderNodes(app, params) {
               <label class="repo-form-label" for="aiProviderTypeSelect">Provider</label>
               <select id="aiProviderTypeSelect">
                 <option value="ollama">Ollama</option>
+                <option value="openai">OpenAI</option>
+                <option value="anthropic">Anthropic</option>
+                <option value="azure_openai">Azure OpenAI</option>
               </select>
               <div></div>
             </div>
@@ -632,7 +635,8 @@ async function loadAiProviders(app, tenantId, projectId) {
 }
 
 function renderAiCard(p, canManage) {
-  const typeBadge = `<span class="badge badge-${p.provider_type === "ollama" ? "https" : "ssh"}">${escapeHtml(p.provider_type)}</span>`;
+  const badgeClass = p.provider_type === "ollama" ? "active" : p.provider_type === "anthropic" ? "ssh" : "https";
+  const typeBadge = `<span class="badge badge-${badgeClass}">${escapeHtml(p.provider_type)}</span>`;
 
   let credInfo = p.has_api_key ? "Key: configured" : "No API key";
   let modelInfo = p.default_model ? ` · Model: ${escapeHtml(p.default_model)}` : "";
@@ -665,6 +669,27 @@ function renderAiCard(p, canManage) {
   `;
 }
 
+const AI_PROVIDER_CONFIG = {
+  ollama: { showUrl: true, urlPlaceholder: "http://localhost:11434", defaultUrl: "", keyLabel: "API Key (optional)" },
+  openai: { showUrl: false, urlPlaceholder: "", defaultUrl: "https://api.openai.com", keyLabel: "API Key" },
+  anthropic: { showUrl: false, urlPlaceholder: "", defaultUrl: "https://api.anthropic.com", keyLabel: "API Key" },
+  azure_openai: { showUrl: true, urlPlaceholder: "https://{resource}.openai.azure.com", defaultUrl: "", keyLabel: "API Key" },
+};
+
+function applyProviderFormConfig(app, providerType) {
+  const config = AI_PROVIDER_CONFIG[providerType] || AI_PROVIDER_CONFIG.ollama;
+  const urlRow = app.querySelector("#aiEndpointInput").closest(".repo-form-row");
+  const keyLabel = app.querySelector('label[for="aiApiKeyInput"]');
+  if (config.showUrl) {
+    urlRow.classList.remove("hidden");
+    app.querySelector("#aiEndpointInput").placeholder = config.urlPlaceholder;
+  } else {
+    urlRow.classList.add("hidden");
+    app.querySelector("#aiEndpointInput").value = config.defaultUrl;
+  }
+  if (keyLabel) keyLabel.textContent = config.keyLabel;
+}
+
 function setupAiForm(app, tenantId, projectId) {
   const form = app.querySelector("#add-ai-form");
   const showBtn = app.querySelector("#showAddAiBtn");
@@ -677,7 +702,13 @@ function setupAiForm(app, tenantId, projectId) {
     form.classList.remove("hidden");
     form.dataset.editId = "";
     showBtn.classList.add("hidden");
+    applyProviderFormConfig(app, "ollama");
     app.querySelector("#aiLabelInput").focus();
+  });
+
+  // Adaptive form: show/hide fields based on provider type
+  app.querySelector("#aiProviderTypeSelect").addEventListener("change", (e) => {
+    applyProviderFormConfig(app, e.target.value);
   });
 
   app.querySelector("#cancelAiBtn").addEventListener("click", () => {
@@ -692,12 +723,19 @@ function setupAiForm(app, tenantId, projectId) {
 
     const label = app.querySelector("#aiLabelInput").value.trim();
     const providerType = app.querySelector("#aiProviderTypeSelect").value;
-    const endpointUrl = app.querySelector("#aiEndpointInput").value.trim();
+    const config = AI_PROVIDER_CONFIG[providerType] || AI_PROVIDER_CONFIG.ollama;
+    const endpointUrl = config.showUrl
+      ? app.querySelector("#aiEndpointInput").value.trim()
+      : config.defaultUrl;
     const apiKey = app.querySelector("#aiApiKeyInput").value;
     const defaultModel = app.querySelector("#aiDefaultModelInput").value.trim();
 
-    if (!label || !endpointUrl) {
-      errEl.textContent = "Label and endpoint URL are required";
+    if (!label) {
+      errEl.textContent = "Label is required";
+      return;
+    }
+    if (config.showUrl && !endpointUrl) {
+      errEl.textContent = "Endpoint URL is required for this provider";
       return;
     }
 
@@ -743,6 +781,7 @@ function setupAiActions(app, tenantId, projectId) {
       app.querySelector("#aiLabelInput").value = btn.dataset.label;
       app.querySelector("#aiEndpointInput").value = btn.dataset.url;
       app.querySelector("#aiProviderTypeSelect").value = btn.dataset.type;
+      applyProviderFormConfig(app, btn.dataset.type);
       app.querySelector("#aiApiKeyInput").value = "";
       app.querySelector("#aiApiKeyInput").placeholder = "Leave blank to keep current";
       app.querySelector("#aiDefaultModelInput").value = btn.dataset.model || "";
