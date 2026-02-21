@@ -17,6 +17,8 @@ Auto-generated from all feature plans. Last updated: 2026-02-11
 - PostgreSQL (existing `project_repositories` table — no schema changes) (047-ssh-connection-test)
 - Rust (stable) for node agents; Scala 3.5+/JVM 21 for control plane (no control plane changes in this RFC) + Linux cgroup v2 (kernel 5.2+), systemd >= 244, sysinfo crate (existing), libc crate (for pre_exec) (048-project-resource-quota)
 - cgroup v2 filesystem (`/sys/fs/cgroup/`), XFS/ext4 project quotas (for disk storage) (048-project-resource-quota)
+- Scala 3.5+ / JVM 21 (control plane), vanilla JavaScript (frontend) + Pekko HTTP 1.1.0, Tapir 1.11.11, Circe (JSON), ScalikeJDBC 4.3.2, BouncyCastle 1.83 (AES-256-GCM encryption), sttp (HTTP client for provider connectivity tests) (050-ai-provider-credentials)
+- PostgreSQL (new `project_ai_providers` table, Flyway V020) (050-ai-provider-credentials)
 
 - Scala 3.5+/JVM 21 (control plane) + Rust stable (node agent) + sysinfo crate (RAM detection), Flyway V015 (NUMERIC CPU columns), pekko-grpc 1.1.1 (039-enrollment-resource-quota)
 - PostgreSQL (ALTER COLUMN INTEGER → NUMERIC(10,2) on enrollment_tokens.requested_cpu_cores, node_registrations.reserved_cpu_cores) (039-enrollment-resource-quota)
@@ -42,9 +44,9 @@ cargo test; cargo clippy
 Rust (stable) for node agents (ADR-0002); Scala 3.5+/JVM 21 for control-plane side (ADR-0002): Follow standard conventions
 
 ## Recent Changes
+- 050-ai-provider-credentials: Added Scala 3.5+ / JVM 21 (control plane), vanilla JavaScript (frontend) + Pekko HTTP 1.1.0, Tapir 1.11.11, Circe (JSON), ScalikeJDBC 4.3.2, BouncyCastle 1.83 (AES-256-GCM encryption), sttp (HTTP client for provider connectivity tests)
 - 048-project-resource-quota: Added Rust (stable) for node agents; Scala 3.5+/JVM 21 for control plane (no control plane changes in this RFC) + Linux cgroup v2 (kernel 5.2+), systemd >= 244, sysinfo crate (existing), libc crate (for pre_exec)
 - 047-ssh-connection-test: Added Scala 3.5+ / JVM 21 (control plane), TypeScript (e2e tests) + Pekko HTTP 1.1.0, ScalikeJDBC 4.3.2, BouncyCastle 1.83 (existing — no new dependencies)
-- 045-git-credentials-adr: Added N/A — ADR document only (Markdown) + ADR-0017 (Node Enrollment/mTLS), ADR-0018 (Node-to-Control-Plane Communication), ADR-0021 §5 (Credential Injection)
 
 
 
