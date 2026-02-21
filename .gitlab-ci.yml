@@ -4,10 +4,21 @@ workflow:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 stages:
+  - .pre
   - build
   - test
   - e2e
   - verify
+
+# ---------------------------------------------------------------------------
+# Pre-flight: always-green job so docs-only MRs get a passing pipeline
+# ---------------------------------------------------------------------------
+
+preflight:
+  stage: .pre
+  image: alpine:latest
+  script:
+    - echo "Pipeline OK"
 
 # ---------------------------------------------------------------------------
 # Build: E2E test Docker image (pushed to GitLab Container Registry)
