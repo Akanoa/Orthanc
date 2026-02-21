@@ -10,6 +10,19 @@ stages:
   - verify
 
 # ---------------------------------------------------------------------------
+# Pre-flight: always-green job so docs-only MRs get a passing pipeline
+# ---------------------------------------------------------------------------
+
+preflight:
+  stage: .pre
+  image: alpine:latest
+  script:
+    - echo "Pipeline preflight OK"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+# ---------------------------------------------------------------------------
 # Build: E2E test Docker image (pushed to GitLab Container Registry)
 # ---------------------------------------------------------------------------
 

@@ -13,6 +13,10 @@ Auto-generated from all feature plans. Last updated: 2026-02-11
 - PostgreSQL (new `project_repositories` table V019, new `system_settings` table V019), Flyway (044-project-git-credentials)
 - N/A — ADR document only (Markdown) + ADR-0017 (Node Enrollment/mTLS), ADR-0018 (Node-to-Control-Plane Communication), ADR-0021 §5 (Credential Injection) (045-git-credentials-adr)
 - N/A (references existing `project_repositories` table from V019) (045-git-credentials-adr)
+- Scala 3.5+ / JVM 21 (control plane), TypeScript (e2e tests) + Pekko HTTP 1.1.0, ScalikeJDBC 4.3.2, BouncyCastle 1.83 (existing — no new dependencies) (047-ssh-connection-test)
+- PostgreSQL (existing `project_repositories` table — no schema changes) (047-ssh-connection-test)
+- Rust (stable) for node agents; Scala 3.5+/JVM 21 for control plane (no control plane changes in this RFC) + Linux cgroup v2 (kernel 5.2+), systemd >= 244, sysinfo crate (existing), libc crate (for pre_exec) (048-project-resource-quota)
+- cgroup v2 filesystem (`/sys/fs/cgroup/`), XFS/ext4 project quotas (for disk storage) (048-project-resource-quota)
 
 - Scala 3.5+/JVM 21 (control plane) + Rust stable (node agent) + sysinfo crate (RAM detection), Flyway V015 (NUMERIC CPU columns), pekko-grpc 1.1.1 (039-enrollment-resource-quota)
 - PostgreSQL (ALTER COLUMN INTEGER → NUMERIC(10,2) on enrollment_tokens.requested_cpu_cores, node_registrations.reserved_cpu_cores) (039-enrollment-resource-quota)
@@ -38,9 +42,9 @@ cargo test; cargo clippy
 Rust (stable) for node agents (ADR-0002); Scala 3.5+/JVM 21 for control-plane side (ADR-0002): Follow standard conventions
 
 ## Recent Changes
+- 048-project-resource-quota: Added Rust (stable) for node agents; Scala 3.5+/JVM 21 for control plane (no control plane changes in this RFC) + Linux cgroup v2 (kernel 5.2+), systemd >= 244, sysinfo crate (existing), libc crate (for pre_exec)
+- 047-ssh-connection-test: Added Scala 3.5+ / JVM 21 (control plane), TypeScript (e2e tests) + Pekko HTTP 1.1.0, ScalikeJDBC 4.3.2, BouncyCastle 1.83 (existing — no new dependencies)
 - 045-git-credentials-adr: Added N/A — ADR document only (Markdown) + ADR-0017 (Node Enrollment/mTLS), ADR-0018 (Node-to-Control-Plane Communication), ADR-0021 §5 (Credential Injection)
-- 044-project-git-credentials: Added Scala 3.5+ / JVM 21 (control plane only) + Pekko HTTP 1.1.0, Tapir 1.11.11, Circe (JSON), ScalikeJDBC 4.3.2, BouncyCastle 1.83, javax.crypto (JDK built-in for AES-256-GCM)
-- 043-e2e-docker-image: Added Dockerfile, GitLab CI YAML + eclipse-temurin:21-jdk-noble (base), Node.js, sbt 1.10.7, Playwright (Chromium), Rust stable, protobuf-compiler
 
 
 
