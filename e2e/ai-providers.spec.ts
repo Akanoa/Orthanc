@@ -454,4 +454,147 @@ test.describe("Multi-provider types via API", () => {
 
     await cleanup(cdpSession, authenticatorId);
   });
+
+  test("add Gemini provider with auto-filled URL", async ({
+    page,
+    request,
+  }) => {
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+    const cookie = await getSessionCookie(page);
+    expect(cookie).toBeDefined();
+
+    const tenantId = await createTenantViaApi(request, cookie!, "Gemini E2E Org");
+    const projectId = await createProjectViaApi(request, cookie!, tenantId, "Gemini Project");
+
+    const res = await request.post(
+      `/api/v1/projects/${projectId}/ai-providers`,
+      {
+        headers: { Cookie: `session=${cookie}` },
+        data: {
+          label: "Google Gemini",
+          provider_type: "gemini",
+          endpoint_url: "https://generativelanguage.googleapis.com",
+          api_key: "AIzaSy-test-key",
+        },
+      },
+    );
+    expect(res.status()).toBe(201);
+    const body = await res.json();
+    expect(body.provider_type).toBe("gemini");
+    expect(body.endpoint_url).toBe("https://generativelanguage.googleapis.com");
+    expect(body.has_api_key).toBe(true);
+    expect(body.api_key).toBeUndefined();
+
+    await cleanup(cdpSession, authenticatorId);
+  });
+
+  test("Gemini model selection flow: add, set default model, verify persistence", async ({
+    page,
+    request,
+  }) => {
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+    const cookie = await getSessionCookie(page);
+    expect(cookie).toBeDefined();
+
+    const tenantId = await createTenantViaApi(request, cookie!, "Gemini Model E2E Org");
+    const projectId = await createProjectViaApi(request, cookie!, tenantId, "Gemini Model Project");
+
+    // Add Gemini provider
+    const addRes = await request.post(
+      `/api/v1/projects/${projectId}/ai-providers`,
+      {
+        headers: { Cookie: `session=${cookie}` },
+        data: {
+          label: "Gemini Models",
+          provider_type: "gemini",
+          endpoint_url: "https://generativelanguage.googleapis.com",
+          api_key: "AIzaSy-test-key",
+        },
+      },
+    );
+    expect(addRes.status()).toBe(201);
+    const provider = await addRes.json();
+
+    // Update provider with default model
+    const updateRes = await request.put(
+      `/api/v1/projects/${projectId}/ai-providers/${provider.id}`,
+      {
+        headers: { Cookie: `session=${cookie}` },
+        data: {
+          default_model: "gemini-2.0-flash",
+        },
+      },
+    );
+    expect(updateRes.status()).toBe(200);
+    const updated = await updateRes.json();
+    expect(updated.default_model).toBe("gemini-2.0-flash");
+
+    // Verify persistence via GET
+    const listRes = await request.get(
+      `/api/v1/projects/${projectId}/ai-providers`,
+      { headers: { Cookie: `session=${cookie}` } },
+    );
+    expect(listRes.status()).toBe(200);
+    const providers = await listRes.json();
+    const gemini = providers.find((p: any) => p.id === provider.id);
+    expect(gemini).toBeDefined();
+    expect(gemini.default_model).toBe("gemini-2.0-flash");
+
+    await cleanup(cdpSession, authenticatorId);
+  });
+});
+
+// ===========================================================================
+// Gemini provider UI tests (feature 052)
+// ===========================================================================
+
+test.describe("Gemini provider UI", () => {
+  test("Gemini dropdown hides URL field and card shows no URL", async ({
+    page,
+    request,
+  }) => {
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+    const cookie = await getSessionCookie(page);
+    expect(cookie).toBeDefined();
+
+    const tenantId = await createTenantViaApi(request, cookie!, "Gemini UI E2E Org");
+    const projectId = await createProjectViaApi(request, cookie!, tenantId, "Gemini UI Project");
+
+    // Navigate to project detail page
+    await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
+    await expect(page.locator("h2").filter({ hasText: "AI Providers" })).toBeVisible({
+      timeout: 10_000,
+    });
+
+    // Open add form
+    await page.locator("#showAddAiBtn").click();
+    await expect(page.locator("#add-ai-form")).toBeVisible();
+
+    // Select Gemini provider type
+    await page.locator("#aiProviderTypeSelect").selectOption("gemini");
+
+    // Verify URL field is hidden
+    await expect(page.locator("#aiEndpointRow")).toBeHidden();
+
+    // Fill form (no URL needed)
+    await page.locator("#aiLabelInput").fill("E2E Gemini");
+    await page.locator("#aiApiKeyInput").fill("AIzaSy-test-key");
+
+    // Submit
+    await page.locator("#saveAiBtn").click();
+
+    // Verify card appears
+    await expect(
+      page.locator(".repo-card .card-title").filter({ hasText: "E2E Gemini" }),
+    ).toBeVisible({ timeout: 5_000 });
+
+    // Verify card does NOT show URL row (cloud provider)
+    const card = page.locator(".repo-card").filter({ hasText: "E2E Gemini" });
+    await expect(card.locator(".repo-card-url")).toHaveCount(0);
+
+    // Verify form is hidden
+    await expect(page.locator("#add-ai-form")).toBeHidden();
+
+    await cleanup(cdpSession, authenticatorId);
+  });
 });

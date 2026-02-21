@@ -514,6 +514,68 @@ class AiProviderServiceSpec extends PostgresSpec:
     }
   }
 
+  // --- Gemini provider tests (feature 052) ---
+
+  "AiProviderService with Gemini provider" should {
+    "add a Gemini provider with auto-filled URL and API key" in {
+      val (accountId, tenantId, projectId) = setupProject()
+      val result = service.addProvider(
+        accountId, projectId, tenantId,
+        "Google Gemini", "gemini", "https://generativelanguage.googleapis.com",
+        Some("AIzaSy-test-key"), None, hasManageAnyProject = false
+      )
+      result.isRight shouldBe true
+      val provider = result.toOption.get
+      provider.provider_type shouldBe "gemini"
+      provider.endpoint_url shouldBe "https://generativelanguage.googleapis.com"
+      provider.has_api_key shouldBe true
+    }
+
+    "add a Gemini provider without API key" in {
+      val (accountId, tenantId, projectId) = setupProject()
+      val result = service.addProvider(
+        accountId, projectId, tenantId,
+        "Gemini No Key", "gemini", "https://generativelanguage.googleapis.com",
+        None, None, hasManageAnyProject = false
+      )
+      result.isRight shouldBe true
+      val provider = result.toOption.get
+      provider.provider_type shouldBe "gemini"
+      provider.has_api_key shouldBe false
+    }
+
+    "return failure for unreachable Gemini endpoint" in {
+      val (accountId, tenantId, projectId) = setupProject()
+      val added = service.addProvider(
+        accountId, projectId, tenantId,
+        "Bad Gemini", "gemini", "http://192.0.2.1:443",
+        Some("AIzaSy-fake"), None, hasManageAnyProject = false
+      ).toOption.get
+      val result = service.testConnection(
+        accountId, projectId, added.id, tenantId,
+        hasManageAnyProject = false
+      )
+      result.isRight shouldBe true
+      result.toOption.get.success shouldBe false
+    }
+
+    "not leak API key in Gemini error messages" in {
+      val (accountId, tenantId, projectId) = setupProject()
+      val secretKey = "AIzaSy-super-secret-gemini-key-88"
+      val added = service.addProvider(
+        accountId, projectId, tenantId,
+        "Gemini Leak Test", "gemini", "http://192.0.2.1:443",
+        Some(secretKey), None, hasManageAnyProject = false
+      ).toOption.get
+      val result = service.testConnection(
+        accountId, projectId, added.id, tenantId,
+        hasManageAnyProject = false
+      )
+      result.isRight shouldBe true
+      result.toOption.get.message should not include secretKey
+    }
+  }
+
   // --- T010: Azure OpenAI provider tests ---
 
   "AiProviderService with Azure OpenAI provider" should {

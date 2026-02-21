@@ -99,6 +99,10 @@ class AiProviderService(
           val url = s"$baseUrl/openai/models?api-version=2024-06-01"
           val headers = decryptedKey.map(k => List("api-key" -> k)).getOrElse(Nil)
           (url, headers)
+        case "gemini" =>
+          val url = s"$baseUrl/v1beta/models"
+          val headers = decryptedKey.map(k => List("x-goog-api-key" -> k)).getOrElse(Nil)
+          (url, headers)
         case "openai" | "ollama" | _ =>
           val url = s"$baseUrl/v1/models"
           val headers = decryptedKey.map(k => List("Authorization" -> s"Bearer $k")).getOrElse(Nil)
@@ -114,13 +118,21 @@ class AiProviderService(
       val response = httpClient.send(reqBuilder.build(), HttpResponse.BodyHandlers.ofString())
 
       if response.statusCode() == 200 then
-        // All providers use { "data": [{ "id": "model-name", ... }] } format
-        val models = parseJson(response.body()).toOption
-          .flatMap(_.hcursor.downField("data").as[List[Json]].toOption)
-          .map(_.flatMap(_.hcursor.downField("id").as[String].toOption))
-          .getOrElse(Nil)
+        val json = parseJson(response.body()).toOption
+        val models = providerType match
+          case "gemini" =>
+            // Gemini returns { "models": [{ "name": "models/gemini-2.0-flash", ... }] }
+            json.flatMap(_.hcursor.downField("models").as[List[Json]].toOption)
+              .map(_.flatMap(_.hcursor.downField("name").as[String].toOption)
+                .map(_.stripPrefix("models/")))
+              .getOrElse(Nil)
+          case _ =>
+            // OpenAI-compatible: { "data": [{ "id": "model-name", ... }] }
+            json.flatMap(_.hcursor.downField("data").as[List[Json]].toOption)
+              .map(_.flatMap(_.hcursor.downField("id").as[String].toOption))
+              .getOrElse(Nil)
         (true, s"Connected successfully. ${models.size} model(s) available.", models)
-      else if response.statusCode() == 401 || response.statusCode() == 403 then
+      else if response.statusCode() == 400 || response.statusCode() == 401 || response.statusCode() == 403 then
         (false, s"Authentication failed (HTTP ${response.statusCode()})", Nil)
       else
         (false, s"Unexpected response (HTTP ${response.statusCode()})", Nil)
