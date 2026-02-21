@@ -14,7 +14,7 @@ stages:
 # ---------------------------------------------------------------------------
 
 preflight:
-  stage: .pre
+  stage: build
   image: alpine:latest
   script:
     - echo "Pipeline preflight OK"
