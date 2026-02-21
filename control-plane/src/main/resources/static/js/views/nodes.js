@@ -100,7 +100,7 @@ export async function renderNodes(app, params) {
               </select>
               <div></div>
             </div>
-            <div class="repo-form-row">
+            <div class="repo-form-row" id="aiEndpointRow">
               <label class="repo-form-label" for="aiEndpointInput">Endpoint URL</label>
               <input type="text" id="aiEndpointInput" placeholder="http://localhost:11434" />
               <div></div>
@@ -658,7 +658,7 @@ function renderAiCard(p, canManage) {
             <span class="card-title">${escapeHtml(p.label)}</span>
             ${typeBadge}
           </div>
-          <div class="repo-card-url">${escapeHtml(p.endpoint_url)}</div>
+          ${AI_PROVIDER_CONFIG[p.provider_type]?.showUrl !== false ? `<div class="repo-card-url">${escapeHtml(p.endpoint_url)}</div>` : ""}
           <div class="repo-card-cred">${credInfo}${modelInfo}</div>
         </div>
         <div class="repo-card-actions">${actions}</div>
@@ -678,7 +678,7 @@ const AI_PROVIDER_CONFIG = {
 
 function applyProviderFormConfig(app, providerType) {
   const config = AI_PROVIDER_CONFIG[providerType] || AI_PROVIDER_CONFIG.ollama;
-  const urlRow = app.querySelector("#aiEndpointInput").closest(".repo-form-row");
+  const urlRow = app.querySelector("#aiEndpointRow");
   const keyLabel = app.querySelector('label[for="aiApiKeyInput"]');
   if (config.showUrl) {
     urlRow.classList.remove("hidden");
