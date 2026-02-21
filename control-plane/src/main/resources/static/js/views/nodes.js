@@ -97,6 +97,7 @@ export async function renderNodes(app, params) {
                 <option value="openai">OpenAI</option>
                 <option value="anthropic">Anthropic</option>
                 <option value="azure_openai">Azure OpenAI</option>
+                <option value="gemini">Gemini</option>
               </select>
               <div></div>
             </div>
@@ -674,6 +675,7 @@ const AI_PROVIDER_CONFIG = {
   openai: { showUrl: false, urlPlaceholder: "", defaultUrl: "https://api.openai.com", keyLabel: "API Key", keyPlaceholder: "sk-...", keyRequired: true },
   anthropic: { showUrl: false, urlPlaceholder: "", defaultUrl: "https://api.anthropic.com", keyLabel: "API Key", keyPlaceholder: "sk-ant-...", keyRequired: true },
   azure_openai: { showUrl: true, urlPlaceholder: "https://{resource}.openai.azure.com", defaultUrl: "", keyLabel: "API Key", keyPlaceholder: "Your Azure API key", keyRequired: true },
+  gemini: { showUrl: false, urlPlaceholder: "", defaultUrl: "https://generativelanguage.googleapis.com", keyLabel: "API Key", keyPlaceholder: "AIzaSy...", keyRequired: true },
 };
 
 function applyProviderFormConfig(app, providerType) {
@@ -687,7 +689,7 @@ function applyProviderFormConfig(app, providerType) {
     urlRow.style.display = "";
     urlInput.placeholder = config.urlPlaceholder;
     // Clear auto-filled cloud URLs when switching to a user-editable provider
-    const cloudUrls = ["https://api.openai.com", "https://api.anthropic.com"];
+    const cloudUrls = ["https://api.openai.com", "https://api.anthropic.com", "https://generativelanguage.googleapis.com"];
     if (cloudUrls.includes(urlInput.value)) urlInput.value = "";
   } else {
     urlRow.style.display = "none";
