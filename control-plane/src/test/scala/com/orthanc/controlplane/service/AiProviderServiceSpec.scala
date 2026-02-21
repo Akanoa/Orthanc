@@ -416,3 +416,148 @@ class AiProviderServiceSpec extends PostgresSpec:
       result.left.toOption.get should include("not found")
     }
   }
+
+  // --- T006: Anthropic provider tests ---
+
+  "AiProviderService with Anthropic provider" should {
+    "add an Anthropic provider with auto-filled URL" in {
+      val (accountId, tenantId, projectId) = setupProject()
+      val result = service.addProvider(
+        accountId, projectId, tenantId,
+        "Claude API", "anthropic", "https://api.anthropic.com",
+        Some("sk-ant-test-key"), None, hasManageAnyProject = false
+      )
+      result.isRight shouldBe true
+      val provider = result.toOption.get
+      provider.provider_type shouldBe "anthropic"
+      provider.endpoint_url shouldBe "https://api.anthropic.com"
+      provider.has_api_key shouldBe true
+    }
+
+    "return failure for unreachable Anthropic endpoint" in {
+      val (accountId, tenantId, projectId) = setupProject()
+      val added = service.addProvider(
+        accountId, projectId, tenantId,
+        "Bad Anthropic", "anthropic", "http://192.0.2.1:443",
+        Some("sk-ant-fake"), None, hasManageAnyProject = false
+      ).toOption.get
+      val result = service.testConnection(
+        accountId, projectId, added.id, tenantId,
+        hasManageAnyProject = false
+      )
+      result.isRight shouldBe true
+      result.toOption.get.success shouldBe false
+    }
+
+    "not leak API key in Anthropic error messages" in {
+      val (accountId, tenantId, projectId) = setupProject()
+      val secretKey = "sk-ant-super-secret-key-99"
+      val added = service.addProvider(
+        accountId, projectId, tenantId,
+        "Anthropic Leak Test", "anthropic", "http://192.0.2.1:443",
+        Some(secretKey), None, hasManageAnyProject = false
+      ).toOption.get
+      val result = service.testConnection(
+        accountId, projectId, added.id, tenantId,
+        hasManageAnyProject = false
+      )
+      result.isRight shouldBe true
+      result.toOption.get.message should not include secretKey
+    }
+  }
+
+  // --- T008: OpenAI provider tests ---
+
+  "AiProviderService with OpenAI provider" should {
+    "add an OpenAI provider with auto-filled URL" in {
+      val (accountId, tenantId, projectId) = setupProject()
+      val result = service.addProvider(
+        accountId, projectId, tenantId,
+        "GPT API", "openai", "https://api.openai.com",
+        Some("sk-test-key"), None, hasManageAnyProject = false
+      )
+      result.isRight shouldBe true
+      val provider = result.toOption.get
+      provider.provider_type shouldBe "openai"
+      provider.has_api_key shouldBe true
+    }
+
+    "return failure for unreachable OpenAI endpoint" in {
+      val (accountId, tenantId, projectId) = setupProject()
+      val added = service.addProvider(
+        accountId, projectId, tenantId,
+        "Bad OpenAI", "openai", "http://192.0.2.1:443",
+        Some("sk-fake"), None, hasManageAnyProject = false
+      ).toOption.get
+      val result = service.testConnection(
+        accountId, projectId, added.id, tenantId,
+        hasManageAnyProject = false
+      )
+      result.isRight shouldBe true
+      result.toOption.get.success shouldBe false
+    }
+
+    "not leak API key in OpenAI error messages" in {
+      val (accountId, tenantId, projectId) = setupProject()
+      val secretKey = "sk-openai-super-secret-key-42"
+      val added = service.addProvider(
+        accountId, projectId, tenantId,
+        "OpenAI Leak Test", "openai", "http://192.0.2.1:443",
+        Some(secretKey), None, hasManageAnyProject = false
+      ).toOption.get
+      val result = service.testConnection(
+        accountId, projectId, added.id, tenantId,
+        hasManageAnyProject = false
+      )
+      result.isRight shouldBe true
+      result.toOption.get.message should not include secretKey
+    }
+  }
+
+  // --- T010: Azure OpenAI provider tests ---
+
+  "AiProviderService with Azure OpenAI provider" should {
+    "add an Azure OpenAI provider with custom URL" in {
+      val (accountId, tenantId, projectId) = setupProject()
+      val result = service.addProvider(
+        accountId, projectId, tenantId,
+        "Azure GPT", "azure_openai", "https://myresource.openai.azure.com",
+        Some("azure-key"), None, hasManageAnyProject = false
+      )
+      result.isRight shouldBe true
+      val provider = result.toOption.get
+      provider.provider_type shouldBe "azure_openai"
+      provider.endpoint_url shouldBe "https://myresource.openai.azure.com"
+    }
+
+    "return failure for unreachable Azure endpoint" in {
+      val (accountId, tenantId, projectId) = setupProject()
+      val added = service.addProvider(
+        accountId, projectId, tenantId,
+        "Bad Azure", "azure_openai", "http://192.0.2.1:443",
+        Some("azure-fake"), None, hasManageAnyProject = false
+      ).toOption.get
+      val result = service.testConnection(
+        accountId, projectId, added.id, tenantId,
+        hasManageAnyProject = false
+      )
+      result.isRight shouldBe true
+      result.toOption.get.success shouldBe false
+    }
+
+    "not leak API key in Azure error messages" in {
+      val (accountId, tenantId, projectId) = setupProject()
+      val secretKey = "azure-super-secret-key-77"
+      val added = service.addProvider(
+        accountId, projectId, tenantId,
+        "Azure Leak Test", "azure_openai", "http://192.0.2.1:443",
+        Some(secretKey), None, hasManageAnyProject = false
+      ).toOption.get
+      val result = service.testConnection(
+        accountId, projectId, added.id, tenantId,
+        hasManageAnyProject = false
+      )
+      result.isRight shouldBe true
+      result.toOption.get.message should not include secretKey
+    }
+  }
