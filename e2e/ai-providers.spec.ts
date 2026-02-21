@@ -331,6 +331,13 @@ test.describe("AI provider UI", () => {
       timeout: 10_000,
     });
 
+    // Expand the AI section (collapsed by default)
+    const aiSection = page.locator('.section[data-section="ai"]');
+    if (await aiSection.evaluate((el) => el.classList.contains("collapsed"))) {
+      await aiSection.locator(".section-header").click();
+      await expect(aiSection).not.toHaveClass(/collapsed/);
+    }
+
     // Click "Add AI Provider"
     await page.locator("#showAddAiBtn").click();
     await expect(page.locator("#add-ai-form")).toBeVisible();
@@ -565,6 +572,13 @@ test.describe("Gemini provider UI", () => {
     await expect(page.locator("h2").filter({ hasText: "AI Providers" })).toBeVisible({
       timeout: 10_000,
     });
+
+    // Expand the AI section (collapsed by default)
+    const aiSection = page.locator('.section[data-section="ai"]');
+    if (await aiSection.evaluate((el) => el.classList.contains("collapsed"))) {
+      await aiSection.locator(".section-header").click();
+      await expect(aiSection).not.toHaveClass(/collapsed/);
+    }
 
     // Open add form
     await page.locator("#showAddAiBtn").click();
