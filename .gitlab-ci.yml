@@ -17,7 +17,7 @@ preflight:
   stage: .pre
   image: alpine:latest
   script:
-    - echo "Pipeline OK"
+    - echo "Pipeline preflight OK"
   rules:
     - when: always
 
