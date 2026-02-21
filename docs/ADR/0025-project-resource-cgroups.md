@@ -810,3 +810,4 @@ If cgroup v2 is not available at all, the agent falls back to `NoopEnforcer` (Ti
 - **`io.latency`**: Advanced I/O QoS based on completion latency targets — useful for database or latency-sensitive workloads. Requires per-device tuning.
 - **`fanotify`**: Real-time disk usage interception for preventive (not reactive) disk quota enforcement — requires a privileged helper process with `CAP_SYS_ADMIN`.
 - **GPU resource isolation**: If GPU-accelerated AI inference is added, investigate cgroup v2 `misc` controller or device-level isolation (e.g., NVIDIA MPS).
+
