@@ -871,6 +871,12 @@ async function navigateToProjectDetail(
   ).toBeVisible({
     timeout: 10_000,
   });
+  // Expand the repos section (collapsed by default)
+  const reposSection = page.locator('.section[data-section="repos"]');
+  if (await reposSection.evaluate((el) => el.classList.contains("collapsed"))) {
+    await reposSection.locator(".section-header").click();
+    await expect(reposSection).not.toHaveClass(/collapsed/);
+  }
 }
 
 test.describe("Project repository management via UI", () => {

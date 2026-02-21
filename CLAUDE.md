@@ -22,6 +22,8 @@ Auto-generated from all feature plans. Last updated: 2026-02-11
 - Scala 3.5+ / JVM 21 (control plane), vanilla JavaScript (frontend) + Existing from feature 050 — Pekko HTTP 1.1.0, Tapir 1.11.11, Circe, ScalikeJDBC, java.net.http.HttpClient (connectivity tests) (051-anthropic-openai-providers)
 - PostgreSQL — no schema changes (existing `project_ai_providers` table, `provider_type` TEXT column) (051-anthropic-openai-providers)
 - Scala 3.5+ / JVM 21 (control plane), vanilla JavaScript (frontend) + Existing from feature 050/051 — Pekko HTTP 1.1.0, Tapir 1.11.11, Circe, ScalikeJDBC, java.net.http.HttpClient (connectivity tests) (052-gemini-provider)
+- Vanilla JavaScript (ES2020+), CSS3 + None — no new dependencies required (053-foldable-project-sections)
+- Browser localStorage (client-side persistence for UI state) (053-foldable-project-sections)
 
 - Scala 3.5+/JVM 21 (control plane) + Rust stable (node agent) + sysinfo crate (RAM detection), Flyway V015 (NUMERIC CPU columns), pekko-grpc 1.1.1 (039-enrollment-resource-quota)
 - PostgreSQL (ALTER COLUMN INTEGER → NUMERIC(10,2) on enrollment_tokens.requested_cpu_cores, node_registrations.reserved_cpu_cores) (039-enrollment-resource-quota)
@@ -47,9 +49,9 @@ cargo test; cargo clippy
 Rust (stable) for node agents (ADR-0002); Scala 3.5+/JVM 21 for control-plane side (ADR-0002): Follow standard conventions
 
 ## Recent Changes
+- 053-foldable-project-sections: Added Vanilla JavaScript (ES2020+), CSS3 + None — no new dependencies required
 - 052-gemini-provider: Added Scala 3.5+ / JVM 21 (control plane), vanilla JavaScript (frontend) + Existing from feature 050/051 — Pekko HTTP 1.1.0, Tapir 1.11.11, Circe, ScalikeJDBC, java.net.http.HttpClient (connectivity tests)
 - 051-anthropic-openai-providers: Added Scala 3.5+ / JVM 21 (control plane), vanilla JavaScript (frontend) + Existing from feature 050 — Pekko HTTP 1.1.0, Tapir 1.11.11, Circe, ScalikeJDBC, java.net.http.HttpClient (connectivity tests)
-- 050-ai-provider-credentials: Added Scala 3.5+ / JVM 21 (control plane), vanilla JavaScript (frontend) + Pekko HTTP 1.1.0, Tapir 1.11.11, Circe (JSON), ScalikeJDBC 4.3.2, BouncyCastle 1.83 (AES-256-GCM encryption), sttp (HTTP client for provider connectivity tests)
 
 
 
