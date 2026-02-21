@@ -681,10 +681,10 @@ function applyProviderFormConfig(app, providerType) {
   const urlRow = app.querySelector("#aiEndpointRow");
   const keyLabel = app.querySelector('label[for="aiApiKeyInput"]');
   if (config.showUrl) {
-    urlRow.style.display = "";
+    urlRow.classList.remove("hidden");
     app.querySelector("#aiEndpointInput").placeholder = config.urlPlaceholder;
   } else {
-    urlRow.style.display = "none";
+    urlRow.classList.add("hidden");
     app.querySelector("#aiEndpointInput").value = config.defaultUrl;
   }
   if (keyLabel) keyLabel.textContent = config.keyLabel;
