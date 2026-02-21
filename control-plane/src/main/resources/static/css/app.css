@@ -283,6 +283,10 @@ button.small {
     max-height: 0 !important;
 }
 
+.section.collapsed {
+    margin-bottom: 12px;
+}
+
 .section-count {
     font-size: 0.85em;
     font-weight: normal;
