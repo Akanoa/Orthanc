@@ -263,3 +263,51 @@ fn expand_path_expands_tilde() {
         assert!(!path.to_string_lossy().starts_with("~/"));
     }
 }
+
+#[test]
+fn expand_path_expands_braced_env_var() {
+    std::env::set_var("_TEST_EXPAND_HOME", "/home/bas/app_abc123");
+    let path = expand_path(&PathBuf::from("${_TEST_EXPAND_HOME}/credentials/node1"));
+    assert_eq!(
+        path,
+        PathBuf::from("/home/bas/app_abc123/credentials/node1")
+    );
+    std::env::remove_var("_TEST_EXPAND_HOME");
+}
+
+#[test]
+fn expand_path_expands_bare_env_var() {
+    std::env::set_var("_TEST_EXPAND_DIR", "/opt/data");
+    let path = expand_path(&PathBuf::from("$_TEST_EXPAND_DIR/creds"));
+    assert_eq!(path, PathBuf::from("/opt/data/creds"));
+    std::env::remove_var("_TEST_EXPAND_DIR");
+}
+
+#[test]
+fn expand_path_multiple_vars() {
+    std::env::set_var("_TEST_EXPAND_A", "/opt");
+    std::env::set_var("_TEST_EXPAND_B", "data");
+    let path = expand_path(&PathBuf::from("${_TEST_EXPAND_A}/${_TEST_EXPAND_B}/creds"));
+    assert_eq!(path, PathBuf::from("/opt/data/creds"));
+    std::env::remove_var("_TEST_EXPAND_A");
+    std::env::remove_var("_TEST_EXPAND_B");
+}
+
+#[test]
+fn expand_path_undefined_var_becomes_empty() {
+    std::env::remove_var("_TEST_EXPAND_UNDEF");
+    let path = expand_path(&PathBuf::from("${_TEST_EXPAND_UNDEF}/credentials"));
+    assert_eq!(path, PathBuf::from("/credentials"));
+}
+
+#[test]
+fn expand_path_no_vars_passthrough() {
+    let path = expand_path(&PathBuf::from("/fixed/path/credentials"));
+    assert_eq!(path, PathBuf::from("/fixed/path/credentials"));
+}
+
+#[test]
+fn expand_path_malformed_empty_braces_left_as_is() {
+    let path = expand_path(&PathBuf::from("${}/credentials"));
+    assert_eq!(path, PathBuf::from("${}/credentials"));
+}
