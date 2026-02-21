@@ -670,24 +670,34 @@ function renderAiCard(p, canManage) {
 }
 
 const AI_PROVIDER_CONFIG = {
-  ollama: { showUrl: true, urlPlaceholder: "http://localhost:11434", defaultUrl: "", keyLabel: "API Key (optional)" },
-  openai: { showUrl: false, urlPlaceholder: "", defaultUrl: "https://api.openai.com", keyLabel: "API Key" },
-  anthropic: { showUrl: false, urlPlaceholder: "", defaultUrl: "https://api.anthropic.com", keyLabel: "API Key" },
-  azure_openai: { showUrl: true, urlPlaceholder: "https://{resource}.openai.azure.com", defaultUrl: "", keyLabel: "API Key" },
+  ollama: { showUrl: true, urlPlaceholder: "http://localhost:11434", defaultUrl: "", keyLabel: "API Key (optional)", keyPlaceholder: "Optional", keyRequired: false },
+  openai: { showUrl: false, urlPlaceholder: "", defaultUrl: "https://api.openai.com", keyLabel: "API Key", keyPlaceholder: "sk-...", keyRequired: true },
+  anthropic: { showUrl: false, urlPlaceholder: "", defaultUrl: "https://api.anthropic.com", keyLabel: "API Key", keyPlaceholder: "sk-ant-...", keyRequired: true },
+  azure_openai: { showUrl: true, urlPlaceholder: "https://{resource}.openai.azure.com", defaultUrl: "", keyLabel: "API Key", keyPlaceholder: "Your Azure API key", keyRequired: true },
 };
 
 function applyProviderFormConfig(app, providerType) {
   const config = AI_PROVIDER_CONFIG[providerType] || AI_PROVIDER_CONFIG.ollama;
   const urlRow = app.querySelector("#aiEndpointRow");
+  const urlInput = app.querySelector("#aiEndpointInput");
+  const keyInput = app.querySelector("#aiApiKeyInput");
   const keyLabel = app.querySelector('label[for="aiApiKeyInput"]');
+  // URL field: show/hide and clear stale values from other provider types
   if (config.showUrl) {
-    urlRow.classList.remove("hidden");
-    app.querySelector("#aiEndpointInput").placeholder = config.urlPlaceholder;
+    urlRow.style.display = "";
+    urlInput.placeholder = config.urlPlaceholder;
+    // Clear auto-filled cloud URLs when switching to a user-editable provider
+    const cloudUrls = ["https://api.openai.com", "https://api.anthropic.com"];
+    if (cloudUrls.includes(urlInput.value)) urlInput.value = "";
   } else {
-    urlRow.classList.add("hidden");
-    app.querySelector("#aiEndpointInput").value = config.defaultUrl;
+    urlRow.style.display = "none";
+    urlInput.value = config.defaultUrl;
   }
+  // API key field: update label and placeholder
   if (keyLabel) keyLabel.textContent = config.keyLabel;
+  if (keyInput && keyInput.placeholder !== "Leave blank to keep current") {
+    keyInput.placeholder = config.keyPlaceholder;
+  }
 }
 
 function setupAiForm(app, tenantId, projectId) {
