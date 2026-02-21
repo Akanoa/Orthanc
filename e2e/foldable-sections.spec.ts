@@ -121,43 +121,21 @@ test.describe("Foldable project sections", () => {
 
     await navigateToProjectDetail(page, tenantId, projectId);
 
-    // All 3 sections should be expanded by default
-    await test.step("All sections expanded by default with down chevrons", async () => {
+    // All 3 sections should be collapsed by default
+    await test.step("All sections collapsed by default with right chevrons", async () => {
       const sections = page.locator(".section[data-section]");
       await expect(sections).toHaveCount(3);
 
-      // All section-body elements should be visible (not collapsed)
       for (const key of ["repos", "ai", "nodes"]) {
         const section = page.locator(`.section[data-section="${key}"]`);
-        await expect(section).not.toHaveClass(/collapsed/);
+        await expect(section).toHaveClass(/collapsed/);
         const chevron = section.locator(".section-chevron");
-        await expect(chevron).toHaveText("▾");
+        await expect(chevron).toHaveText("▸");
       }
     });
 
-    // Collapse Git Repositories
-    await test.step("Collapse Git Repositories section", async () => {
-      const header = page.locator('.section[data-section="repos"] .section-header');
-      await header.click();
-
-      const section = page.locator('.section[data-section="repos"]');
-      await expect(section).toHaveClass(/collapsed/);
-
-      const chevron = section.locator(".section-chevron");
-      await expect(chevron).toHaveText("▸");
-    });
-
-    // Other sections remain expanded
-    await test.step("Other sections remain expanded", async () => {
-      const aiSection = page.locator('.section[data-section="ai"]');
-      await expect(aiSection).not.toHaveClass(/collapsed/);
-
-      const nodesSection = page.locator('.section[data-section="nodes"]');
-      await expect(nodesSection).not.toHaveClass(/collapsed/);
-    });
-
-    // Expand Git Repositories back
-    await test.step("Expand Git Repositories section back", async () => {
+    // Expand Git Repositories
+    await test.step("Expand Git Repositories section", async () => {
       const header = page.locator('.section[data-section="repos"] .section-header');
       await header.click();
 
@@ -166,6 +144,27 @@ test.describe("Foldable project sections", () => {
 
       const chevron = section.locator(".section-chevron");
       await expect(chevron).toHaveText("▾");
+    });
+
+    // Other sections remain collapsed
+    await test.step("Other sections remain collapsed", async () => {
+      const aiSection = page.locator('.section[data-section="ai"]');
+      await expect(aiSection).toHaveClass(/collapsed/);
+
+      const nodesSection = page.locator('.section[data-section="nodes"]');
+      await expect(nodesSection).toHaveClass(/collapsed/);
+    });
+
+    // Collapse Git Repositories back
+    await test.step("Collapse Git Repositories section back", async () => {
+      const header = page.locator('.section[data-section="repos"] .section-header');
+      await header.click();
+
+      const section = page.locator('.section[data-section="repos"]');
+      await expect(section).toHaveClass(/collapsed/);
+
+      const chevron = section.locator(".section-chevron");
+      await expect(chevron).toHaveText("▸");
     });
 
     await cleanup(cdpSession, authenticatorId);
@@ -200,13 +199,13 @@ test.describe("Foldable project sections", () => {
 
     await navigateToProjectDetail(page, tenantId, projectId);
 
-    // Collapse AI Providers section
-    await test.step("Collapse AI Providers section", async () => {
+    // Expand AI Providers section (default is collapsed)
+    await test.step("Expand AI Providers section", async () => {
       const header = page.locator('.section[data-section="ai"] .section-header');
       await header.click();
 
       const section = page.locator('.section[data-section="ai"]');
-      await expect(section).toHaveClass(/collapsed/);
+      await expect(section).not.toHaveClass(/collapsed/);
     });
 
     // Navigate away to projects list
@@ -220,17 +219,17 @@ test.describe("Foldable project sections", () => {
       await navigateToProjectDetail(page, tenantId, projectId);
     });
 
-    // Verify collapse state persisted
-    await test.step("AI Providers section is still collapsed after navigation", async () => {
+    // Verify expand state persisted
+    await test.step("AI Providers section is still expanded after navigation", async () => {
       const aiSection = page.locator('.section[data-section="ai"]');
-      await expect(aiSection).toHaveClass(/collapsed/);
+      await expect(aiSection).not.toHaveClass(/collapsed/);
 
-      // Other sections should still be expanded
+      // Other sections should still be collapsed (default)
       const reposSection = page.locator('.section[data-section="repos"]');
-      await expect(reposSection).not.toHaveClass(/collapsed/);
+      await expect(reposSection).toHaveClass(/collapsed/);
 
       const nodesSection = page.locator('.section[data-section="nodes"]');
-      await expect(nodesSection).not.toHaveClass(/collapsed/);
+      await expect(nodesSection).toHaveClass(/collapsed/);
     });
 
     await cleanup(cdpSession, authenticatorId);
@@ -321,6 +320,14 @@ test.describe("Foldable project sections", () => {
     );
 
     await navigateToProjectDetail(page, tenantId, projectId);
+
+    // Expand Git Repositories section first (default is collapsed)
+    await test.step("Expand Git Repositories section", async () => {
+      const header = page.locator('.section[data-section="repos"] .section-header');
+      await header.click();
+      const section = page.locator('.section[data-section="repos"]');
+      await expect(section).not.toHaveClass(/collapsed/);
+    });
 
     // Open the Add Repository form
     await test.step("Open Add Repository form", async () => {

@@ -19,9 +19,9 @@ export async function renderNodes(app, params) {
       <div id="create-token-toggle"></div>
     </div>
     <div id="token-banner"></div>
-    <div class="section" data-section="repos">
+    <div class="section collapsed" data-section="repos">
       <div class="section-header">
-        <h2><span class="section-chevron">▾</span>Git Repositories<span class="section-count"></span></h2>
+        <h2><span class="section-chevron">▸</span>Git Repositories<span class="section-count"></span></h2>
         <span id="add-repo-toggle"></span>
       </div>
       <div class="section-body">
@@ -78,9 +78,9 @@ export async function renderNodes(app, params) {
       <div id="repo-list"><div class="loading">Loading...</div></div>
       </div>
     </div>
-    <div class="section" data-section="ai">
+    <div class="section collapsed" data-section="ai">
       <div class="section-header">
-        <h2><span class="section-chevron">▾</span>AI Providers<span class="section-count"></span></h2>
+        <h2><span class="section-chevron">▸</span>AI Providers<span class="section-count"></span></h2>
         <span id="add-ai-toggle"></span>
       </div>
       <div class="section-body">
@@ -130,8 +130,8 @@ export async function renderNodes(app, params) {
       <div id="ai-list"><div class="loading">Loading...</div></div>
       </div>
     </div>
-    <div class="section" data-section="nodes">
-      <div class="section-header"><h2><span class="section-chevron">▾</span>Enrolled Nodes<span class="section-count"></span></h2></div>
+    <div class="section collapsed" data-section="nodes">
+      <div class="section-header"><h2><span class="section-chevron">▸</span>Enrolled Nodes<span class="section-count"></span></h2></div>
       <div class="section-body">
       <div id="node-list"><div class="loading">Loading...</div></div>
       </div>
@@ -226,20 +226,21 @@ function saveSectionState(app, projectId) {
 function restoreSectionState(app, projectId) {
   try {
     const raw = localStorage.getItem(`orthanc-sections-${projectId}`);
-    if (!raw) return;
+    if (!raw) return; // No saved state — keep default (all collapsed)
     const state = JSON.parse(raw);
     app.querySelectorAll(".section[data-section]").forEach((section) => {
       const key = section.dataset.section;
-      if (state[key] === true) {
-        section.classList.add("collapsed");
+      if (state[key] === false) {
+        // Expand sections that were saved as expanded (no animation on load)
+        section.classList.remove("collapsed");
         const body = section.querySelector(".section-body");
-        if (body) body.style.maxHeight = "0";
+        if (body) body.style.maxHeight = body.scrollHeight + "px";
         const chevron = section.querySelector(".section-chevron");
-        if (chevron) chevron.textContent = "▸";
+        if (chevron) chevron.textContent = "▾";
       }
     });
   } catch (_) {
-    // localStorage unavailable or corrupted — default to expanded
+    // localStorage unavailable or corrupted — keep default (all collapsed)
   }
 }
 
