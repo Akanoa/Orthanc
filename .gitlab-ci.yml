@@ -18,8 +18,6 @@ preflight:
   image: alpine:latest
   script:
     - echo "Pipeline preflight OK"
-  rules:
-    - when: always
 
 # ---------------------------------------------------------------------------
 # Build: E2E test Docker image (pushed to GitLab Container Registry)
