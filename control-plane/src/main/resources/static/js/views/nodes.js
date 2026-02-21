@@ -77,6 +77,52 @@ export async function renderNodes(app, params) {
       <div id="repo-list"><div class="loading">Loading...</div></div>
     </div>
     <div class="section">
+      <div class="section-header">
+        <h2>AI Providers</h2>
+        <span id="add-ai-toggle"></span>
+      </div>
+      <div id="add-ai-form" class="hidden">
+        <div class="repo-form">
+          <div class="repo-form-title" id="ai-form-title">Add AI Provider</div>
+          <div class="repo-form-grid">
+            <div class="repo-form-row">
+              <label class="repo-form-label" for="aiLabelInput">Label</label>
+              <input type="text" id="aiLabelInput" placeholder="e.g. Local Ollama" />
+              <div></div>
+            </div>
+            <div class="repo-form-row">
+              <label class="repo-form-label" for="aiProviderTypeSelect">Provider</label>
+              <select id="aiProviderTypeSelect">
+                <option value="ollama">Ollama</option>
+              </select>
+              <div></div>
+            </div>
+            <div class="repo-form-row">
+              <label class="repo-form-label" for="aiEndpointInput">Endpoint URL</label>
+              <input type="text" id="aiEndpointInput" placeholder="http://localhost:11434" />
+              <div></div>
+            </div>
+            <div class="repo-form-row">
+              <label class="repo-form-label" for="aiApiKeyInput">API Key</label>
+              <input type="password" id="aiApiKeyInput" placeholder="Optional" />
+              <div></div>
+            </div>
+            <div class="repo-form-row">
+              <label class="repo-form-label" for="aiDefaultModelInput">Default Model</label>
+              <input type="text" id="aiDefaultModelInput" placeholder="Optional (e.g. llama3)" />
+              <div></div>
+            </div>
+          </div>
+          <div class="repo-form-actions">
+            <button id="saveAiBtn" class="primary">Save Provider</button>
+            <button id="cancelAiBtn">Cancel</button>
+          </div>
+          <div id="ai-form-error" class="repo-form-error"></div>
+        </div>
+      </div>
+      <div id="ai-list"><div class="loading">Loading...</div></div>
+    </div>
+    <div class="section">
       <div class="section-header"><h2>Enrolled Nodes</h2></div>
       <div id="node-list"><div class="loading">Loading...</div></div>
     </div>
@@ -89,6 +135,7 @@ export async function renderNodes(app, params) {
   await Promise.all([
     loadNodes(app, tenantId, projectId),
     loadRepositories(app, tenantId, projectId),
+    loadAiProviders(app, tenantId, projectId),
   ]);
 }
 
@@ -552,6 +599,268 @@ function clearRepoForm(app) {
   app.querySelector("#repoPassphraseInput").placeholder = "Optional";
   app.querySelector("#repo-form-error").textContent = "";
   toggleCredFields(app, "HTTPS");
+}
+
+// --- AI Providers ---
+
+async function loadAiProviders(app, tenantId, projectId) {
+  const listEl = app.querySelector("#ai-list");
+  const toggleEl = app.querySelector("#add-ai-toggle");
+
+  try {
+    const tenants = await api.listTenants();
+    const tenant = tenants.find((t) => t.id === tenantId);
+    const canManage =
+      tenant && MANAGE_NODE_ROLES.has((tenant.role || "").toUpperCase());
+
+    if (canManage) {
+      toggleEl.innerHTML = `<button id="showAddAiBtn" class="primary small">+ Add AI Provider</button>`;
+      setupAiForm(app, tenantId, projectId);
+    }
+
+    const providers = await api.listAiProviders(projectId);
+    if (providers.length === 0) {
+      listEl.innerHTML = `<div class="empty-state"><p>No AI providers configured.</p></div>`;
+      return;
+    }
+
+    listEl.innerHTML = providers.map((p) => renderAiCard(p, canManage)).join("");
+    setupAiActions(app, tenantId, projectId);
+  } catch (e) {
+    listEl.innerHTML = `<div class="error">${escapeHtml(e.message)}</div>`;
+  }
+}
+
+function renderAiCard(p, canManage) {
+  const typeBadge = `<span class="badge badge-${p.provider_type === "ollama" ? "https" : "ssh"}">${escapeHtml(p.provider_type)}</span>`;
+
+  let credInfo = p.has_api_key ? "Key: configured" : "No API key";
+  let modelInfo = p.default_model ? ` · Model: ${escapeHtml(p.default_model)}` : "";
+
+  const actions = canManage
+    ? `
+      <button class="small edit-ai-btn" data-ai-id="${p.id}" data-label="${escapeAttr(p.label)}" data-url="${escapeAttr(p.endpoint_url)}" data-type="${escapeAttr(p.provider_type)}" data-model="${escapeAttr(p.default_model || "")}">Edit</button>
+      <button class="small test-ai-btn" data-ai-id="${p.id}" title="Test connection">Test</button>
+      <button class="small fetch-models-btn" data-ai-id="${p.id}" title="Fetch available models">Models</button>
+      <button class="small danger remove-ai-btn" data-ai-id="${p.id}" data-label="${escapeAttr(p.label)}">Remove</button>
+    `
+    : "";
+
+  return `
+    <div class="repo-card">
+      <div class="repo-card-header">
+        <div class="repo-card-info">
+          <div class="repo-card-label">
+            <span class="card-title">${escapeHtml(p.label)}</span>
+            ${typeBadge}
+          </div>
+          <div class="repo-card-url">${escapeHtml(p.endpoint_url)}</div>
+          <div class="repo-card-cred">${credInfo}${modelInfo}</div>
+        </div>
+        <div class="repo-card-actions">${actions}</div>
+      </div>
+      <div class="repo-card-msg" data-ai-msg-for="${p.id}"></div>
+      <div class="ai-model-select hidden" data-ai-model-for="${p.id}"></div>
+    </div>
+  `;
+}
+
+function setupAiForm(app, tenantId, projectId) {
+  const form = app.querySelector("#add-ai-form");
+  const showBtn = app.querySelector("#showAddAiBtn");
+  if (!showBtn) return;
+
+  showBtn.addEventListener("click", () => {
+    clearAiForm(app);
+    app.querySelector("#ai-form-title").textContent = "Add AI Provider";
+    app.querySelector("#saveAiBtn").textContent = "Save Provider";
+    form.classList.remove("hidden");
+    form.dataset.editId = "";
+    showBtn.classList.add("hidden");
+    app.querySelector("#aiLabelInput").focus();
+  });
+
+  app.querySelector("#cancelAiBtn").addEventListener("click", () => {
+    form.classList.add("hidden");
+    showBtn.classList.remove("hidden");
+    clearAiForm(app);
+  });
+
+  app.querySelector("#saveAiBtn").addEventListener("click", async () => {
+    const errEl = app.querySelector("#ai-form-error");
+    errEl.textContent = "";
+
+    const label = app.querySelector("#aiLabelInput").value.trim();
+    const providerType = app.querySelector("#aiProviderTypeSelect").value;
+    const endpointUrl = app.querySelector("#aiEndpointInput").value.trim();
+    const apiKey = app.querySelector("#aiApiKeyInput").value;
+    const defaultModel = app.querySelector("#aiDefaultModelInput").value.trim();
+
+    if (!label || !endpointUrl) {
+      errEl.textContent = "Label and endpoint URL are required";
+      return;
+    }
+
+    const editId = form.dataset.editId;
+    try {
+      if (editId) {
+        const data = {
+          label,
+          endpoint_url: endpointUrl,
+          default_model: defaultModel || null,
+        };
+        if (apiKey) data.api_key = apiKey;
+        await api.updateAiProvider(projectId, editId, data);
+      } else {
+        const data = {
+          label,
+          provider_type: providerType,
+          endpoint_url: endpointUrl,
+          default_model: defaultModel || null,
+        };
+        if (apiKey) data.api_key = apiKey;
+        await api.addAiProvider(projectId, data);
+      }
+      form.classList.add("hidden");
+      showBtn.classList.remove("hidden");
+      clearAiForm(app);
+      await loadAiProviders(app, tenantId, projectId);
+    } catch (e) {
+      errEl.textContent = e.message;
+    }
+  });
+}
+
+function setupAiActions(app, tenantId, projectId) {
+  // Edit buttons
+  app.querySelectorAll(".edit-ai-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const form = app.querySelector("#add-ai-form");
+      const showBtn = app.querySelector("#showAddAiBtn");
+      form.dataset.editId = btn.dataset.aiId;
+      app.querySelector("#ai-form-title").textContent = "Edit AI Provider";
+      app.querySelector("#saveAiBtn").textContent = "Update Provider";
+      app.querySelector("#aiLabelInput").value = btn.dataset.label;
+      app.querySelector("#aiEndpointInput").value = btn.dataset.url;
+      app.querySelector("#aiProviderTypeSelect").value = btn.dataset.type;
+      app.querySelector("#aiApiKeyInput").value = "";
+      app.querySelector("#aiApiKeyInput").placeholder = "Leave blank to keep current";
+      app.querySelector("#aiDefaultModelInput").value = btn.dataset.model || "";
+      form.classList.remove("hidden");
+      if (showBtn) showBtn.classList.add("hidden");
+      app.querySelector("#aiLabelInput").focus();
+    });
+  });
+
+  // Test connection buttons
+  app.querySelectorAll(".test-ai-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const aiId = btn.dataset.aiId;
+      const msgEl = app.querySelector(`[data-ai-msg-for="${aiId}"]`);
+      msgEl.textContent = "Testing...";
+      msgEl.className = "repo-card-msg";
+      try {
+        const result = await api.testAiProviderConnection(projectId, aiId);
+        if (result.success) {
+          const modelCount = result.models ? result.models.length : 0;
+          msgEl.textContent = `${result.message}`;
+          msgEl.className = "repo-card-msg success-msg";
+        } else {
+          msgEl.textContent = result.message;
+          msgEl.className = "repo-card-msg error";
+        }
+      } catch (e) {
+        msgEl.textContent = e.message;
+        msgEl.className = "repo-card-msg error";
+      }
+      setTimeout(() => {
+        msgEl.textContent = "";
+        msgEl.className = "repo-card-msg";
+      }, 5000);
+    });
+  });
+
+  // Fetch models buttons
+  app.querySelectorAll(".fetch-models-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const aiId = btn.dataset.aiId;
+      const msgEl = app.querySelector(`[data-ai-msg-for="${aiId}"]`);
+      const selectEl = app.querySelector(`[data-ai-model-for="${aiId}"]`);
+      msgEl.textContent = "Fetching models...";
+      msgEl.className = "repo-card-msg";
+      try {
+        const result = await api.fetchAiProviderModels(projectId, aiId);
+        if (result.models && result.models.length > 0) {
+          msgEl.textContent = "";
+          msgEl.className = "repo-card-msg";
+          // Show model selector dropdown
+          const currentModel = btn.closest(".repo-card").querySelector(".repo-card-cred")?.textContent?.match(/Model: (.+)/)?.[1] || "";
+          selectEl.innerHTML = `
+            <select class="ai-model-dropdown" data-ai-id="${aiId}">
+              <option value="">-- Select a model --</option>
+              ${result.models.map((m) => `<option value="${escapeAttr(m)}" ${m === currentModel ? "selected" : ""}>${escapeHtml(m)}</option>`).join("")}
+            </select>
+          `;
+          selectEl.classList.remove("hidden");
+          // On change, update default model
+          selectEl.querySelector("select").addEventListener("change", async (e) => {
+            const model = e.target.value;
+            try {
+              await api.updateAiProvider(projectId, aiId, { default_model: model || null });
+              await loadAiProviders(app, tenantId, projectId);
+            } catch (err) {
+              msgEl.textContent = err.message;
+              msgEl.className = "repo-card-msg error";
+            }
+          });
+        } else {
+          msgEl.textContent = "No models available — pull a model on the provider first.";
+          msgEl.className = "repo-card-msg error";
+          setTimeout(() => {
+            msgEl.textContent = "";
+            msgEl.className = "repo-card-msg";
+          }, 5000);
+        }
+      } catch (e) {
+        msgEl.textContent = e.message;
+        msgEl.className = "repo-card-msg error";
+        setTimeout(() => {
+          msgEl.textContent = "";
+          msgEl.className = "repo-card-msg";
+        }, 5000);
+      }
+    });
+  });
+
+  // Remove buttons
+  app.querySelectorAll(".remove-ai-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const aiId = btn.dataset.aiId;
+      const label = btn.dataset.label;
+      if (!confirm(`Remove AI provider "${label}"? This cannot be undone.`))
+        return;
+      try {
+        await api.removeAiProvider(projectId, aiId);
+        await loadAiProviders(app, tenantId, projectId);
+      } catch (e) {
+        const msgEl = app.querySelector(`[data-ai-msg-for="${aiId}"]`);
+        if (msgEl) {
+          msgEl.textContent = e.message;
+          msgEl.className = "repo-card-msg error";
+        }
+      }
+    });
+  });
+}
+
+function clearAiForm(app) {
+  app.querySelector("#aiLabelInput").value = "";
+  app.querySelector("#aiProviderTypeSelect").value = "ollama";
+  app.querySelector("#aiEndpointInput").value = "";
+  app.querySelector("#aiApiKeyInput").value = "";
+  app.querySelector("#aiApiKeyInput").placeholder = "Optional";
+  app.querySelector("#aiDefaultModelInput").value = "";
+  app.querySelector("#ai-form-error").textContent = "";
 }
 
 function statusClass(status) {

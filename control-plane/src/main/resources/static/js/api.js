@@ -124,6 +124,32 @@ export function testRepositoryConnection(projectId, repoId) {
   return request("POST", `/api/v1/projects/${projectId}/repositories/${repoId}/test-connection`);
 }
 
+// --- AI Providers ---
+
+export function listAiProviders(projectId) {
+  return request("GET", `/api/v1/projects/${projectId}/ai-providers`);
+}
+
+export function addAiProvider(projectId, data) {
+  return request("POST", `/api/v1/projects/${projectId}/ai-providers`, data);
+}
+
+export function updateAiProvider(projectId, providerId, data) {
+  return request("PUT", `/api/v1/projects/${projectId}/ai-providers/${providerId}`, data);
+}
+
+export function removeAiProvider(projectId, providerId) {
+  return request("DELETE", `/api/v1/projects/${projectId}/ai-providers/${providerId}`);
+}
+
+export function testAiProviderConnection(projectId, providerId) {
+  return request("POST", `/api/v1/projects/${projectId}/ai-providers/${providerId}/test-connection`);
+}
+
+export function fetchAiProviderModels(projectId, providerId) {
+  return request("POST", `/api/v1/projects/${projectId}/ai-providers/${providerId}/models`);
+}
+
 export function logout() {
   return request("POST", "/session/logout");
 }
