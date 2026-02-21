@@ -125,7 +125,7 @@
 
 **Purpose**: E2E testing, OpenAPI compliance, final validation
 
-- [ ] T028 Write E2E Playwright tests in `e2e/ai-providers.spec.ts`: test add provider via UI (fill form, submit, verify card appears), test edit provider (change URL, verify updated), test delete provider (click remove, confirm, verify gone), test duplicate label error. Include contract-level assertions: verify API response schemas match `AiProviderResponse` structure (all expected fields present, `has_api_key` is boolean, no raw API key in response body). Follow the pattern from `e2e/project-repositories.spec.ts`. Note: connectivity test and model selection cannot be e2e tested without a running Ollama instance — skip those or mark as manual.
+- [x] T028 Write E2E Playwright tests in `e2e/ai-providers.spec.ts`: test add provider via UI (fill form, submit, verify card appears), test edit provider (change URL, verify updated), test delete provider (click remove, confirm, verify gone), test duplicate label error. Include contract-level assertions: verify API response schemas match `AiProviderResponse` structure (all expected fields present, `has_api_key` is boolean, no raw API key in response body). Follow the pattern from `e2e/project-repositories.spec.ts`. Note: connectivity test and model selection cannot be e2e tested without a running Ollama instance — skip those or mark as manual.
 - [x] T029 Verify OpenAPI compliance: ensure all 6 AI provider endpoints have complete OpenAPI annotations (summary, description, request/response schemas, error responses, security requirements). Run OpenAPI validation if available.
 - [x] T030 Run quickstart.md validation: execute scenarios 1-7 (backend) manually or via script to confirm all API operations work as documented.
 
