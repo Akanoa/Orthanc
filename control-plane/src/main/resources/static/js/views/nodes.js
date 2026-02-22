@@ -16,7 +16,7 @@ export async function renderNodes(app, params) {
         <button id="backBtn">&larr; Back to projects</button>
       </div>
       <div id="project-header"><h1>Enrolled Nodes</h1></div>
-      <div id="create-token-toggle"></div>
+      <div></div>
     </div>
     <div id="token-banner"></div>
     <div class="section collapsed" data-section="repos">
@@ -237,7 +237,10 @@ export async function renderNodes(app, params) {
       </div>
     </div>
     <div class="section collapsed" data-section="nodes">
-      <div class="section-header"><h2><span class="section-chevron">▸</span>Enrolled Nodes<span class="section-count"></span></h2></div>
+      <div class="section-header">
+        <h2><span class="section-chevron">▸</span>Enrolled Nodes<span class="section-count"></span></h2>
+        <span id="create-token-toggle"></span>
+      </div>
       <div class="section-body">
       <div id="node-list"><div class="loading">Loading...</div></div>
       </div>
