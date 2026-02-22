@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agent Chat UI — Wireframe</title>
+<style>
+  /* === Reset + base (matching Orthanc app.css) === */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    max-width: 720px;
+    margin: 40px auto;
+    padding: 0 20px;
+    color: #1a1a1a;
+    background: #fafafa;
+  }
+  h1 { margin-bottom: 24px; font-size: 1.6rem; }
+  h2 { margin-bottom: 16px; font-size: 1.2rem; color: #333; }
+
+  button {
+    padding: 8px 16px; margin: 4px; font-size: 14px; cursor: pointer;
+    border: 1px solid #ccc; border-radius: 6px; background: #fff;
+    transition: background 0.15s;
+  }
+  button:hover { background: #f0f0f0; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  button.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+  button.primary:hover { background: #1d4ed8; }
+  button.small { padding: 4px 10px; font-size: 12px; }
+
+  .badge {
+    display: inline-block; padding: 2px 8px; font-size: 0.75rem;
+    font-weight: 600; border-radius: 12px; text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  .toolbar {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 20px;
+  }
+
+  /* === Chat-specific styles === */
+
+  .chat-container {
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - 160px);
+    min-height: 400px;
+    overflow: hidden;
+  }
+
+  /* -- Header -- */
+  .chat-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 16px;
+    border-bottom: 1px solid #e5e7eb;
+    background: #fff;
+    flex-shrink: 0;
+  }
+
+  .chat-header-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .chat-agent-avatar {
+    width: 32px; height: 32px;
+    border-radius: 50%;
+    background: #e0e7ff;
+    color: #3730a3;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 0.85rem;
+  }
+
+  .chat-agent-name {
+    font-weight: 600;
+    font-size: 0.95rem;
+  }
+
+  .chat-agent-role {
+    font-size: 0.8rem;
+    color: #6b7280;
+  }
+
+  .connection-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.75rem;
+    color: #6b7280;
+  }
+
+  .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: #22c55e;
+  }
+  .status-dot.disconnected { background: #ef4444; }
+  .status-dot.connecting { background: #f59e0b; animation: pulse 1.5s infinite; }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  /* -- Messages area -- */
+  .chat-messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    background: #fafafa;
+  }
+
+  /* Message bubble base */
+  .message {
+    max-width: 80%;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .message-user {
+    align-self: flex-end;
+  }
+
+  .message-agent {
+    align-self: flex-start;
+  }
+
+  .message-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+    font-size: 0.7rem;
+    color: #9ca3af;
+  }
+
+  .message-user .message-meta {
+    justify-content: flex-end;
+  }
+
+  .message-sender {
+    font-weight: 600;
+    color: #6b7280;
+  }
+
+  .message-bubble {
+    padding: 10px 14px;
+    border-radius: 12px;
+    font-size: 0.9rem;
+    line-height: 1.5;
+    word-wrap: break-word;
+  }
+
+  .message-user .message-bubble {
+    background: #2563eb;
+    color: #fff;
+    border-bottom-right-radius: 4px;
+  }
+
+  .message-agent .message-bubble {
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-bottom-left-radius: 4px;
+    color: #1a1a1a;
+  }
+
+  /* Markdown rendering in agent messages */
+  .message-agent .message-bubble code {
+    background: #f3f4f6;
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-family: 'SF Mono', 'Menlo', 'Monaco', 'Consolas', monospace;
+    font-size: 0.85em;
+  }
+
+  .message-agent .message-bubble pre {
+    background: #1e293b;
+    color: #e2e8f0;
+    padding: 10px 12px;
+    border-radius: 6px;
+    overflow-x: auto;
+    margin: 8px 0;
+    font-size: 0.82em;
+    line-height: 1.4;
+  }
+
+  .message-agent .message-bubble pre code {
+    background: none;
+    padding: 0;
+    color: inherit;
+  }
+
+  .message-agent .message-bubble ul,
+  .message-agent .message-bubble ol {
+    margin: 6px 0 6px 18px;
+  }
+
+  .message-agent .message-bubble strong {
+    font-weight: 600;
+  }
+
+  .message-agent .message-bubble a {
+    color: #2563eb;
+    text-decoration: underline;
+  }
+
+  /* System message */
+  .message-system {
+    align-self: center;
+    max-width: 90%;
+  }
+
+  .message-system .message-bubble {
+    background: #f3f4f6;
+    color: #6b7280;
+    font-size: 0.8rem;
+    text-align: center;
+    border-radius: 8px;
+    padding: 6px 14px;
+  }
+
+  /* -- Input area -- */
+  .chat-input-area {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    padding: 12px 16px;
+    border-top: 1px solid #e5e7eb;
+    background: #fff;
+    flex-shrink: 0;
+  }
+
+  .chat-input {
+    flex: 1;
+    padding: 10px 14px;
+    font-size: 14px;
+    border: 1px solid #d1d5db;
+    border-radius: 20px;
+    outline: none;
+    resize: none;
+    max-height: 120px;
+    min-height: 40px;
+    font-family: system-ui, -apple-system, sans-serif;
+    line-height: 1.4;
+  }
+
+  .chat-input:focus {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+  }
+
+  .chat-input::placeholder {
+    color: #9ca3af;
+  }
+
+  .send-btn {
+    width: 40px; height: 40px;
+    border-radius: 50%;
+    background: #2563eb;
+    color: #fff;
+    border: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: background 0.15s;
+    padding: 0;
+    margin: 0;
+  }
+  .send-btn:hover { background: #1d4ed8; }
+  .send-btn:disabled { background: #93c5fd; cursor: not-allowed; }
+  .send-btn svg { width: 18px; height: 18px; }
+
+  /* -- Scrollbar -- */
+  .chat-messages::-webkit-scrollbar { width: 6px; }
+  .chat-messages::-webkit-scrollbar-track { background: transparent; }
+  .chat-messages::-webkit-scrollbar-thumb {
+    background: #d1d5db; border-radius: 3px;
+  }
+  .chat-messages::-webkit-scrollbar-thumb:hover { background: #9ca3af; }
+
+  /* -- Wireframe annotation labels -- */
+  .wireframe-label {
+    position: relative;
+    display: inline-block;
+  }
+  .wireframe-note {
+    display: block;
+    margin-top: 8px;
+    padding: 8px 12px;
+    background: #fffbeb;
+    border: 1px dashed #f59e0b;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    color: #92400e;
+    line-height: 1.4;
+  }
+
+  /* -- Legend -- */
+  .legend {
+    margin-top: 24px;
+    padding: 16px;
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+  }
+  .legend h3 {
+    font-size: 0.9rem;
+    margin-bottom: 12px;
+    color: #333;
+  }
+  .legend-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 8px;
+    font-size: 0.82rem;
+    color: #4b5563;
+  }
+  .legend-swatch {
+    width: 20px; height: 20px;
+    border-radius: 4px;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+</style>
+</head>
+<body>
+
+<!-- ===== Toolbar (matches existing Orthanc pattern) ===== -->
+<div class="toolbar">
+  <div>
+    <button id="backBtn">&larr; Back to project</button>
+  </div>
+  <div><h1>Chat</h1></div>
+  <div></div>
+</div>
+
+<!-- ===== Chat Container ===== -->
+<div class="chat-container">
+
+  <!-- Header -->
+  <div class="chat-header">
+    <div class="chat-header-left">
+      <div class="chat-agent-avatar">An</div>
+      <div>
+        <div class="chat-agent-name">Analyst</div>
+        <div class="chat-agent-role">Agent &middot; my-project</div>
+      </div>
+    </div>
+    <div class="connection-status">
+      <span class="status-dot"></span>
+      Connected
+    </div>
+  </div>
+
+  <!-- Messages -->
+  <div class="chat-messages">
+
+    <!-- System message -->
+    <div class="message message-system">
+      <div class="message-bubble">Conversation started &middot; Feb 22, 2026</div>
+    </div>
+
+    <!-- User message -->
+    <div class="message message-user">
+      <div class="message-meta">
+        <span class="message-sender">You</span>
+        <span>14:02</span>
+      </div>
+      <div class="message-bubble">
+        Can you analyze the authentication flow and identify potential security issues?
+      </div>
+    </div>
+
+    <!-- Agent message (plain) -->
+    <div class="message message-agent">
+      <div class="message-meta">
+        <span class="message-sender">Analyst</span>
+        <span>14:02</span>
+      </div>
+      <div class="message-bubble">
+        Sure, I'll review the authentication flow. Let me look at the current implementation and get back to you with my findings.
+      </div>
+    </div>
+
+    <!-- Agent message (with markdown / rich content) -->
+    <div class="message message-agent">
+      <div class="message-meta">
+        <span class="message-sender">Analyst</span>
+        <span>14:05</span>
+      </div>
+      <div class="message-bubble">
+        Here's my analysis of the authentication flow:
+
+        <strong>Findings:</strong>
+        <ul>
+          <li>Session tokens lack expiry validation on the client side</li>
+          <li>The WebAuthn challenge is properly scoped to the origin</li>
+          <li>CORS headers are correctly restrictive</li>
+        </ul>
+
+        The session management code at <code>SessionManager.scala</code> looks like this:
+
+        <pre><code>def validate(token: String): Option[Session] = {
+  sessions.get(token).filter { s =&gt;
+    s.expiresAt.isAfter(Instant.now())
+  }
+}</code></pre>
+
+        <strong>Recommendation:</strong> Add client-side token expiry checks to avoid unnecessary API calls with expired sessions. See <a href="#">RFC-0007</a> for details.
+      </div>
+    </div>
+
+    <!-- User follow-up -->
+    <div class="message message-user">
+      <div class="message-meta">
+        <span class="message-sender">You</span>
+        <span>14:06</span>
+      </div>
+      <div class="message-bubble">
+        Good catch on the client-side expiry. Can you draft a fix?
+      </div>
+    </div>
+
+    <!-- Agent streaming response (partial) -->
+    <div class="message message-agent">
+      <div class="message-meta">
+        <span class="message-sender">Analyst</span>
+        <span>14:06</span>
+      </div>
+      <div class="message-bubble" style="border-left: 2px solid #2563eb;">
+        I'll prepare a patch for the session validation. Based on the current architecture, we should add a periodic check in the client that&hellip;
+        <span style="display:inline-block;width:2px;height:14px;background:#2563eb;vertical-align:text-bottom;animation:pulse 1s infinite;margin-left:2px;"></span>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Input area -->
+  <div class="chat-input-area">
+    <textarea class="chat-input" rows="1" placeholder="Type a message... (Enter to send)"></textarea>
+    <button class="send-btn" title="Send message">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="22" y1="2" x2="11" y2="13"></line>
+        <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+      </svg>
+    </button>
+  </div>
+
+</div>
+
+<!-- ===== Legend / Annotations ===== -->
+<div class="legend">
+  <h3>Wireframe Legend</h3>
+
+  <div class="legend-item">
+    <div class="legend-swatch" style="background:#2563eb;"></div>
+    <div><strong>User messages</strong> — right-aligned, blue bubble, no markdown rendering</div>
+  </div>
+  <div class="legend-item">
+    <div class="legend-swatch" style="background:#fff; border:1px solid #e5e7eb;"></div>
+    <div><strong>Agent messages</strong> — left-aligned, white bubble, markdown rendered (code blocks, bold, lists, links)</div>
+  </div>
+  <div class="legend-item">
+    <div class="legend-swatch" style="background:#f3f4f6;"></div>
+    <div><strong>System messages</strong> — centered, gray, for session events (start, reconnect, errors)</div>
+  </div>
+  <div class="legend-item">
+    <div class="legend-swatch" style="background:#e0e7ff;border-radius:50%;"></div>
+    <div><strong>Agent avatar</strong> — initials of agent role, shown in header</div>
+  </div>
+  <div class="legend-item">
+    <div class="legend-swatch" style="background:#22c55e;border-radius:50%;width:12px;height:12px;"></div>
+    <div><strong>Connection indicator</strong> — green=connected, red=disconnected, amber(pulsing)=connecting</div>
+  </div>
+  <div class="legend-item">
+    <div class="legend-swatch" style="background:#fff;border-left:2px solid #2563eb;"></div>
+    <div><strong>Streaming message</strong> — blue left border + blinking cursor while agent response is being received via SSE</div>
+  </div>
+</div>
+
+<div class="wireframe-note" style="margin-top:16px;">
+  <strong>Navigation:</strong> Accessible via <code>#/tenants/:tid/projects/:pid/chat/:agentRole</code>.
+  The "Back to project" button returns to the existing project/nodes view.
+  The chat fills the main content area (720px max-width, matching Orthanc layout).
+</div>
+
+</body>
+</html>

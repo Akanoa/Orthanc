@@ -5,6 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <title>Orthanc</title>
         <link rel="stylesheet" href="/css/app.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css" />
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-core.min.js"></script>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/plugins/autoloader/prism-autoloader.min.js"></script>
     </head>
     <body>
         <div id="app"><div class="loading">Loading...</div></div>
@@ -17,6 +20,7 @@
             import { renderTenants } from "/js/views/tenants.js";
             import { renderProjects } from "/js/views/projects.js";
             import { renderNodes } from "/js/views/nodes.js";
+            import { renderChat } from "/js/views/chat.js";
 
             const app = document.getElementById("app");
 
@@ -27,6 +31,10 @@
             );
             onRoute("#/tenants/:tenantId/projects/:projectId", (params) =>
                 renderNodes(app, params),
+            );
+            onRoute(
+                "#/tenants/:tenantId/projects/:projectId/chat/:agentRole",
+                (params) => renderChat(app, params),
             );
 
             // On load: check session, redirect accordingly
