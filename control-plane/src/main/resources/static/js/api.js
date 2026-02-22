@@ -164,6 +164,12 @@ export function removeAgentRole(projectId, roleId) {
   return request("DELETE", `/api/v1/projects/${projectId}/agent-roles/${roleId}`);
 }
 
+// --- Permissions ---
+
+export function fetchPermissions() {
+  return request("GET", "/api/v1/permissions");
+}
+
 // --- AI Providers ---
 
 export function listAiProviders(projectId) {

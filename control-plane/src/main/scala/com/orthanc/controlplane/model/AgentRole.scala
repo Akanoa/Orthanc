@@ -18,7 +18,7 @@ final case class AgentRoleEntity(
     updatedAt: Instant
 )
 
-/** API response model for a role (includes provider usage count and spawn targets). */
+/** API response model for a role (includes provider usage count, spawn targets, and permissions). */
 final case class AgentRoleResponse(
     id: UUID,
     project_id: UUID,
@@ -26,6 +26,7 @@ final case class AgentRoleResponse(
     default_context: Option[String],
     provider_count: Int,
     spawn_targets: List[AgentRoleSummary] = List.empty,
+    permissions: List[String] = List.empty,
     created_at: Instant,
     updated_at: Instant
 )
@@ -50,7 +51,8 @@ object AgentRoleSummary:
 final case class AddAgentRoleRequest(
     label: String,
     default_context: Option[String] = None,
-    spawn_target_ids: Option[List[UUID]] = None
+    spawn_target_ids: Option[List[UUID]] = None,
+    permission_ids: Option[List[String]] = None
 )
 
 object AddAgentRoleRequest:
@@ -62,10 +64,24 @@ object AddAgentRoleRequest:
 final case class UpdateAgentRoleRequest(
     label: Option[String] = None,
     default_context: Option[String] = None,
-    spawn_target_ids: Option[List[UUID]] = None
+    spawn_target_ids: Option[List[UUID]] = None,
+    permission_ids: Option[List[String]] = None
 )
 
 object UpdateAgentRoleRequest:
   given Encoder[UpdateAgentRoleRequest] = deriveEncoder
   given Decoder[UpdateAgentRoleRequest] = deriveDecoder
   given Schema[UpdateAgentRoleRequest] = Schema.derived
+
+/** API response model for a platform permission (from the global catalog). */
+final case class PlatformPermissionResponse(
+    id: String,
+    label: String,
+    description: String,
+    category: String
+)
+
+object PlatformPermissionResponse:
+  given Encoder[PlatformPermissionResponse] = deriveEncoder
+  given Decoder[PlatformPermissionResponse] = deriveDecoder
+  given Schema[PlatformPermissionResponse] = Schema.derived

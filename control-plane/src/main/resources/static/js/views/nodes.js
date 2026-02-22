@@ -6,6 +6,16 @@ import { navigate } from "../router.js";
 // Roles that can manage nodes (create tokens, unenroll)
 const MANAGE_NODE_ROLES = new Set(["OWNER", "ADMIN"]);
 
+const PERM_CATEGORY_COLORS = {
+  channel: { bg: "#dbeafe", fg: "#1e40af" },
+  git: { bg: "#dcfce7", fg: "#166534" },
+  file_io: { bg: "#fef3c7", fg: "#92400e" },
+  operational: { bg: "#f3e8ff", fg: "#6b21a8" },
+  spawn: { bg: "#ccfbf1", fg: "#115e59" },
+  authority: { bg: "#fee2e2", fg: "#991b1b" },
+  _default: { bg: "#f3f4f6", fg: "#374151" },
+};
+
 export async function renderNodes(app, params) {
   const tenantId = params.tenantId;
   const projectId = params.projectId;
@@ -153,6 +163,10 @@ export async function renderNodes(app, params) {
             <div id="spawnTargetsContainer" class="hidden" style="margin: 8px 0;">
               <label class="repo-form-label">Can Spawn <span style="font-weight:normal;color:#888;">(optional)</span></label>
               <div id="spawnTargetCheckboxes" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;"></div>
+            </div>
+            <div id="permissionsContainer" class="hidden" style="margin: 8px 0;">
+              <label class="repo-form-label">Permissions <span style="font-weight:normal;color:#888;">(optional)</span></label>
+              <div id="permissionCheckboxes" style="margin-top:4px;"></div>
             </div>
             <div class="repo-form-actions">
               <button id="saveRoleBtn" class="primary">Save Role</button>
@@ -942,6 +956,9 @@ async function loadAiProviders(app, tenantId, projectId) {
       setupCredentialActions(app, tenantId, projectId);
     }
 
+    // Fetch permission catalog for role rendering and forms
+    const permissionCatalog = await api.fetchPermissions().catch(() => []);
+
     // Load roles
     const roleListEl = app.querySelector("#role-list");
     const roleToggleEl = app.querySelector("#add-role-toggle");
@@ -951,14 +968,14 @@ async function loadAiProviders(app, tenantId, projectId) {
 
     if (canManage) {
       roleToggleEl.innerHTML = `<button id="showAddRoleBtn" class="primary small">+ Add Role</button>`;
-      setupRoleForm(app, tenantId, projectId, roles);
+      setupRoleForm(app, tenantId, projectId, roles, permissionCatalog);
     }
 
     if (roles.length === 0) {
       roleListEl.innerHTML = `<div class="empty-state"><p>No roles defined. Add roles to describe agent personas.</p></div>`;
     } else {
-      roleListEl.innerHTML = roles.map((r) => renderRoleCard(r, canManage)).join("");
-      setupRoleActions(app, tenantId, projectId, roles);
+      roleListEl.innerHTML = roles.map((r) => renderRoleCard(r, canManage, permissionCatalog)).join("");
+      setupRoleActions(app, tenantId, projectId, roles, permissionCatalog);
     }
 
     // Load providers
@@ -1166,7 +1183,7 @@ function clearCredentialForm(app) {
 
 // --- Role rendering & actions ---
 
-function renderRoleCard(r, canManage) {
+function renderRoleCard(r, canManage, permissionCatalog = []) {
   const contextPreview = r.default_context
     ? `<div class="role-context-preview" title="${escapeAttr(r.default_context)}">${escapeHtml(r.default_context)}</div>`
     : "";
@@ -1181,9 +1198,27 @@ function renderRoleCard(r, canManage) {
     : "";
   const spawnDataAttr = (r.spawn_targets || []).map(t => t.id).join(",");
 
+  // Permission badges
+  const permMap = new Map(permissionCatalog.map(p => [p.id, p]));
+  const perms = r.permissions || [];
+  const permBadges = perms.length > 0
+    ? `<div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:3px;align-items:center;">
+        <span style="font-size:11px;color:#888;">Permissions:</span>
+        ${perms.map(pid => {
+          const p = permMap.get(pid);
+          const cat = p ? p.category : "operational";
+          const colors = PERM_CATEGORY_COLORS[cat] || PERM_CATEGORY_COLORS._default;
+          const label = p ? p.label : pid;
+          const desc = p ? p.description : pid;
+          return `<span style="font-size:10px;padding:1px 6px;border-radius:4px;background:${colors.bg};color:${colors.fg};" title="${escapeAttr(desc)}">${escapeHtml(label)}</span>`;
+        }).join("")}
+      </div>`
+    : `<div style="margin-top:4px;font-size:11px;color:#aaa;">No permissions</div>`;
+  const permDataAttr = perms.join(",");
+
   const actions = canManage
     ? `
-      <button class="small edit-role-btn" data-role-id="${r.id}" data-label="${escapeAttr(r.label)}" data-context="${escapeAttr(r.default_context || "")}" data-spawn-targets="${spawnDataAttr}">Edit</button>
+      <button class="small edit-role-btn" data-role-id="${r.id}" data-label="${escapeAttr(r.label)}" data-context="${escapeAttr(r.default_context || "")}" data-spawn-targets="${spawnDataAttr}" data-permissions="${permDataAttr}">Edit</button>
       <button class="small danger remove-role-btn" data-role-id="${r.id}" data-label="${escapeAttr(r.label)}" data-provider-count="${r.provider_count}">Remove</button>
     `
     : "";
@@ -1198,6 +1233,7 @@ function renderRoleCard(r, canManage) {
           </div>
           ${contextPreview}
           ${spawnBadges}
+          ${permBadges}
         </div>
         <div class="repo-card-actions">${actions}</div>
       </div>
@@ -1227,7 +1263,51 @@ function getSelectedSpawnTargetIds(app) {
   return Array.from(app.querySelectorAll(".spawn-target-cb:checked")).map(cb => cb.value);
 }
 
-function setupRoleForm(app, tenantId, projectId, roles) {
+function populatePermissionCheckboxes(app, allPermissions, selectedIds = []) {
+  const container = app.querySelector("#permissionCheckboxes");
+  const wrapper = app.querySelector("#permissionsContainer");
+  if (!container || !wrapper) return;
+  if (!allPermissions || allPermissions.length === 0) {
+    wrapper.classList.add("hidden");
+    return;
+  }
+
+  wrapper.classList.remove("hidden");
+
+  // Group by category
+  const groups = {};
+  for (const p of allPermissions) {
+    if (!groups[p.category]) groups[p.category] = [];
+    groups[p.category].push(p);
+  }
+
+  const categoryOrder = ["channel", "git", "file_io", "operational", "spawn", "authority"];
+  const categoryLabels = { channel: "Channel", git: "Git", file_io: "File I/O", operational: "Operational", spawn: "Spawn", authority: "Authority" };
+
+  container.innerHTML = categoryOrder
+    .filter(cat => groups[cat])
+    .map(cat => {
+      const colors = PERM_CATEGORY_COLORS[cat] || PERM_CATEGORY_COLORS._default;
+      return `
+      <div style="margin-bottom:6px;">
+        <div style="font-size:11px;font-weight:600;color:${colors.fg};margin-bottom:2px;">${categoryLabels[cat] || cat}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:4px;">
+          ${groups[cat].map(p => `
+            <label style="display:inline-flex;align-items:center;gap:3px;font-size:11px;cursor:pointer;" title="${escapeAttr(p.description)}">
+              <input type="checkbox" class="perm-check" value="${p.id}" ${selectedIds.includes(p.id) ? "checked" : ""} />
+              ${escapeHtml(p.label)}
+            </label>
+          `).join("")}
+        </div>
+      </div>`;
+    }).join("");
+}
+
+function getSelectedPermissionIds(app) {
+  return Array.from(app.querySelectorAll(".perm-check:checked")).map(cb => cb.value);
+}
+
+function setupRoleForm(app, tenantId, projectId, roles, permissionCatalog = []) {
   const form = app.querySelector("#add-role-form");
   const showBtn = app.querySelector("#showAddRoleBtn");
   if (!showBtn) return;
@@ -1243,6 +1323,7 @@ function setupRoleForm(app, tenantId, projectId, roles) {
 
     clearRoleForm(app);
     populateSpawnTargetCheckboxes(app, roles, "");
+    populatePermissionCheckboxes(app, permissionCatalog, []);
     app.querySelector("#role-form-title").textContent = "Add Role";
     app.querySelector("#saveRoleBtn").textContent = "Save Role";
     form.classList.remove("hidden");
@@ -1282,11 +1363,14 @@ function setupRoleForm(app, tenantId, projectId, roles) {
         data.label = label;
         data.default_context = context || null;
         data.spawn_target_ids = spawnIds;
+        data.permission_ids = getSelectedPermissionIds(app);
         await api.updateAgentRole(projectId, editId, data);
       } else {
         const data = { label };
         if (context) data.default_context = context;
         if (spawnIds.length > 0) data.spawn_target_ids = spawnIds;
+        const permIds = getSelectedPermissionIds(app);
+        if (permIds.length > 0) data.permission_ids = permIds;
         await api.addAgentRole(projectId, data);
       }
       form.classList.add("hidden");
@@ -1299,7 +1383,7 @@ function setupRoleForm(app, tenantId, projectId, roles) {
   });
 }
 
-function setupRoleActions(app, tenantId, projectId, roles) {
+function setupRoleActions(app, tenantId, projectId, roles, permissionCatalog = []) {
   // Edit buttons
   app.querySelectorAll(".edit-role-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1316,6 +1400,9 @@ function setupRoleActions(app, tenantId, projectId, roles) {
       app.querySelectorAll(".spawn-target-cb").forEach(cb => {
         cb.checked = currentTargets.includes(cb.value);
       });
+      // Pre-select current permissions
+      const currentPerms = (btn.dataset.permissions || "").split(",").filter(Boolean);
+      populatePermissionCheckboxes(app, permissionCatalog, currentPerms);
       form.classList.remove("hidden");
       if (showBtn) showBtn.classList.add("hidden");
       app.querySelector("#roleLabelInput").focus();
@@ -1353,6 +1440,10 @@ function clearRoleForm(app) {
   if (spawnContainer) spawnContainer.classList.add("hidden");
   const spawnCheckboxes = app.querySelector("#spawnTargetCheckboxes");
   if (spawnCheckboxes) spawnCheckboxes.innerHTML = "";
+  const permContainer = app.querySelector("#permissionsContainer");
+  if (permContainer) permContainer.classList.add("hidden");
+  const permCheckboxes = app.querySelector("#permissionCheckboxes");
+  if (permCheckboxes) permCheckboxes.innerHTML = "";
 }
 
 // --- Provider rendering & actions ---

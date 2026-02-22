@@ -1114,6 +1114,163 @@ test.describe("Agent role CRUD via API", () => {
 });
 
 // ===========================================================================
+// Platform Permissions API
+// ===========================================================================
+
+test.describe("Platform permissions API", () => {
+  test("GET /api/v1/permissions returns all 28 platform permissions", async ({
+    page,
+    request,
+  }) => {
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+    const cookie = await getSessionCookie(page);
+    expect(cookie).toBeDefined();
+
+    const res = await request.get("/api/v1/permissions", {
+      headers: { Cookie: `session=${cookie}` },
+    });
+    expect(res.ok()).toBeTruthy();
+    const perms = await res.json();
+
+    expect(perms.length).toBe(28);
+    // Verify structure
+    expect(perms[0].id).toBeDefined();
+    expect(perms[0].label).toBeDefined();
+    expect(perms[0].description).toBeDefined();
+    expect(perms[0].category).toBeDefined();
+
+    // Verify known categories
+    const categories = new Set(perms.map((p: any) => p.category));
+    expect(categories).toEqual(
+      new Set(["channel", "git", "file_io", "operational", "spawn", "authority"]),
+    );
+
+    // Verify a known permission exists
+    const gitCommit = perms.find((p: any) => p.id === "git_commit");
+    expect(gitCommit).toBeDefined();
+    expect(gitCommit.label).toBe("Git Commit");
+    expect(gitCommit.category).toBe("git");
+
+    await cleanup(cdpSession, authenticatorId);
+  });
+
+  test("seeded roles include expected default permissions", async ({
+    page,
+    request,
+  }) => {
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+    const cookie = await getSessionCookie(page);
+    expect(cookie).toBeDefined();
+
+    const tenantId = await createTenantViaApi(request, cookie!, "Perm Seed Org");
+    const projectId = await createProjectViaApi(request, cookie!, tenantId, "Perm Seed Project");
+
+    const rolesRes = await request.get(
+      `/api/v1/projects/${projectId}/agent-roles`,
+      { headers: { Cookie: `session=${cookie}` } },
+    );
+    expect(rolesRes.ok()).toBeTruthy();
+    const roles = await rolesRes.json();
+
+    // 5 seeded roles
+    expect(roles.length).toBe(5);
+
+    // Each seeded role should have permissions
+    const analyst = roles.find((r: any) => r.label === "Analyst");
+    expect(analyst).toBeDefined();
+    expect(analyst.permissions.length).toBeGreaterThan(0);
+    expect(analyst.permissions).toContain("internet_search");
+    expect(analyst.permissions).toContain("spawn_architect");
+
+    const architect = roles.find((r: any) => r.label === "Architect");
+    expect(architect).toBeDefined();
+    expect(architect.permissions).toContain("git_commit");
+    expect(architect.permissions).toContain("approve_design");
+
+    const developer = roles.find((r: any) => r.label === "Developer");
+    expect(developer).toBeDefined();
+    expect(developer.permissions).toContain("git_commit");
+    expect(developer.permissions).toContain("request_tools");
+
+    await cleanup(cdpSession, authenticatorId);
+  });
+
+  test("create role with permission_ids, verify in response", async ({
+    page,
+    request,
+  }) => {
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+    const cookie = await getSessionCookie(page);
+    expect(cookie).toBeDefined();
+
+    const tenantId = await createTenantViaApi(request, cookie!, "Perm Assign Org");
+    const projectId = await createProjectViaApi(request, cookie!, tenantId, "Perm Assign Project");
+
+    // Create role with specific permissions
+    const res = await request.post(
+      `/api/v1/projects/${projectId}/agent-roles`,
+      {
+        headers: { Cookie: `session=${cookie}` },
+        data: {
+          label: "custom-role",
+          permission_ids: ["git_commit", "git_read", "file_write"],
+        },
+      },
+    );
+    expect(res.status()).toBe(201);
+    const body = await res.json();
+    expect(body.permissions).toBeDefined();
+    expect(body.permissions.sort()).toEqual(["file_write", "git_commit", "git_read"]);
+
+    // Verify permissions persist on list
+    const listRes = await request.get(
+      `/api/v1/projects/${projectId}/agent-roles`,
+      { headers: { Cookie: `session=${cookie}` } },
+    );
+    const roles = await listRes.json();
+    const customRole = roles.find((r: any) => r.label === "custom-role");
+    expect(customRole.permissions.sort()).toEqual(["file_write", "git_commit", "git_read"]);
+
+    // Update permissions (replace-all)
+    const updateRes = await request.put(
+      `/api/v1/projects/${projectId}/agent-roles/${body.id}`,
+      {
+        headers: { Cookie: `session=${cookie}` },
+        data: { permission_ids: ["ai_complete"] },
+      },
+    );
+    expect(updateRes.ok()).toBeTruthy();
+    const updated = await updateRes.json();
+    expect(updated.permissions).toEqual(["ai_complete"]);
+
+    await cleanup(cdpSession, authenticatorId);
+  });
+
+  test("invalid permission_id returns 400", async ({ page, request }) => {
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+    const cookie = await getSessionCookie(page);
+    expect(cookie).toBeDefined();
+
+    const tenantId = await createTenantViaApi(request, cookie!, "Perm Bad ID Org");
+    const projectId = await createProjectViaApi(request, cookie!, tenantId, "Perm Bad ID Project");
+
+    const res = await request.post(
+      `/api/v1/projects/${projectId}/agent-roles`,
+      {
+        headers: { Cookie: `session=${cookie}` },
+        data: {
+          label: "bad-perm-role",
+          permission_ids: ["git_commit", "totally_fake_permission"],
+        },
+      },
+    );
+    expect(res.status()).toBe(400);
+
+    await cleanup(cdpSession, authenticatorId);
+  });
+});
+
+// ===========================================================================
 // Role assignment via provider add/update
 // ===========================================================================
 

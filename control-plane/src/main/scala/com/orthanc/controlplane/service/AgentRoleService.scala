@@ -57,6 +57,22 @@ class AgentRoleService(
         agentRoleRepository.findSpawnTargetsByRoleId(roleId)
         Right(agentRoleRepository.findSpawnTargetsByRoleId(roleId))
 
+  /** Validate permission IDs exist in platform catalog, insert associations. */
+  private def validateAndInsertPermissions(
+      roleId: UUID,
+      permissionIds: List[String]
+  )(implicit session: DBSession): Either[String, List[String]] =
+    if permissionIds.isEmpty then Right(List.empty)
+    else
+      val validIds = agentRoleRepository.validatePermissionIds(permissionIds)
+      val invalidIds = permissionIds.filterNot(validIds.contains)
+      if invalidIds.nonEmpty then
+        Left(s"Invalid permission IDs: ${invalidIds.mkString(", ")}")
+      else
+        for pid <- permissionIds do
+          agentRoleRepository.insertRolePermission(roleId, pid)
+        Right(agentRoleRepository.findPermissionsByRoleId(roleId))
+
   def addRole(
       accountId: UUID,
       projectId: UUID,
@@ -64,6 +80,7 @@ class AgentRoleService(
       label: String,
       defaultContext: Option[String],
       spawnTargetIds: Option[List[UUID]],
+      permissionIds: Option[List[String]] = None,
       hasManageAnyProject: Boolean
   ): Either[String, AgentRoleResponse] =
     for
@@ -88,23 +105,33 @@ class AgentRoleService(
                 spawnResult match
                   case Left(err) => Left(err)
                   case Right(targets) =>
-                    auditRepository.insert(
-                      accountId, Some(tenantId),
-                      AuditAction.ProjectUpdated.value,
-                      ResourceType.Project.value,
-                      projectId,
-                      Some(Json.obj("action" -> "agent_role_added".asJson, "label" -> label.trim.asJson).noSpaces)
-                    )
-                    Right(AgentRoleResponse(
-                      id = entity.id,
-                      project_id = entity.projectId,
-                      label = entity.label,
-                      default_context = entity.defaultContext,
-                      provider_count = 0,
-                      spawn_targets = targets,
-                      created_at = entity.createdAt,
-                      updated_at = entity.updatedAt
-                    ))
+                    // Insert permissions if provided
+                    val permResult = permissionIds match
+                      case Some(ids) if ids.nonEmpty =>
+                        validateAndInsertPermissions(entity.id, ids)
+                      case _ => Right(List.empty[String])
+
+                    permResult match
+                      case Left(err) => Left(err)
+                      case Right(perms) =>
+                        auditRepository.insert(
+                          accountId, Some(tenantId),
+                          AuditAction.ProjectUpdated.value,
+                          ResourceType.Project.value,
+                          projectId,
+                          Some(Json.obj("action" -> "agent_role_added".asJson, "label" -> label.trim.asJson).noSpaces)
+                        )
+                        Right(AgentRoleResponse(
+                          id = entity.id,
+                          project_id = entity.projectId,
+                          label = entity.label,
+                          default_context = entity.defaultContext,
+                          provider_count = 0,
+                          spawn_targets = targets,
+                          permissions = perms,
+                          created_at = entity.createdAt,
+                          updated_at = entity.updatedAt
+                        ))
       }
     yield result
 
@@ -120,6 +147,7 @@ class AgentRoleService(
           val entities = agentRoleRepository.findByProjectId(projectId)
           val roleIds = entities.map(_.id)
           val spawnTargetsMap = agentRoleRepository.findSpawnTargetsByRoleIds(roleIds)
+          val permissionsMap = agentRoleRepository.findPermissionsByRoleIds(roleIds)
           Right(entities.map { e =>
             val count = agentRoleRepository.countProvidersByRoleId(e.id)
             AgentRoleResponse(
@@ -129,6 +157,7 @@ class AgentRoleService(
               default_context = e.defaultContext,
               provider_count = count,
               spawn_targets = spawnTargetsMap.getOrElse(e.id, List.empty),
+              permissions = permissionsMap.getOrElse(e.id, List.empty),
               created_at = e.createdAt,
               updated_at = e.updatedAt
             )
@@ -143,6 +172,7 @@ class AgentRoleService(
       label: Option[String],
       defaultContext: Option[String],
       spawnTargetIds: Option[List[UUID]],
+      permissionIds: Option[List[String]] = None,
       hasManageAnyProject: Boolean
   ): Either[String, AgentRoleResponse] =
     for
@@ -188,28 +218,41 @@ class AgentRoleService(
                     spawnResult match
                       case Left(err) => Left(err)
                       case Right(targets) =>
-                        auditRepository.insert(
-                          accountId, Some(tenantId),
-                          AuditAction.ProjectUpdated.value,
-                          ResourceType.Project.value,
-                          projectId,
-                          Some(Json.obj(
-                            "action" -> "agent_role_updated".asJson,
-                            "label" -> newLabel.asJson,
-                            "role_id" -> roleId.toString.asJson
-                          ).noSpaces)
-                        )
+                        // Update permissions if provided (delete+re-insert)
+                        val permResult = permissionIds match
+                          case Some(ids) =>
+                            agentRoleRepository.deleteRolePermissions(roleId)
+                            if ids.nonEmpty then validateAndInsertPermissions(roleId, ids)
+                            else Right(List.empty[String])
+                          case None =>
+                            Right(agentRoleRepository.findPermissionsByRoleId(roleId))
 
-                        val updated = agentRoleRepository.findById(roleId)
-                        val count = agentRoleRepository.countProvidersByRoleId(roleId)
-                        updated match
-                          case Some(e) => Right(AgentRoleResponse(
-                            id = e.id, project_id = e.projectId, label = e.label,
-                            default_context = e.defaultContext, provider_count = count,
-                            spawn_targets = targets,
-                            created_at = e.createdAt, updated_at = e.updatedAt
-                          ))
-                          case None => Left("Role not found after update")
+                        permResult match
+                          case Left(err) => Left(err)
+                          case Right(perms) =>
+                            auditRepository.insert(
+                              accountId, Some(tenantId),
+                              AuditAction.ProjectUpdated.value,
+                              ResourceType.Project.value,
+                              projectId,
+                              Some(Json.obj(
+                                "action" -> "agent_role_updated".asJson,
+                                "label" -> newLabel.asJson,
+                                "role_id" -> roleId.toString.asJson
+                              ).noSpaces)
+                            )
+
+                            val updated = agentRoleRepository.findById(roleId)
+                            val count = agentRoleRepository.countProvidersByRoleId(roleId)
+                            updated match
+                              case Some(e) => Right(AgentRoleResponse(
+                                id = e.id, project_id = e.projectId, label = e.label,
+                                default_context = e.defaultContext, provider_count = count,
+                                spawn_targets = targets,
+                                permissions = perms,
+                                created_at = e.createdAt, updated_at = e.updatedAt
+                              ))
+                              case None => Left("Role not found after update")
       }
     yield result
 
@@ -272,6 +315,14 @@ class AgentRoleService(
               agentRoleRepository.insertSpawnPermission(sourceId, targetId)
             case _ =>
               logger.warn("Seeding: cannot resolve spawn permission {} → {} in project {}", seed.label, targetLabel, projectId)
+
+        // Insert default role permissions
+        for seed <- seeds; permId <- seed.defaultPermissionIds do
+          labelToId.get(seed.label) match
+            case Some(roleId) =>
+              agentRoleRepository.insertRolePermission(roleId, permId)
+            case None =>
+              logger.warn("Seeding: cannot resolve role '{}' for permission '{}' in project {}", seed.label, permId, projectId)
       }
       logger.info("Seeded {} default roles for project {}", RoleSeedDefinitions.roles.size, projectId)
     catch

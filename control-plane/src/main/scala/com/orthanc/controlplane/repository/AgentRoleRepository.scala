@@ -1,6 +1,6 @@
 package com.orthanc.controlplane.repository
 
-import com.orthanc.controlplane.model.{AgentRoleEntity, AgentRoleSummary}
+import com.orthanc.controlplane.model.{AgentRoleEntity, AgentRoleSummary, PlatformPermissionResponse}
 import scalikejdbc.*
 
 import java.time.Instant
@@ -224,6 +224,78 @@ class AgentRoleRepository:
             WHERE project_id = ${projectId.toString}::uuid
               AND id IN (${SQLSyntax.createUnsafely(ids)})"""
         .map(rs => UUID.fromString(rs.string("id")))
+        .list
+        .apply()
+        .toSet
+
+  // --- Platform permission catalog & role-permission CRUD ---
+
+  /** Fetch all platform permissions (global catalog). */
+  def findAllPermissions()(implicit session: DBSession): List[PlatformPermissionResponse] =
+    sql"""SELECT id, label, description, category
+          FROM platform_permissions
+          ORDER BY category, id"""
+      .map(rs => PlatformPermissionResponse(
+        id = rs.string("id"),
+        label = rs.string("label"),
+        description = rs.string("description"),
+        category = rs.string("category")
+      ))
+      .list
+      .apply()
+
+  /** Fetch permission IDs assigned to a single role. */
+  def findPermissionsByRoleId(roleId: UUID)(implicit session: DBSession): List[String] =
+    sql"""SELECT permission_id
+          FROM project_agent_role_permissions
+          WHERE role_id = ${roleId.toString}::uuid
+          ORDER BY permission_id"""
+      .map(rs => rs.string("permission_id"))
+      .list
+      .apply()
+
+  /** Batch query: fetch permission IDs for multiple roles in a single query. */
+  def findPermissionsByRoleIds(roleIds: List[UUID])(implicit session: DBSession): Map[UUID, List[String]] =
+    if roleIds.isEmpty then Map.empty
+    else
+      val ids = roleIds.map(id => s"'$id'").mkString(",")
+      sql"""SELECT role_id, permission_id
+            FROM project_agent_role_permissions
+            WHERE role_id IN (${SQLSyntax.createUnsafely(ids)})
+            ORDER BY permission_id"""
+        .map(rs => (
+          UUID.fromString(rs.string("role_id")),
+          rs.string("permission_id")
+        ))
+        .list
+        .apply()
+        .groupMap(_._1)(_._2)
+
+  /** Insert a single role-permission association. */
+  def insertRolePermission(roleId: UUID, permissionId: String)(implicit session: DBSession): Unit =
+    sql"""INSERT INTO project_agent_role_permissions (role_id, permission_id)
+          VALUES (${roleId.toString}::uuid, $permissionId)
+          ON CONFLICT DO NOTHING"""
+      .update
+      .apply()
+
+  /** Delete all permission associations for a role. */
+  def deleteRolePermissions(roleId: UUID)(implicit session: DBSession): Int =
+    sql"""DELETE FROM project_agent_role_permissions
+          WHERE role_id = ${roleId.toString}::uuid"""
+      .update
+      .apply()
+
+  /** Validate that all given permission IDs exist in the platform catalog.
+    * Returns the set of valid IDs found.
+    */
+  def validatePermissionIds(permissionIds: List[String])(implicit session: DBSession): Set[String] =
+    if permissionIds.isEmpty then Set.empty
+    else
+      val placeholders = permissionIds.map(_ => "?").mkString(",")
+      sql"""SELECT id FROM platform_permissions
+            WHERE id IN (${SQLSyntax.createUnsafely(permissionIds.map(id => s"'$id'").mkString(","))})"""
+        .map(rs => rs.string("id"))
         .list
         .apply()
         .toSet
