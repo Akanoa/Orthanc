@@ -3,7 +3,6 @@ package com.orthanc.controlplane.api
 import com.orthanc.controlplane.auth.{AuthorizationService, SessionManager}
 import com.orthanc.controlplane.model.{
   AddAiProviderRequest,
-  AiProviderListModelsResponse,
   AiProviderResponse,
   AiProviderTestConnectionResponse,
   ErrorResponse,
@@ -254,50 +253,12 @@ class AiProviderEndpoints(
       )
     )
 
-  // --- POST /api/v1/projects/{project_id}/ai-providers/{provider_id}/models ---
-
-  val listModelsEndpoint =
-    base.post
-      .in("api" / "v1" / "projects")
-      .in(path[UUID]("project_id") / "ai-providers" / path[UUID]("provider_id") / "models")
-      .out(jsonBody[AiProviderListModelsResponse])
-      .summary("List available models from an AI provider")
-      .description(
-        "Fetches the list of available models from the AI provider using the linked " +
-        "credential's API key. Returns an empty list on failure."
-      )
-      .tag("AI Providers")
-
-  val listModelsRoute: Route =
-    PekkoHttpServerInterpreter().toRoute(
-      listModelsEndpoint.serverLogic(ctx =>
-        (projectId, providerId) =>
-          Future {
-            for
-              project <- projectService
-                .getProjectForAuth(projectId)
-                .left
-                .map(_ => ErrorResponse(404, "Not Found", "Project not found"))
-              _ <- authorizationService
-                .requireMembership(ctx.accountId, project.tenantId)
-                .left
-                .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
-              result <- aiProviderService
-                .listModels(projectId, providerId, project.tenantId)
-                .left
-                .map(msg => ErrorResponse(404, "Not Found", msg))
-            yield result
-          }
-      )
-    )
-
   val endpoints: List[AnyEndpoint] = List(
     addProviderEndpoint.endpoint,
     listProvidersEndpoint.endpoint,
     updateProviderEndpoint.endpoint,
     deleteProviderEndpoint.endpoint,
-    testConnectionEndpoint.endpoint,
-    listModelsEndpoint.endpoint
+    testConnectionEndpoint.endpoint
   )
 
   val routes: List[Route] = List(
@@ -305,6 +266,5 @@ class AiProviderEndpoints(
     listProvidersRoute,
     updateProviderRoute,
     deleteProviderRoute,
-    testConnectionRoute,
-    listModelsRoute
+    testConnectionRoute
   )

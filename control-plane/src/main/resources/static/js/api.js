@@ -168,10 +168,6 @@ export function testAiProviderConnection(projectId, providerId) {
   return request("POST", `/api/v1/projects/${projectId}/ai-providers/${providerId}/test-connection`);
 }
 
-export function fetchAiProviderModels(projectId, providerId) {
-  return request("POST", `/api/v1/projects/${projectId}/ai-providers/${providerId}/models`);
-}
-
 export function logout() {
   return request("POST", "/session/logout");
 }

@@ -5,7 +5,6 @@ import com.orthanc.controlplane.model.{
   AiProviderResponse,
   AiProviderWithCredential,
   AiProviderTestConnectionResponse,
-  AiProviderListModelsResponse,
   AuditAction,
   ResourceType
 }
@@ -269,24 +268,3 @@ class AiProviderService(
                   ))
     }
 
-  def listModels(
-      projectId: UUID,
-      providerId: UUID,
-      tenantId: UUID
-  ): Either[String, AiProviderListModelsResponse] =
-    DB.readOnly { implicit session =>
-      projectRepository.findById(projectId) match
-        case None => Left("Project not found")
-        case Some(project) if project.tenantId != tenantId => Left("Project not found")
-        case Some(_) =>
-          aiProviderRepository.findById(providerId) match
-            case None => Left("AI provider not found")
-            case Some(pwc) if pwc.provider.projectId != projectId => Left("AI provider not found")
-            case Some(pwc) =>
-              aiCredentialRepository.findById(pwc.provider.credentialId) match
-                case None => Left("Linked credential not found")
-                case Some(credRow) =>
-                  val (_, _, models) =
-                    aiModelQuery.queryProviderModels(credRow.entity.endpointUrl, credRow.encryptedApiKey, credRow.entity.providerType)
-                  Right(AiProviderListModelsResponse(models = models))
-    }

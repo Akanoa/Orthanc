@@ -339,27 +339,6 @@ class AiProviderServiceSpec extends PostgresSpec:
     }
   }
 
-  // --- Model listing tests ---
-
-  "AiProviderService.listModels" should {
-    "return empty list for unreachable provider" in {
-      val (accountId, tenantId, projectId) = setupProject()
-      val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://192.0.2.1:11434")
-      val added = service.addProvider(accountId, projectId, tenantId, "No Models", credId, None, hasManageAnyProject = false).toOption.get
-
-      val result = service.listModels(projectId, added.id, tenantId)
-      result.isRight shouldBe true
-      result.toOption.get.models shouldBe empty
-    }
-
-    "return error for non-existent provider" in {
-      val (_, tenantId, projectId) = setupProject()
-      val result = service.listModels(projectId, UUID.randomUUID(), tenantId)
-      result.isLeft shouldBe true
-      result.left.toOption.get should include("not found")
-    }
-  }
-
   // --- Provider type tests via different credentials ---
 
   "AiProviderService with different credential types" should {

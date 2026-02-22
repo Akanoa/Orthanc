@@ -1050,7 +1050,6 @@ function renderAiCard(p, canManage) {
     ? `
       <button class="small edit-ai-btn" data-ai-id="${p.id}" data-label="${escapeAttr(p.label)}" data-credential-id="${escapeAttr(p.credential_id)}" data-model="${escapeAttr(p.default_model || "")}">Edit</button>
       <button class="small test-ai-btn" data-ai-id="${p.id}" title="Test connection">Test</button>
-      <button class="small fetch-models-btn" data-ai-id="${p.id}" title="Fetch available models">Models</button>
       <button class="small danger remove-ai-btn" data-ai-id="${p.id}" data-label="${escapeAttr(p.label)}">Remove</button>
     `
     : "";
@@ -1069,7 +1068,6 @@ function renderAiCard(p, canManage) {
         <div class="repo-card-actions">${actions}</div>
       </div>
       <div class="repo-card-msg" data-ai-msg-for="${p.id}"></div>
-      <div class="ai-model-select hidden" data-ai-model-for="${p.id}"></div>
     </div>
   `;
 }
@@ -1249,56 +1247,6 @@ function setupAiActions(app, tenantId, projectId) {
         msgEl.textContent = "";
         msgEl.className = "repo-card-msg";
       }, 5000);
-    });
-  });
-
-  // Fetch models buttons
-  app.querySelectorAll(".fetch-models-btn").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const aiId = btn.dataset.aiId;
-      const msgEl = app.querySelector(`[data-ai-msg-for="${aiId}"]`);
-      const selectEl = app.querySelector(`[data-ai-model-for="${aiId}"]`);
-      msgEl.textContent = "Fetching models...";
-      msgEl.className = "repo-card-msg";
-      try {
-        const result = await api.fetchAiProviderModels(projectId, aiId);
-        if (result.models && result.models.length > 0) {
-          msgEl.textContent = "";
-          msgEl.className = "repo-card-msg";
-          const currentModel = btn.closest(".repo-card").querySelector(".repo-card-cred")?.textContent?.match(/Model: (.+)/)?.[1] || "";
-          selectEl.innerHTML = `
-            <select class="ai-model-dropdown" data-ai-id="${aiId}">
-              <option value="">-- Select a model --</option>
-              ${result.models.map((m) => `<option value="${escapeAttr(m)}" ${m === currentModel ? "selected" : ""}>${escapeHtml(m)}</option>`).join("")}
-            </select>
-          `;
-          selectEl.classList.remove("hidden");
-          selectEl.querySelector("select").addEventListener("change", async (e) => {
-            const model = e.target.value;
-            try {
-              await api.updateAiProvider(projectId, aiId, { default_model: model || null });
-              await loadAiProviders(app, tenantId, projectId);
-            } catch (err) {
-              msgEl.textContent = err.message;
-              msgEl.className = "repo-card-msg error";
-            }
-          });
-        } else {
-          msgEl.textContent = "No models available — pull a model on the provider first.";
-          msgEl.className = "repo-card-msg error";
-          setTimeout(() => {
-            msgEl.textContent = "";
-            msgEl.className = "repo-card-msg";
-          }, 5000);
-        }
-      } catch (e) {
-        msgEl.textContent = e.message;
-        msgEl.className = "repo-card-msg error";
-        setTimeout(() => {
-          msgEl.textContent = "";
-          msgEl.className = "repo-card-msg";
-        }, 5000);
-      }
     });
   });
 
