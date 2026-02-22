@@ -23,7 +23,7 @@ export async function renderNodes(app, params) {
   app.innerHTML = `
     <div class="toolbar">
       <div>
-        <button id="backBtn">&larr; Back to projects</button>
+        <button id="backBtn">&larr; Back to chat</button>
       </div>
       <div id="project-header"><h1>Enrolled Nodes</h1></div>
       <div></div>
@@ -262,7 +262,7 @@ export async function renderNodes(app, params) {
   `;
 
   app.querySelector("#backBtn").addEventListener("click", () => {
-    navigate(`#/tenants/${tenantId}/projects`);
+    navigate(`#/tenants/${tenantId}/projects/${projectId}`);
   });
 
   await Promise.all([

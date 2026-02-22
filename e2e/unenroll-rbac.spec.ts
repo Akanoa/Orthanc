@@ -128,7 +128,7 @@ test.describe("Unenroll RBAC: regular member cannot unenroll a node", () => {
 
     // Step 4: Owner verifies unenroll button IS visible for them
     await test.step("Owner sees unenroll button", async () => {
-      await page.goto(`/#/tenants/${tenantId!}/projects/${projectId!}`);
+      await page.goto(`/#/tenants/${tenantId!}/projects/${projectId!}/settings`);
       // Wait for data load to finish (section count means setupSectionCollapse has run)
       await expect(
         page.locator('.section[data-section="nodes"] .section-count'),
@@ -189,7 +189,7 @@ test.describe("Unenroll RBAC: regular member cannot unenroll a node", () => {
       "Member sees node but no unenroll button and no create token button",
       async () => {
         await memberPage.goto(
-          `/#/tenants/${tenantId!}/projects/${projectId!}`,
+          `/#/tenants/${tenantId!}/projects/${projectId!}/settings`,
         );
         // Wait for data load to finish (section count means setupSectionCollapse has run)
         await expect(

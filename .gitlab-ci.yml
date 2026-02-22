@@ -227,6 +227,91 @@ e2e:webauthn:
         - e2e/**/*
 
 # ---------------------------------------------------------------------------
+# E2E: Chat UI (Playwright — mock data layer, no backend needed)
+# ---------------------------------------------------------------------------
+
+e2e:chat:
+  stage: e2e
+  image: $CI_REGISTRY_IMAGE/e2e:latest
+  needs:
+    - job: build-e2e-image
+      optional: true
+  services:
+    - name: postgres:16-alpine
+      alias: postgres
+  variables:
+    SBT_VERSION: "1.10.7"
+    COURSIER_CACHE: $CI_PROJECT_DIR/.cache/coursier
+    SBT_OPTS: "-Dsbt.global.base=$CI_PROJECT_DIR/.cache/sbt -Dsbt.ivy.home=$CI_PROJECT_DIR/.cache/ivy2"
+    FF_NETWORK_PER_BUILD: "true"
+    POSTGRES_DB: orthanc
+    POSTGRES_USER: orthanc
+    POSTGRES_PASSWORD: orthanc
+    POSTGRESQL_ADDON_HOST: postgres
+    POSTGRESQL_ADDON_PORT: "5432"
+    POSTGRESQL_ADDON_DB: orthanc
+    POSTGRESQL_ADDON_USER: orthanc
+    POSTGRESQL_ADDON_PASSWORD: orthanc
+    ORTHANC_WEBAUTHN_RP_ID: localhost
+  cache:
+    - key: sbt-deps
+      paths:
+        - .cache/coursier
+        - .cache/sbt
+        - .cache/ivy2
+        - control-plane/target
+        - control-plane/project/target
+    - key: e2e-node-modules
+      paths:
+        - e2e/node_modules
+  before_script:
+    - cd e2e && npm install && cd ..
+  script:
+    - (cd control-plane && sbt compile)
+    - |
+      echo "Waiting for PostgreSQL..."
+      for i in $(seq 1 60); do
+        if pg_isready -h postgres -p 5432 -U orthanc > /dev/null 2>&1; then
+          echo "PostgreSQL is ready (after ${i}s)"
+          break
+        fi
+        if [ "$i" -eq 60 ]; then
+          echo "ERROR: PostgreSQL did not start within 60s"
+          exit 1
+        fi
+        sleep 1
+      done
+    - (cd control-plane && sbt "runMain com.orthanc.controlplane.service.GenerateCa")
+    - export ORTHANC_ENCRYPTION_KEY="$(openssl rand -base64 32)"
+    - (cd control-plane && sbt run) &
+    - |
+      echo "Waiting for control-plane to start..."
+      for i in $(seq 1 120); do
+        if curl -sf http://localhost:8080/health > /dev/null 2>&1; then
+          echo "Control-plane is ready (after ${i}s)"
+          break
+        fi
+        if [ "$i" -eq 120 ]; then
+          echo "ERROR: Control-plane did not start within 120s"
+          exit 1
+        fi
+        sleep 1
+      done
+    - (cd e2e && npx playwright test chat.spec.ts)
+  after_script:
+    - kill $(jobs -p) 2>/dev/null || true
+  artifacts:
+    when: on_failure
+    paths:
+      - e2e/test-results/
+      - e2e/playwright-report/
+    expire_in: 7 days
+  rules:
+    - changes:
+        - control-plane/**/*
+        - e2e/**/*
+
+# ---------------------------------------------------------------------------
 # E2E: Node agent enrollment (Playwright + Rust agent binary)
 # ---------------------------------------------------------------------------
 
