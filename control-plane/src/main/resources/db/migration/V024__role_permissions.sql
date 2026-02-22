@@ -16,7 +16,7 @@ CREATE TABLE project_agent_role_permissions (
 CREATE INDEX idx_role_permissions_role ON project_agent_role_permissions(role_id);
 CREATE INDEX idx_role_permissions_perm ON project_agent_role_permissions(permission_id);
 
--- Seed the 28 platform permissions
+-- Seed the 30 platform permissions
 INSERT INTO platform_permissions (id, label, description, category) VALUES
 -- Channel permissions
 ('send_order',              'Send Order',              'Send task orders to subordinate or peer agents',              'channel'),
@@ -29,7 +29,9 @@ INSERT INTO platform_permissions (id, label, description, category) VALUES
 ('merge_feature',           'Merge Feature',           'Merge feature branches into integration branches',          'git'),
 ('request_protected_merge', 'Request Protected Merge', 'Request human approval for protected branch merges',        'git'),
 -- File I/O permissions
+('file_read',               'File Read',               'Read files within the task scoped workspace',                'file_io'),
 ('file_write',              'File Write',              'Write files within the task scoped workspace',               'file_io'),
+('file_permission',         'File Permission',         'Modify file permissions within the task scoped workspace',   'file_io'),
 -- Operational permissions
 ('ai_complete',             'AI Completion',           'Call AI providers for text completion and reasoning',        'operational'),
 ('shell_exec',              'Shell Execute',           'Execute shell commands in sandboxed environments',           'operational'),

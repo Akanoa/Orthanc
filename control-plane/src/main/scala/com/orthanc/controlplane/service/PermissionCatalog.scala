@@ -22,7 +22,9 @@ object PermissionCatalog:
   val RequestProtectedMerge: PermissionDef = PermissionDef("request_protected_merge", "Request Protected Merge", "Request human approval for protected branch merges", "git")
 
   // File I/O permissions
+  val FileRead: PermissionDef           = PermissionDef("file_read", "File Read", "Read files within the task scoped workspace", "file_io")
   val FileWrite: PermissionDef          = PermissionDef("file_write", "File Write", "Write files within the task scoped workspace", "file_io")
+  val FilePermission: PermissionDef     = PermissionDef("file_permission", "File Permission", "Modify file permissions within the task scoped workspace", "file_io")
 
   // Operational permissions
   val AiComplete: PermissionDef         = PermissionDef("ai_complete", "AI Completion", "Call AI providers for text completion and reasoning", "operational")
@@ -49,11 +51,11 @@ object PermissionCatalog:
   val ApproveUxReview: PermissionDef    = PermissionDef("approve_ux_review", "Approve UX Review", "Authority to approve UX design feedback", "authority")
   val ApproveSecurityReview: PermissionDef = PermissionDef("approve_security_review", "Approve Security Review", "Authority to approve security review findings", "authority")
 
-  /** All 28 platform permissions. */
+  /** All 30 platform permissions. */
   val all: List[PermissionDef] = List(
     SendOrder, SendPeerMessage, SendResponse,
     GitCommit, GitRead, CreateBranch, MergeFeature, RequestProtectedMerge,
-    FileWrite,
+    FileRead, FileWrite, FilePermission,
     AiComplete, ShellExec, SpawnChild, InternetSearch, PresentDesign, Escalate, RequestTools, TaskComplete,
     SpawnArchitect, SpawnDesigner, SpawnMergeMaster, SpawnDeveloper,
     InitiateAnalysis, RefineScope, ApproveDesign, AssignTask, ApproveMerge, ApproveUxReview, ApproveSecurityReview
@@ -88,6 +90,7 @@ object PermissionCatalog:
     "Developer" -> List(
       SendResponse.id, Escalate.id,
       GitCommit.id, CreateBranch.id,
+      FileRead.id, FileWrite.id,
       RequestTools.id
     )
   )

@@ -1132,7 +1132,7 @@ test.describe("Platform permissions API", () => {
     expect(res.ok()).toBeTruthy();
     const perms = await res.json();
 
-    expect(perms.length).toBe(28);
+    expect(perms.length).toBe(30);
     // Verify structure
     expect(perms[0].id).toBeDefined();
     expect(perms[0].label).toBeDefined();
