@@ -150,6 +150,10 @@ export async function renderNodes(app, params) {
               <label class="repo-form-label" for="roleContextInput">Default Context <span style="font-weight:normal;color:#888;">(optional)</span></label>
               <textarea id="roleContextInput" placeholder="Describe the agent's persona and purpose..." rows="3" maxlength="5000" style="width:100%;resize:vertical;padding:8px;box-sizing:border-box;"></textarea>
             </div>
+            <div id="spawnTargetsContainer" class="hidden" style="margin: 8px 0;">
+              <label class="repo-form-label">Can Spawn <span style="font-weight:normal;color:#888;">(optional)</span></label>
+              <div id="spawnTargetCheckboxes" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;"></div>
+            </div>
             <div class="repo-form-actions">
               <button id="saveRoleBtn" class="primary">Save Role</button>
               <button id="cancelRoleBtn">Cancel</button>
@@ -946,14 +950,14 @@ async function loadAiProviders(app, tenantId, projectId) {
 
     if (canManage) {
       roleToggleEl.innerHTML = `<button id="showAddRoleBtn" class="primary small">+ Add Role</button>`;
-      setupRoleForm(app, tenantId, projectId);
+      setupRoleForm(app, tenantId, projectId, roles);
     }
 
     if (roles.length === 0) {
       roleListEl.innerHTML = `<div class="empty-state"><p>No roles defined. Add roles to describe agent personas.</p></div>`;
     } else {
       roleListEl.innerHTML = roles.map((r) => renderRoleCard(r, canManage)).join("");
-      setupRoleActions(app, tenantId, projectId);
+      setupRoleActions(app, tenantId, projectId, roles);
     }
 
     // Load providers
@@ -1162,10 +1166,17 @@ function renderRoleCard(r, canManage) {
   const providerInfo = r.provider_count > 0
     ? `${r.provider_count} provider${r.provider_count > 1 ? "s" : ""}`
     : "No providers";
+  const spawnBadges = (r.spawn_targets || []).length > 0
+    ? `<div class="role-spawn-targets" style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px;">
+        <span style="font-size:11px;color:#888;">Spawns:</span>
+        ${r.spawn_targets.map(t => `<span class="badge badge-role">${escapeHtml(t.label)}</span>`).join("")}
+      </div>`
+    : "";
+  const spawnDataAttr = (r.spawn_targets || []).map(t => t.id).join(",");
 
   const actions = canManage
     ? `
-      <button class="small edit-role-btn" data-role-id="${r.id}" data-label="${escapeAttr(r.label)}" data-context="${escapeAttr(r.default_context || "")}">Edit</button>
+      <button class="small edit-role-btn" data-role-id="${r.id}" data-label="${escapeAttr(r.label)}" data-context="${escapeAttr(r.default_context || "")}" data-spawn-targets="${spawnDataAttr}">Edit</button>
       <button class="small danger remove-role-btn" data-role-id="${r.id}" data-label="${escapeAttr(r.label)}" data-provider-count="${r.provider_count}">Remove</button>
     `
     : "";
@@ -1179,6 +1190,7 @@ function renderRoleCard(r, canManage) {
             <span class="badge badge-active">${providerInfo}</span>
           </div>
           ${contextPreview}
+          ${spawnBadges}
         </div>
         <div class="repo-card-actions">${actions}</div>
       </div>
@@ -1187,7 +1199,28 @@ function renderRoleCard(r, canManage) {
   `;
 }
 
-function setupRoleForm(app, tenantId, projectId) {
+function populateSpawnTargetCheckboxes(app, roles, excludeId) {
+  const container = app.querySelector("#spawnTargetCheckboxes");
+  const wrapper = app.querySelector("#spawnTargetsContainer");
+  const otherRoles = roles.filter(r => r.id !== excludeId);
+  if (otherRoles.length === 0) {
+    wrapper.classList.add("hidden");
+    container.innerHTML = "";
+    return;
+  }
+  wrapper.classList.remove("hidden");
+  container.innerHTML = otherRoles.map(r => `
+    <label style="display:inline-flex;align-items:center;gap:3px;font-size:12px;cursor:pointer;">
+      <input type="checkbox" class="spawn-target-cb" value="${r.id}" /> ${escapeHtml(r.label)}
+    </label>
+  `).join("");
+}
+
+function getSelectedSpawnTargetIds(app) {
+  return Array.from(app.querySelectorAll(".spawn-target-cb:checked")).map(cb => cb.value);
+}
+
+function setupRoleForm(app, tenantId, projectId, roles) {
   const form = app.querySelector("#add-role-form");
   const showBtn = app.querySelector("#showAddRoleBtn");
   if (!showBtn) return;
@@ -1202,6 +1235,7 @@ function setupRoleForm(app, tenantId, projectId) {
     }
 
     clearRoleForm(app);
+    populateSpawnTargetCheckboxes(app, roles, "");
     app.querySelector("#role-form-title").textContent = "Add Role";
     app.querySelector("#saveRoleBtn").textContent = "Save Role";
     form.classList.remove("hidden");
@@ -1233,16 +1267,19 @@ function setupRoleForm(app, tenantId, projectId) {
       return;
     }
 
+    const spawnIds = getSelectedSpawnTargetIds(app);
     const editId = form.dataset.editId;
     try {
       if (editId) {
         const data = {};
         data.label = label;
         data.default_context = context || null;
+        data.spawn_target_ids = spawnIds;
         await api.updateAgentRole(projectId, editId, data);
       } else {
         const data = { label };
         if (context) data.default_context = context;
+        if (spawnIds.length > 0) data.spawn_target_ids = spawnIds;
         await api.addAgentRole(projectId, data);
       }
       form.classList.add("hidden");
@@ -1255,7 +1292,7 @@ function setupRoleForm(app, tenantId, projectId) {
   });
 }
 
-function setupRoleActions(app, tenantId, projectId) {
+function setupRoleActions(app, tenantId, projectId, roles) {
   // Edit buttons
   app.querySelectorAll(".edit-role-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1266,6 +1303,12 @@ function setupRoleActions(app, tenantId, projectId) {
       app.querySelector("#saveRoleBtn").textContent = "Update Role";
       app.querySelector("#roleLabelInput").value = btn.dataset.label;
       app.querySelector("#roleContextInput").value = btn.dataset.context || "";
+      // Populate spawn target checkboxes (excluding self) and pre-select current targets
+      populateSpawnTargetCheckboxes(app, roles, btn.dataset.roleId);
+      const currentTargets = (btn.dataset.spawnTargets || "").split(",").filter(Boolean);
+      app.querySelectorAll(".spawn-target-cb").forEach(cb => {
+        cb.checked = currentTargets.includes(cb.value);
+      });
       form.classList.remove("hidden");
       if (showBtn) showBtn.classList.add("hidden");
       app.querySelector("#roleLabelInput").focus();
@@ -1299,6 +1342,10 @@ function clearRoleForm(app) {
   app.querySelector("#roleLabelInput").value = "";
   app.querySelector("#roleContextInput").value = "";
   app.querySelector("#role-form-error").textContent = "";
+  const spawnContainer = app.querySelector("#spawnTargetsContainer");
+  if (spawnContainer) spawnContainer.classList.add("hidden");
+  const spawnCheckboxes = app.querySelector("#spawnTargetCheckboxes");
+  if (spawnCheckboxes) spawnCheckboxes.innerHTML = "";
 }
 
 // --- Provider rendering & actions ---

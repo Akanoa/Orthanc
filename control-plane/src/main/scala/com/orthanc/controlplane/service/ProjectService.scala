@@ -33,16 +33,20 @@ class ProjectService(
     membershipRepository: MembershipRepository,
     auditRepository: AuditRepository,
     enrollmentTokenRepository: EnrollmentTokenRepository,
-    nodeRegistrationRepository: NodeRegistrationRepository
+    nodeRegistrationRepository: NodeRegistrationRepository,
+    agentRoleService: AgentRoleService
 ) extends LazyLogging:
 
-  /** Create a project. Requires CreateProject permission (Member+). */
+  /** Create a project. Requires CreateProject permission (Member+).
+    * Seeds default agent roles after successful creation (FR-005: seeding
+    * failure does not block project creation).
+    */
   def createProject(
       accountId: UUID,
       tenantId: UUID,
       name: String
   ): Either[String, Project] =
-    DB.localTx { implicit session =>
+    val result = DB.localTx { implicit session =>
       val now = Instant.now()
       val projectId = UUID.randomUUID()
       val project = Project(
@@ -69,6 +73,9 @@ class ProjectService(
               .contains("duplicate") =>
           Left("A project with this name already exists in this tenant")
     }
+    // Seed default roles outside the transaction — failure must not block creation
+    result.foreach(project => agentRoleService.seedDefaultRoles(project.id, accountId))
+    result
 
   /** Get a project, verifying it belongs to the expected tenant. */
   def getProject(

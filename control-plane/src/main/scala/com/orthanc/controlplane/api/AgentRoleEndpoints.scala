@@ -33,7 +33,7 @@ class AgentRoleEndpoints(
   private def mapServiceError(msg: String): ErrorResponse =
     if msg.contains("already exists") then ErrorResponse(409, "Conflict", msg)
     else if msg.contains("still assigned") then ErrorResponse(409, "Conflict", msg)
-    else if msg.contains("must be") || msg.contains("must not") then ErrorResponse(400, "Bad Request", msg)
+    else if msg.contains("must be") || msg.contains("must not") || msg.contains("cannot spawn") || msg.contains("Invalid spawn target") then ErrorResponse(400, "Bad Request", msg)
     else ErrorResponse(404, "Not Found", msg)
 
   // --- POST /api/v1/projects/{project_id}/agent-roles ---
@@ -72,7 +72,7 @@ class AgentRoleEndpoints(
               result <- agentRoleService
                 .addRole(
                   ctx.accountId, projectId, project.tenantId,
-                  req.label, req.default_context, hasManageAny
+                  req.label, req.default_context, req.spawn_target_ids, hasManageAny
                 )
                 .left
                 .map(mapServiceError)
@@ -156,7 +156,7 @@ class AgentRoleEndpoints(
               result <- agentRoleService
                 .updateRole(
                   ctx.accountId, projectId, roleId, project.tenantId,
-                  req.label, req.default_context, hasManageAny
+                  req.label, req.default_context, req.spawn_target_ids, hasManageAny
                 )
                 .left
                 .map(mapServiceError)

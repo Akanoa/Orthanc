@@ -2,6 +2,7 @@ package com.orthanc.controlplane.service
 
 import com.orthanc.controlplane.model.TenantRole
 import com.orthanc.controlplane.repository.{
+  AgentRoleRepository,
   AuditRepository,
   EnrollmentTokenRepository,
   MembershipRepository,
@@ -20,13 +21,20 @@ class ProjectServiceSpec extends PostgresSpec:
   private val auditRepository = AuditRepository()
   private val enrollmentTokenRepository = EnrollmentTokenRepository()
   private val nodeRegistrationRepository = NodeRegistrationRepository()
+  private val agentRoleRepository = AgentRoleRepository()
+  private val agentRoleService = AgentRoleService(
+    agentRoleRepository,
+    projectRepository,
+    auditRepository
+  )
 
   private val service = ProjectService(
     projectRepository,
     membershipRepository,
     auditRepository,
     enrollmentTokenRepository,
-    nodeRegistrationRepository
+    nodeRegistrationRepository,
+    agentRoleService
   )
 
   "ProjectService.createProject" should {
@@ -83,6 +91,14 @@ class ProjectServiceSpec extends PostgresSpec:
           .getOrElse(0L)
       }
       auditCount shouldBe 1L
+    }
+
+    "seed default agent roles after creation" in {
+      val (accountId, tenantId) = setupTenant()
+
+      val project = service.createProject(accountId, tenantId, "Seeded Project").toOption.get
+      val roles = agentRoleService.listRoles(project.id, tenantId).toOption.get
+      roles.map(_.label).sorted shouldBe List("Analyst", "Architect", "Designer", "Developer", "Merge Master")
     }
   }
 

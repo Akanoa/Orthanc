@@ -53,23 +53,68 @@ Where:
 
 ### Initial Role Taxonomy
 
-| Role | Responsibilities | Authority | Default Grade | Peer Communication |
-|------|-----------------|-----------|---------------|-------------------|
-| **Architect** | Design decisions, specification writing, code review against architecture | Approve designs, approve specs, assign tasks to developers | Organizer | Yes |
-| **Merge Master** | Branch management, PR review, merge decisions, CI/CD oversight | Merge feature branches (autonomous), request human approval for protected branches | Organizer | Yes |
-| **Developer** | Code implementation, test writing, bug fixing | Commit to feature branches, create feature branches | Executor | No (strict actuator) |
+| Role | Responsibilities | Authority | Default Grade | Peer Communication | Unique per Project |
+|------|-----------------|-----------|---------------|-------------------|-------------------|
+| **Analyst** | Requirement analysis, internet research, user brainstorming, scope refinement | Spawn Architects | Organizer | Yes (direct user interaction) | Yes |
+| **Architect** | Design decisions, specification writing, task decomposition, code review | Approve designs, approve specs, assign tasks; spawn Designer, Merge Master, Developer | Organizer | Yes | No |
+| **Designer** | UI/UX design, visual consistency, interaction flows, design specifications | Present designs to user, gather visual feedback | Executor | Yes (direct user interaction) | No |
+| **Merge Master** | Branch management, PR review, merge decisions, CI/CD oversight, conflict resolution | Merge feature branches (autonomous), request human approval for protected branches | Organizer | Yes | No |
+| **Developer** | Code implementation, test writing, bug fixing per assigned task | Commit to feature branches, create feature branches; does not take initiative, can request tools | Executor | No (strict actuator) | No |
+
+### Spawn Permissions
+
+Spawn permissions define which roles can create (spawn) instances of
+other roles. This forms a directed hierarchy:
+
+```
+Analyst → Architect
+Architect → Designer, Merge Master, Developer
+Designer → (none)
+Merge Master → (none)
+Developer → (none)
+```
+
+Key constraints:
+- The Analyst is **unique per project** -- Architects cannot spawn
+  additional Analysts.
+- Spawn permissions are seeded automatically when a project is
+  created and can be modified by project owners via the API/UI.
+- Spawn permissions are stored in the
+  `project_agent_role_spawn_permissions` table as a join table
+  (source_role_id, target_role_id) with CASCADE delete.
 
 ### Role Details
+
+**Analyst**
+- Context profile: Full project scope (constitution, ADRs, specs,
+  external research results).
+- Permissions: `send_order`, `send_peer_message`, `send_response`,
+  `internet_search`, `spawn_architect`. Authority:
+  `initiate_analysis`, `refine_scope`.
+- Peer communication: Yes -- the analyst has direct interaction
+  with the user to brainstorm and refine requirements.
+- Unique: Yes -- there is exactly one Analyst per project. The
+  Analyst is the first point of contact for any new request.
 
 **Architect**
 - Context profile: Full project scope (constitution, ADRs, specs,
   source tree structure, test results).
 - Permissions: `send_order`, `send_peer_message`, `send_response`,
-  `commit`, `create_branch`. Authority: `approve_design`,
-  `assign_task`.
+  `commit`, `create_branch`, `spawn_designer`,
+  `spawn_merge_master`, `spawn_developer`. Authority:
+  `approve_design`, `assign_task`.
 - Peer communication: Yes -- architects collaborate with other
   organizer-grade roles (e.g., merge master) for design and merge
-  decisions.
+  decisions. Can request the Analyst for additional information.
+
+**Designer**
+- Context profile: UI/UX specifications, style guidelines, user
+  interaction requirements, relevant mockups and design assets.
+- Permissions: `send_response`, `send_peer_message`,
+  `present_design`. Authority: `approve_ux_review`.
+- Peer communication: Yes -- designers have direct discussions
+  with the user to present designs, gather feedback, and ask for
+  clarification on visual or interaction requirements.
 
 **Merge Master**
 - Context profile: Branch state, PR history, test results, CI
@@ -78,16 +123,19 @@ Where:
   `commit`, `create_branch`, `merge_feature`,
   `request_protected_merge`. Authority: `approve_merge`.
 - Peer communication: Yes -- merge master coordinates with
-  architects on merge readiness.
+  architects on merge readiness and orchestrates the integration
+  workflow across parallel branches.
 
 **Developer**
 - Context profile: Filtered scope -- assigned task description,
   relevant source files, test suite for the module being modified.
 - Permissions: `send_response`, `escalate`, `commit`,
-  `create_branch`. No authority grants.
+  `create_branch`, `request_tools`. No authority grants.
 - Peer communication: No -- developers are strict actuators. They
   receive orders from organizer-grade roles and return results.
-  No lateral developer-to-developer communication.
+  No lateral developer-to-developer communication. Does not take
+  initiative beyond the assigned task scope. Can request tools
+  (e.g., LSP server) to assist implementation.
 
 ### Multi-Role Agents
 
@@ -196,7 +244,7 @@ escalation mechanism is the designed safety valve.
 
 | Principle | Status | Notes |
 |-----------|--------|-------|
-| I. Incremental Complexity | PASS | Three initial roles is the minimum viable set. Extension mechanism avoids premature abstraction. |
+| I. Incremental Complexity | PASS | Five initial roles cover the full development lifecycle. Extension mechanism avoids premature abstraction. |
 | II. Contract-First Design | PASS | Roles are defined as explicit contracts (ContextProfile + PermissionSet + Grade). |
 | III. Security by Default | PASS | Permissions are explicit and restrictive. Escalation path defined. Authority conflicts escalate to human. |
 | IV. Technology Agnosticism | PASS | Roles describe responsibilities and context needs, not provider-specific capabilities. |
