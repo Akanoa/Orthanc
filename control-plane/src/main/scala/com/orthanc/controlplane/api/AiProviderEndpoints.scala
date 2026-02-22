@@ -74,7 +74,7 @@ class AiProviderEndpoints(
                 .addProvider(
                   ctx.accountId, projectId, project.tenantId,
                   req.label, req.credential_id, req.default_model,
-                  hasManageAny
+                  hasManageAny, req.role_ids
                 )
                 .left
                 .map(mapServiceError)
@@ -158,7 +158,7 @@ class AiProviderEndpoints(
                 .updateProvider(
                   ctx.accountId, projectId, providerId, project.tenantId,
                   req.label, req.credential_id, req.default_model,
-                  hasManageAny
+                  hasManageAny, req.role_ids
                 )
                 .left
                 .map(mapServiceError)

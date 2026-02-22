@@ -21,6 +21,7 @@ import com.orthanc.controlplane.api.{
   MembershipEndpoints,
   OpenApiEndpoints,
   ProjectEndpoints,
+  AgentRoleEndpoints,
   AiCredentialEndpoints,
   AiProviderEndpoints,
   ProjectRepositoryEndpoints,
@@ -52,6 +53,7 @@ import com.orthanc.controlplane.repository.{
   NodeCredentialRepository,
   NodeRegistrationRepository,
   ProjectRepository,
+  AgentRoleRepository,
   AiCredentialRepository,
   AiProviderRepository,
   ProjectRepositoryRepository,
@@ -60,6 +62,7 @@ import com.orthanc.controlplane.repository.{
 }
 import com.orthanc.controlplane.service.{
   AccountService,
+  AgentRoleService,
   AiCredentialService,
   AiModelQuery,
   AiProviderService,
@@ -169,6 +172,7 @@ object Main extends LazyLogging:
     val auditRepository = AuditRepository()
 
     val projectRepositoryRepository = ProjectRepositoryRepository()
+    val agentRoleRepository = AgentRoleRepository()
     val aiCredentialRepository = AiCredentialRepository()
     val aiProviderRepository = AiProviderRepository()
     val systemSettingsRepository = SystemSettingsRepository()
@@ -233,6 +237,11 @@ object Main extends LazyLogging:
       encryptionService,
       auditRepository
     )
+    val agentRoleService = AgentRoleService(
+      agentRoleRepository,
+      projectRepository,
+      auditRepository
+    )
     val aiModelQuery = AiModelQuery(encryptionService)
     val aiCredentialService = AiCredentialService(
       aiCredentialRepository,
@@ -246,7 +255,8 @@ object Main extends LazyLogging:
       aiCredentialRepository,
       projectRepository,
       aiModelQuery,
-      auditRepository
+      auditRepository,
+      agentRoleRepository
     )
 
     // Staleness sweep (Cluster Singleton — exactly one instance across all nodes)
@@ -310,6 +320,8 @@ object Main extends LazyLogging:
       )
     val projectRepositoryEndpoints =
       ProjectRepositoryEndpoints(projectRepositoryService, projectService, sessionManager, authorizationService)
+    val agentRoleEndpoints =
+      AgentRoleEndpoints(agentRoleService, projectService, sessionManager, authorizationService)
     val aiCredentialEndpoints =
       AiCredentialEndpoints(aiCredentialService, projectService, sessionManager, authorizationService)
     val aiProviderEndpoints =
@@ -325,6 +337,7 @@ object Main extends LazyLogging:
       ++ accountEndpoints.endpoints ++ tenantEndpoints.endpoints
       ++ invitationEndpoints.endpoints ++ membershipEndpoints.endpoints
       ++ projectEndpoints.endpoints ++ projectRepositoryEndpoints.endpoints
+      ++ agentRoleEndpoints.endpoints
       ++ aiCredentialEndpoints.endpoints ++ aiProviderEndpoints.endpoints
       ++ enrollmentEndpoints.endpoints ++ auditEndpoints.endpoints
 
@@ -339,6 +352,7 @@ object Main extends LazyLogging:
       ++ accountEndpoints.routes ++ tenantEndpoints.routes
       ++ invitationEndpoints.routes ++ membershipEndpoints.routes
       ++ projectEndpoints.routes ++ projectRepositoryEndpoints.routes
+      ++ agentRoleEndpoints.routes
       ++ aiCredentialEndpoints.routes ++ aiProviderEndpoints.routes
       ++ enrollmentEndpoints.routes ++ auditEndpoints.routes
 

@@ -130,6 +130,36 @@ export async function renderNodes(app, params) {
         <div id="cred-list"></div>
         </div>
       </div>
+      <div class="ai-subsection collapsed" data-subsection="roles">
+        <div class="ai-subsection-header">
+          <h3><span class="subsection-chevron">▸</span>Roles <span id="role-count"></span></h3>
+          <span id="add-role-toggle"></span>
+        </div>
+        <div class="ai-subsection-body">
+        <div id="add-role-form" class="hidden">
+          <div class="repo-form">
+            <div class="repo-form-title" id="role-form-title">Add Role</div>
+            <div class="repo-form-grid">
+              <div class="repo-form-row">
+                <label class="repo-form-label" for="roleLabelInput">Label</label>
+                <input type="text" id="roleLabelInput" placeholder="e.g. Architect, Developer" maxlength="100" />
+                <div></div>
+              </div>
+            </div>
+            <div style="margin: 8px 0;">
+              <label class="repo-form-label" for="roleContextInput">Default Context <span style="font-weight:normal;color:#888;">(optional)</span></label>
+              <textarea id="roleContextInput" placeholder="Describe the agent's persona and purpose..." rows="3" maxlength="5000" style="width:100%;resize:vertical;"></textarea>
+            </div>
+            <div class="repo-form-actions">
+              <button id="saveRoleBtn" class="primary">Save Role</button>
+              <button id="cancelRoleBtn">Cancel</button>
+            </div>
+            <div id="role-form-error" class="repo-form-error"></div>
+          </div>
+        </div>
+        <div id="role-list"></div>
+        </div>
+      </div>
       <div class="ai-subsection">
         <div class="ai-subsection-header">
           <h3>Provider Configurations <span id="provider-count"></span></h3>
@@ -187,6 +217,10 @@ export async function renderNodes(app, params) {
                 <div id="aiModelStatus"></div>
               </div>
             </div>
+            <div id="aiRolePicker" style="margin: 8px 0;">
+              <label class="repo-form-label">Roles <span style="font-weight:normal;color:#888;">(optional)</span></label>
+              <div id="aiRoleCheckboxes" class="role-badge-list" style="margin-top:4px;"></div>
+            </div>
             <div class="repo-form-actions">
               <button id="saveAiBtn" class="primary">Save Provider</button>
               <button id="cancelAiBtn">Cancel</button>
@@ -241,14 +275,16 @@ function setupSectionCollapse(app, projectId) {
 
       if (isCollapsing) {
         // Cancel any open form before collapsing
-        const cancelBtn = section.querySelector("#cancelRepoBtn, #cancelAiBtn, #cancelCredBtn");
+        const cancelBtn = section.querySelector("#cancelRepoBtn, #cancelAiBtn, #cancelCredBtn, #cancelRoleBtn");
         if (cancelBtn) {
           const repoForm = section.querySelector("#add-repo-form");
           const aiForm = section.querySelector("#add-ai-form");
           const credForm = section.querySelector("#add-cred-form");
+          const roleForm = section.querySelector("#add-role-form");
           if ((repoForm && !repoForm.classList.contains("hidden")) ||
               (aiForm && !aiForm.classList.contains("hidden")) ||
-              (credForm && !credForm.classList.contains("hidden"))) {
+              (credForm && !credForm.classList.contains("hidden")) ||
+              (roleForm && !roleForm.classList.contains("hidden"))) {
             cancelBtn.click();
           }
         }
@@ -291,10 +327,10 @@ function setupSectionCollapse(app, projectId) {
       const isCollapsing = !sub.classList.contains("collapsed");
 
       if (isCollapsing) {
-        // Cancel credential form before collapsing
-        const cancelBtn = sub.querySelector("#cancelCredBtn");
-        const credForm = sub.querySelector("#add-cred-form");
-        if (cancelBtn && credForm && !credForm.classList.contains("hidden")) {
+        // Cancel any open form before collapsing
+        const cancelBtn = sub.querySelector("#cancelCredBtn, #cancelRoleBtn");
+        const openForm = sub.querySelector("#add-cred-form:not(.hidden), #add-role-form:not(.hidden)");
+        if (cancelBtn && openForm) {
           cancelBtn.click();
         }
         sub.classList.add("collapsed");
@@ -901,6 +937,25 @@ async function loadAiProviders(app, tenantId, projectId) {
       setupCredentialActions(app, tenantId, projectId);
     }
 
+    // Load roles
+    const roleListEl = app.querySelector("#role-list");
+    const roleToggleEl = app.querySelector("#add-role-toggle");
+    const roles = await api.listAgentRoles(projectId);
+    const roleCountEl = app.querySelector("#role-count");
+    if (roleCountEl) roleCountEl.textContent = `(${roles.length})`;
+
+    if (canManage) {
+      roleToggleEl.innerHTML = `<button id="showAddRoleBtn" class="primary small">+ Add Role</button>`;
+      setupRoleForm(app, tenantId, projectId);
+    }
+
+    if (roles.length === 0) {
+      roleListEl.innerHTML = `<div class="empty-state"><p>No roles defined. Add roles to describe agent personas.</p></div>`;
+    } else {
+      roleListEl.innerHTML = roles.map((r) => renderRoleCard(r, canManage)).join("");
+      setupRoleActions(app, tenantId, projectId);
+    }
+
     // Load providers
     const providers = await api.listAiProviders(projectId);
     const provCountEl = app.querySelector("#provider-count");
@@ -908,7 +963,7 @@ async function loadAiProviders(app, tenantId, projectId) {
 
     if (canManage) {
       provToggleEl.innerHTML = `<button id="showAddAiBtn" class="primary small">+ Add Provider</button>`;
-      setupAiForm(app, tenantId, projectId, credentials);
+      setupAiForm(app, tenantId, projectId, credentials, roles);
     }
 
     if (providers.length === 0) {
@@ -1090,6 +1145,146 @@ function clearCredentialForm(app) {
   app.querySelector("#cred-form-error").textContent = "";
 }
 
+// --- Role rendering & actions ---
+
+function renderRoleCard(r, canManage) {
+  const contextPreview = r.default_context
+    ? `<div class="role-context-preview" title="${escapeAttr(r.default_context)}">${escapeHtml(r.default_context)}</div>`
+    : "";
+  const providerInfo = r.provider_count > 0
+    ? `${r.provider_count} provider${r.provider_count > 1 ? "s" : ""}`
+    : "No providers";
+
+  const actions = canManage
+    ? `
+      <button class="small edit-role-btn" data-role-id="${r.id}" data-label="${escapeAttr(r.label)}" data-context="${escapeAttr(r.default_context || "")}">Edit</button>
+      <button class="small danger remove-role-btn" data-role-id="${r.id}" data-label="${escapeAttr(r.label)}" data-provider-count="${r.provider_count}">Remove</button>
+    `
+    : "";
+
+  return `
+    <div class="repo-card">
+      <div class="repo-card-header">
+        <div class="repo-card-info">
+          <div class="repo-card-label">
+            <span class="card-title">${escapeHtml(r.label)}</span>
+            <span class="badge badge-active">${providerInfo}</span>
+          </div>
+          ${contextPreview}
+        </div>
+        <div class="repo-card-actions">${actions}</div>
+      </div>
+      <div class="repo-card-msg" data-role-msg-for="${r.id}"></div>
+    </div>
+  `;
+}
+
+function setupRoleForm(app, tenantId, projectId) {
+  const form = app.querySelector("#add-role-form");
+  const showBtn = app.querySelector("#showAddRoleBtn");
+  if (!showBtn) return;
+
+  showBtn.addEventListener("click", () => {
+    clearRoleForm(app);
+    app.querySelector("#role-form-title").textContent = "Add Role";
+    app.querySelector("#saveRoleBtn").textContent = "Save Role";
+    form.classList.remove("hidden");
+    form.dataset.editId = "";
+    showBtn.classList.add("hidden");
+    app.querySelector("#roleLabelInput").focus();
+    // Update max-height after showing form
+    const sectionBody = form.closest(".section-body");
+    if (sectionBody) setTimeout(() => { sectionBody.style.maxHeight = sectionBody.scrollHeight + "px"; }, 10);
+  });
+
+  app.querySelector("#cancelRoleBtn").addEventListener("click", () => {
+    form.classList.add("hidden");
+    showBtn.classList.remove("hidden");
+    clearRoleForm(app);
+    const sectionBody = form.closest(".section-body");
+    if (sectionBody) setTimeout(() => { sectionBody.style.maxHeight = sectionBody.scrollHeight + "px"; }, 10);
+  });
+
+  app.querySelector("#saveRoleBtn").addEventListener("click", async () => {
+    const errEl = app.querySelector("#role-form-error");
+    errEl.textContent = "";
+
+    const label = app.querySelector("#roleLabelInput").value.trim();
+    const context = app.querySelector("#roleContextInput").value;
+
+    if (!label) {
+      errEl.textContent = "Label is required";
+      return;
+    }
+
+    const editId = form.dataset.editId;
+    try {
+      if (editId) {
+        const data = {};
+        data.label = label;
+        data.default_context = context || null;
+        await api.updateAgentRole(projectId, editId, data);
+      } else {
+        const data = { label };
+        if (context) data.default_context = context;
+        await api.addAgentRole(projectId, data);
+      }
+      form.classList.add("hidden");
+      showBtn.classList.remove("hidden");
+      clearRoleForm(app);
+      await loadAiProviders(app, tenantId, projectId);
+    } catch (e) {
+      errEl.textContent = e.message;
+    }
+  });
+}
+
+function setupRoleActions(app, tenantId, projectId) {
+  // Edit buttons
+  app.querySelectorAll(".edit-role-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const form = app.querySelector("#add-role-form");
+      const showBtn = app.querySelector("#showAddRoleBtn");
+      form.dataset.editId = btn.dataset.roleId;
+      app.querySelector("#role-form-title").textContent = "Edit Role";
+      app.querySelector("#saveRoleBtn").textContent = "Update Role";
+      app.querySelector("#roleLabelInput").value = btn.dataset.label;
+      app.querySelector("#roleContextInput").value = btn.dataset.context || "";
+      form.classList.remove("hidden");
+      if (showBtn) showBtn.classList.add("hidden");
+      app.querySelector("#roleLabelInput").focus();
+      const sectionBody = form.closest(".section-body");
+      if (sectionBody) setTimeout(() => { sectionBody.style.maxHeight = sectionBody.scrollHeight + "px"; }, 10);
+    });
+  });
+
+  // Remove buttons
+  app.querySelectorAll(".remove-role-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const roleId = btn.dataset.roleId;
+      const label = btn.dataset.label;
+      if (!confirm(`Remove role "${label}"? This cannot be undone.`))
+        return;
+      try {
+        await api.removeAgentRole(projectId, roleId);
+        await loadAiProviders(app, tenantId, projectId);
+      } catch (e) {
+        const msgEl = app.querySelector(`[data-role-msg-for="${roleId}"]`);
+        if (msgEl) {
+          msgEl.textContent = e.message;
+          msgEl.className = "repo-card-msg error";
+        }
+      }
+    });
+  });
+}
+
+function clearRoleForm(app) {
+  app.querySelector("#roleLabelInput").value = "";
+  app.querySelector("#roleContextInput").value = "";
+  app.querySelector("#role-form-error").textContent = "";
+}
+
 // --- Provider rendering & actions ---
 
 function renderAiCard(p, canManage) {
@@ -1101,10 +1296,14 @@ function renderAiCard(p, canManage) {
 
   const actions = canManage
     ? `
-      <button class="small edit-ai-btn" data-ai-id="${p.id}" data-label="${escapeAttr(p.label)}" data-credential-id="${escapeAttr(p.credential_id)}" data-model="${escapeAttr(p.default_model || "")}">Edit</button>
+      <button class="small edit-ai-btn" data-ai-id="${p.id}" data-label="${escapeAttr(p.label)}" data-credential-id="${escapeAttr(p.credential_id)}" data-model="${escapeAttr(p.default_model || "")}" data-role-ids="${(p.roles || []).map(r => r.id).join(",")}">Edit</button>
       <button class="small test-ai-btn" data-ai-id="${p.id}" title="Test connection">Test</button>
       <button class="small danger remove-ai-btn" data-ai-id="${p.id}" data-label="${escapeAttr(p.label)}">Remove</button>
     `
+    : "";
+
+  const roleBadges = (p.roles && p.roles.length > 0)
+    ? `<div class="role-badge-list">${p.roles.map(r => `<span class="role-badge" title="${escapeAttr(r.label)}">${escapeHtml(r.label)}</span>`).join("")}</div>`
     : "";
 
   return `
@@ -1117,6 +1316,7 @@ function renderAiCard(p, canManage) {
           </div>
           ${credLabel ? `<div class="repo-card-url">${credLabel}</div>` : ""}
           <div class="repo-card-cred">${keyInfo}${modelInfo}</div>
+          ${roleBadges}
         </div>
         <div class="repo-card-actions">${actions}</div>
       </div>
@@ -1125,7 +1325,7 @@ function renderAiCard(p, canManage) {
   `;
 }
 
-function setupAiForm(app, tenantId, projectId, credentials) {
+function setupAiForm(app, tenantId, projectId, credentials, roles = []) {
   const form = app.querySelector("#add-ai-form");
   const showBtn = app.querySelector("#showAddAiBtn");
   if (!showBtn) return;
@@ -1137,8 +1337,12 @@ function setupAiForm(app, tenantId, projectId, credentials) {
     credentials.map((c) => `<option value="${c.id}">${escapeHtml(c.label)} (${c.provider_type})</option>`).join("") +
     `<option value="__new__">+ New credential...</option>`;
 
+  // Store roles on form element for access from setupAiActions
+  form._availableRoles = roles;
+
   showBtn.addEventListener("click", () => {
     clearAiForm(app);
+    populateRoleCheckboxes(app, roles);
     app.querySelector("#ai-form-title").textContent = "Add AI Provider";
     app.querySelector("#saveAiBtn").textContent = "Save Provider";
     form.classList.remove("hidden");
@@ -1197,10 +1401,14 @@ function setupAiForm(app, tenantId, projectId, credentials) {
       return;
     }
 
+    // Collect selected role IDs
+    const selectedRoleIds = Array.from(app.querySelectorAll(".ai-role-check:checked"))
+      .map((cb) => cb.value);
+
     const editId = form.dataset.editId;
     try {
       if (editId) {
-        const data = { label, default_model: defaultModel || null };
+        const data = { label, default_model: defaultModel || null, role_ids: selectedRoleIds };
         if (credentialId && credentialId !== "__new__") data.credential_id = credentialId;
         await api.updateAiProvider(projectId, editId, data);
       } else {
@@ -1238,6 +1446,7 @@ function setupAiForm(app, tenantId, projectId, credentials) {
           label,
           credential_id: finalCredentialId,
           default_model: defaultModel || null,
+          role_ids: selectedRoleIds,
         });
       }
       form.classList.add("hidden");
@@ -1270,6 +1479,11 @@ function setupAiActions(app, tenantId, projectId) {
       } else {
         resetModelToTextInput(app, currentModel);
       }
+      // Pre-select assigned roles
+      const roleIdStr = btn.dataset.roleIds || "";
+      const assignedRoleIds = roleIdStr ? roleIdStr.split(",") : [];
+      const availableRoles = form._availableRoles || [];
+      populateRoleCheckboxes(app, availableRoles, assignedRoleIds);
       form.classList.remove("hidden");
       if (showBtn) showBtn.classList.add("hidden");
       app.querySelector("#aiLabelInput").focus();
@@ -1324,6 +1538,21 @@ function setupAiActions(app, tenantId, projectId) {
   });
 }
 
+function populateRoleCheckboxes(app, roles, selectedIds = []) {
+  const container = app.querySelector("#aiRoleCheckboxes");
+  if (!container) return;
+  if (!roles || roles.length === 0) {
+    container.innerHTML = `<span style="color:#888;font-size:0.85em;">No roles defined yet</span>`;
+    return;
+  }
+  container.innerHTML = roles.map((r) => `
+    <label style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;background:#f3f4f6;border-radius:8px;font-size:0.85em;cursor:pointer;">
+      <input type="checkbox" class="ai-role-check" value="${r.id}" ${selectedIds.includes(r.id) ? "checked" : ""} />
+      ${escapeHtml(r.label)}
+    </label>
+  `).join("");
+}
+
 function clearAiForm(app) {
   app.querySelector("#aiLabelInput").value = "";
   const credSelect = app.querySelector("#aiCredentialSelect");
@@ -1335,6 +1564,8 @@ function clearAiForm(app) {
   app.querySelector("#aiNewCredApiKeyInput").value = "";
   app.querySelector("#aiNewCredApiKeyInput").placeholder = "Optional";
   resetModelToTextInput(app);
+  const roleContainer = app.querySelector("#aiRoleCheckboxes");
+  if (roleContainer) roleContainer.innerHTML = "";
   app.querySelector("#ai-form-error").textContent = "";
 }
 
