@@ -727,7 +727,7 @@ test.describe("AI provider UI", () => {
     });
 
     // Navigate to project detail page
-    await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
+    await page.goto(`/#/tenants/${tenantId}/projects/${projectId}/settings`);
     await expect(page.locator("h2").filter({ hasText: "AI Providers" })).toBeVisible({
       timeout: 10_000,
     });
@@ -772,7 +772,7 @@ test.describe("AI provider UI", () => {
     const tenantId = await createTenantViaApi(request, cookie!, "AI Inline Cred Org");
     const projectId = await createProjectViaApi(request, cookie!, tenantId, "AI Inline Cred Project");
 
-    await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
+    await page.goto(`/#/tenants/${tenantId}/projects/${projectId}/settings`);
     await expect(page.locator("h2").filter({ hasText: "AI Providers" })).toBeVisible({
       timeout: 10_000,
     });
@@ -848,7 +848,7 @@ test.describe("AI provider UI", () => {
       },
     );
 
-    await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
+    await page.goto(`/#/tenants/${tenantId}/projects/${projectId}/settings`);
     await expect(page.locator("h2").filter({ hasText: "AI Providers" })).toBeVisible({
       timeout: 10_000,
     });
@@ -884,7 +884,7 @@ test.describe("AI provider UI", () => {
     const tenantId = await createTenantViaApi(request, cookie!, "Gemini UI E2E Org");
     const projectId = await createProjectViaApi(request, cookie!, tenantId, "Gemini UI Project");
 
-    await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
+    await page.goto(`/#/tenants/${tenantId}/projects/${projectId}/settings`);
     await expect(page.locator("h2").filter({ hasText: "AI Providers" })).toBeVisible({
       timeout: 10_000,
     });
@@ -1465,7 +1465,7 @@ test.describe("Agent role UI", () => {
     );
 
     // Navigate to project page
-    await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
+    await page.goto(`/#/tenants/${tenantId}/projects/${projectId}/settings`);
     await expect(page.locator("h2").filter({ hasText: "AI Providers" })).toBeVisible({
       timeout: 10_000,
     });

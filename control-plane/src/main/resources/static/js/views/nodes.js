@@ -23,7 +23,7 @@ export async function renderNodes(app, params) {
   app.innerHTML = `
     <div class="toolbar">
       <div>
-        <button id="backBtn">&larr; Back to projects</button>
+        <button id="backBtn">&larr; Back to chat</button>
       </div>
       <div id="project-header"><h1>Enrolled Nodes</h1></div>
       <div></div>
@@ -262,7 +262,7 @@ export async function renderNodes(app, params) {
   `;
 
   app.querySelector("#backBtn").addEventListener("click", () => {
-    navigate(`#/tenants/${tenantId}/projects`);
+    navigate(`#/tenants/${tenantId}/projects/${projectId}`);
   });
 
   await Promise.all([
@@ -974,7 +974,7 @@ async function loadAiProviders(app, tenantId, projectId) {
     if (roles.length === 0) {
       roleListEl.innerHTML = `<div class="empty-state"><p>No roles defined. Add roles to describe agent personas.</p></div>`;
     } else {
-      roleListEl.innerHTML = roles.map((r) => renderRoleCard(r, canManage, permissionCatalog, tenantId, projectId)).join("");
+      roleListEl.innerHTML = roles.map((r) => renderRoleCard(r, canManage, permissionCatalog)).join("");
       setupRoleActions(app, tenantId, projectId, roles, permissionCatalog);
     }
 
@@ -1183,7 +1183,7 @@ function clearCredentialForm(app) {
 
 // --- Role rendering & actions ---
 
-function renderRoleCard(r, canManage, permissionCatalog = [], tenantId = "", projectId = "") {
+function renderRoleCard(r, canManage, permissionCatalog = []) {
   const contextPreview = r.default_context
     ? `<div class="role-context-preview" title="${escapeAttr(r.default_context)}">${escapeHtml(r.default_context)}</div>`
     : "";
@@ -1216,15 +1216,12 @@ function renderRoleCard(r, canManage, permissionCatalog = [], tenantId = "", pro
     : `<div style="margin-top:4px;font-size:11px;color:#aaa;">No permissions</div>`;
   const permDataAttr = perms.join(",");
 
-  const chatHref = `#/tenants/${tenantId}/projects/${projectId}/chat/${encodeURIComponent(r.label)}`;
-  const chatBtn = `<button class="small primary chat-role-btn" data-chat-href="${escapeAttr(chatHref)}">Chat</button>`;
-  const manageActions = canManage
+  const actions = canManage
     ? `
       <button class="small edit-role-btn" data-role-id="${r.id}" data-label="${escapeAttr(r.label)}" data-context="${escapeAttr(r.default_context || "")}" data-spawn-targets="${spawnDataAttr}" data-permissions="${permDataAttr}">Edit</button>
       <button class="small danger remove-role-btn" data-role-id="${r.id}" data-label="${escapeAttr(r.label)}" data-provider-count="${r.provider_count}">Remove</button>
     `
     : "";
-  const actions = chatBtn + manageActions;
 
   return `
     <div class="repo-card">
@@ -1387,13 +1384,6 @@ function setupRoleForm(app, tenantId, projectId, roles, permissionCatalog = []) 
 }
 
 function setupRoleActions(app, tenantId, projectId, roles, permissionCatalog = []) {
-  // Chat buttons
-  app.querySelectorAll(".chat-role-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      navigate(btn.dataset.chatHref);
-    });
-  });
-
   // Edit buttons
   app.querySelectorAll(".edit-role-btn").forEach((btn) => {
     btn.addEventListener("click", () => {

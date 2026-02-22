@@ -833,6 +833,18 @@ button.small {
   color: #6b7280;
 }
 
+.chat-agent-select {
+  font-weight: 600;
+  font-size: 0.95rem;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+  color: #1a1a1a;
+  outline: none;
+  appearance: auto;
+}
+
 /* Connection status indicator */
 
 .connection-status {

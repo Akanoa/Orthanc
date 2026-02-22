@@ -1,33 +1,40 @@
 // Chat view — IRC-style messaging between user and agent
+// This IS the project page. Default agent: Analyst.
 
-import { getMessages, sendMessage } from "/js/api.js";
+import { getMessages, sendMessage, listAgentRoles } from "/js/api.js";
 import { connectStream } from "/js/chat-mock.js";
 import { renderMarkdown } from "/js/markdown.js";
 import { navigate } from "/js/router.js";
 
+const DEFAULT_AGENT_ROLE = "analyst";
+
 let activeStream = null;
+let currentRole = null;
 let cleanupHashListener = null;
 
 export function renderChat(app, params) {
-  // Clean up any previous stream
   cleanup();
 
   const tenantId = params.tenantId;
   const projectId = params.projectId;
-  const agentRole = decodeURIComponent(params.agentRole);
-  const roleName = agentRole.charAt(0).toUpperCase() + agentRole.slice(1);
+
+  currentRole = DEFAULT_AGENT_ROLE;
+  const roleName = capitalize(currentRole);
   const initials = roleName.slice(0, 2).toUpperCase();
 
   app.innerHTML = `
     <div class="toolbar">
-      <button id="chatBackBtn">Back to project</button>
+      <button id="chatBackBtn">&larr; Back to projects</button>
+      <button id="chatSettingsBtn">Settings</button>
     </div>
     <div class="chat-container">
       <div class="chat-header">
         <div class="chat-header-left">
-          <div class="chat-avatar">${initials}</div>
+          <div class="chat-avatar" id="chatAvatar">${initials}</div>
           <div class="chat-header-info">
-            <div class="chat-header-name">${escapeHtml(roleName)}</div>
+            <select class="chat-agent-select" id="agentSelect">
+              <option value="${DEFAULT_AGENT_ROLE}" selected>${roleName}</option>
+            </select>
             <div class="chat-header-role">Agent</div>
           </div>
         </div>
@@ -51,9 +58,12 @@ export function renderChat(app, params) {
     </div>
   `;
 
-  // --- Back button ---
+  // --- Navigation ---
   app.querySelector("#chatBackBtn").addEventListener("click", () => {
-    navigate(`#/tenants/${tenantId}/projects/${projectId}`);
+    navigate(`#/tenants/${tenantId}/projects`);
+  });
+  app.querySelector("#chatSettingsBtn").addEventListener("click", () => {
+    navigate(`#/tenants/${tenantId}/projects/${projectId}/settings`);
   });
 
   // --- Elements ---
@@ -62,6 +72,22 @@ export function renderChat(app, params) {
   const sendBtn = app.querySelector("#sendBtn");
   const statusDot = app.querySelector("#statusDot");
   const statusLabel = app.querySelector("#statusLabel");
+  const agentSelect = app.querySelector("#agentSelect");
+  const avatarEl = app.querySelector("#chatAvatar");
+
+  // --- Load available agent roles into the dropdown ---
+  loadAgentRoles(agentSelect, projectId);
+
+  // --- Agent selector ---
+  agentSelect.addEventListener("change", () => {
+    currentRole = agentSelect.value;
+    const name = capitalize(currentRole);
+    avatarEl.textContent = name.slice(0, 2).toUpperCase();
+    // Reconnect stream and reload messages for the new agent
+    cleanup();
+    loadMessages(messagesEl, projectId, currentRole);
+    connectToStream(projectId, currentRole, messagesEl, statusDot, statusLabel);
+  });
 
   // --- Enable/disable send button ---
   inputEl.addEventListener("input", () => {
@@ -83,7 +109,7 @@ export function renderChat(app, params) {
     inputEl.style.height = "auto";
     sendBtn.disabled = true;
 
-    const msg = await sendMessage(projectId, agentRole, content);
+    const msg = await sendMessage(projectId, currentRole, content);
     appendMessage(messagesEl, msg);
     scrollToBottom(messagesEl);
   }
@@ -97,9 +123,55 @@ export function renderChat(app, params) {
   });
 
   // --- Load history ---
-  loadMessages(messagesEl, projectId, agentRole);
+  loadMessages(messagesEl, projectId, currentRole);
 
   // --- Connect SSE stream ---
+  connectToStream(projectId, currentRole, messagesEl, statusDot, statusLabel);
+
+  // --- Cleanup on navigation away ---
+  function onHashChange() {
+    const hash = window.location.hash || "";
+    // Clean up when navigating away from this project
+    if (!hash.includes(`/projects/${projectId}`)) {
+      cleanup();
+    }
+  }
+  window.addEventListener("hashchange", onHashChange);
+  cleanupHashListener = () =>
+    window.removeEventListener("hashchange", onHashChange);
+}
+
+// --- Agent role loading ---
+
+async function loadAgentRoles(selectEl, projectId) {
+  try {
+    const roles = await listAgentRoles(projectId);
+    if (roles.length === 0) return;
+
+    // Build option list, keeping default selected
+    selectEl.innerHTML = roles
+      .map(
+        (r) =>
+          `<option value="${escapeAttr(r.label)}"${r.label.toLowerCase() === DEFAULT_AGENT_ROLE ? " selected" : ""}>${escapeHtml(r.label)}</option>`,
+      )
+      .join("");
+
+    // If no Analyst role exists, select the first one and trigger switch
+    const hasDefault = roles.some(
+      (r) => r.label.toLowerCase() === DEFAULT_AGENT_ROLE,
+    );
+    if (!hasDefault && roles.length > 0) {
+      selectEl.value = roles[0].label;
+      selectEl.dispatchEvent(new Event("change"));
+    }
+  } catch (_) {
+    // Keep the default option if API fails
+  }
+}
+
+// --- Stream connection ---
+
+function connectToStream(projectId, agentRole, messagesEl, statusDot, statusLabel) {
   activeStream = connectStream(projectId, agentRole, {
     onMessage(msg) {
       appendMessage(messagesEl, msg);
@@ -112,7 +184,6 @@ export function renderChat(app, params) {
     },
     onError() {
       updateConnectionStatus(statusDot, statusLabel, "disconnected");
-      // Show connecting state after a brief delay (reconnecting)
       setTimeout(() => {
         if (activeStream) {
           updateConnectionStatus(statusDot, statusLabel, "connecting");
@@ -120,17 +191,6 @@ export function renderChat(app, params) {
       }, 500);
     },
   });
-
-  // --- Cleanup on navigation away ---
-  function onHashChange() {
-    const hash = window.location.hash || "";
-    if (!hash.includes("/chat/")) {
-      cleanup();
-    }
-  }
-  window.addEventListener("hashchange", onHashChange);
-  cleanupHashListener = () =>
-    window.removeEventListener("hashchange", onHashChange);
 }
 
 // --- Message loading ---
@@ -218,6 +278,10 @@ function cleanup() {
 
 // --- Helpers ---
 
+function capitalize(s) {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 function formatTime(isoString) {
   const d = new Date(isoString);
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -227,4 +291,13 @@ function escapeHtml(str) {
   const div = document.createElement("div");
   div.textContent = str;
   return div.innerHTML;
+}
+
+function escapeAttr(str) {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 }

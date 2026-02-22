@@ -30,11 +30,11 @@
                 renderProjects(app, params),
             );
             onRoute("#/tenants/:tenantId/projects/:projectId", (params) =>
-                renderNodes(app, params),
+                renderChat(app, params),
             );
             onRoute(
-                "#/tenants/:tenantId/projects/:projectId/chat/:agentRole",
-                (params) => renderChat(app, params),
+                "#/tenants/:tenantId/projects/:projectId/settings",
+                (params) => renderNodes(app, params),
             );
 
             // On load: check session, redirect accordingly

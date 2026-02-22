@@ -79,7 +79,7 @@ async function navigateToProjectDetail(
 ) {
   await page.evaluate(
     ({ tid, pid }) => {
-      window.location.hash = `#/tenants/${tid}/projects/${pid}`;
+      window.location.hash = `#/tenants/${tid}/projects/${pid}/settings`;
     },
     { tid: tenantId, pid: projectId },
   );
@@ -210,12 +210,15 @@ test.describe("Foldable project sections", () => {
 
     // Navigate away to projects list
     await test.step("Navigate away and back", async () => {
+      // Back button in settings goes to chat, then back to projects
       await page.locator("#backBtn").click();
+      await expect(page.locator(".chat-container")).toBeVisible({ timeout: 5_000 });
+      await page.locator("#chatBackBtn").click();
       await expect(page.locator("h1")).toContainText("Persist E2E Org", {
         timeout: 5_000,
       });
 
-      // Navigate back to the same project
+      // Navigate back to the same project settings
       await navigateToProjectDetail(page, tenantId, projectId);
     });
 

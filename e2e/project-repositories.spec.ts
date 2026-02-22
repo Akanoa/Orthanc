@@ -861,7 +861,7 @@ async function navigateToProjectDetail(
 ) {
   await page.evaluate(
     ({ tid, pid }) => {
-      window.location.hash = `#/tenants/${tid}/projects/${pid}`;
+      window.location.hash = `#/tenants/${tid}/projects/${pid}/settings`;
     },
     { tid: tenantId, pid: projectId },
   );
