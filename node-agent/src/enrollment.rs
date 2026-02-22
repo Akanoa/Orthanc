@@ -61,6 +61,12 @@ pub async fn run_enroll(
     let store = CredentialStore::new(credential_dir);
     store.save(project_id, &response, control_plane_url)?;
 
+    // Signal the running daemon to pick up new credentials (best-effort, FR-010)
+    match crate::pid::PidFile::signal_daemon(credential_dir) {
+        Ok(()) => tracing::debug!(project_id = %project_id, "signaled daemon for credential reload"),
+        Err(e) => tracing::debug!(project_id = %project_id, error = %e, "could not signal daemon (best-effort)"),
+    }
+
     // Check if this enrollment would over-commit the node's physical resources
     let physical_cpu = num_cpus();
     let physical_ram_mb = total_ram_mb();

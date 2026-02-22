@@ -32,6 +32,9 @@ webpki-roots = "0.26"
 http-body-util = "0.1"
 tower = "0.5"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [build-dependencies]
 tonic-prost-build = "0.14"
 

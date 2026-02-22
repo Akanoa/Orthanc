@@ -6,6 +6,7 @@ pub struct AgentConfig {
     pub control_plane_url: Option<String>,
     pub grpc_url: Option<String>,
     pub heartbeat_interval: Duration,
+    pub credential_poll_interval: Duration,
     pub health_port: u16,
 }
 

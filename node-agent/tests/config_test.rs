@@ -10,6 +10,7 @@ fn make_config(cli_url: Option<&str>, grpc_url: Option<&str>) -> AgentConfig {
         control_plane_url: cli_url.map(String::from),
         grpc_url: grpc_url.map(String::from),
         heartbeat_interval: Duration::from_secs(10),
+        credential_poll_interval: Duration::from_secs(30),
         health_port: 8080,
     }
 }
