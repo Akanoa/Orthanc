@@ -183,6 +183,11 @@ test.describe("Node agent enrollment e2e", () => {
       // --- Step 7: Verify enrolled node appears in the web UI ---
       await test.step("Verify enrolled node visible in project nodes view", async () => {
         await page.goto(`/#/tenants/${tenantId!}/projects/${projectId!}`);
+        // Expand Enrolled Nodes section (collapsed by default)
+        const nodesSection = page.locator('.section[data-section="nodes"]');
+        await expect(nodesSection).toBeVisible({ timeout: 10_000 });
+        await nodesSection.locator(".section-header").click();
+        await expect(nodesSection).not.toHaveClass(/collapsed/);
         await expect(page.locator(".node-card")).toBeVisible({
           timeout: 10_000,
         });

@@ -988,10 +988,10 @@ test.describe("Agent role CRUD via API", () => {
       );
       expect(res.ok()).toBeTruthy();
       const roles = await res.json();
-      expect(roles.length).toBe(2);
-      // Alphabetical: architect < developer
-      expect(roles[0].label).toBe("architect");
-      expect(roles[1].label).toBe("developer");
+      // 5 seeded roles + 2 manually created = 7
+      expect(roles.length).toBe(7);
+      expect(roles.find((r: any) => r.label === "architect")).toBeDefined();
+      expect(roles.find((r: any) => r.label === "developer")).toBeDefined();
     });
 
     await test.step("Update role label and context", async () => {
@@ -1032,15 +1032,16 @@ test.describe("Agent role CRUD via API", () => {
       expect(res.status()).toBe(204);
     });
 
-    await test.step("List after deletion returns one role", async () => {
+    await test.step("List after deletion returns six roles", async () => {
       const res = await request.get(
         `/api/v1/projects/${projectId}/agent-roles`,
         { headers: { Cookie: `session=${cookie}` } },
       );
       expect(res.ok()).toBeTruthy();
       const roles = await res.json();
-      expect(roles.length).toBe(1);
-      expect(roles[0].label).toBe("developer");
+      // 5 seeded roles + 1 remaining manually created = 6
+      expect(roles.length).toBe(6);
+      expect(roles.find((r: any) => r.label === "developer")).toBeDefined();
     });
 
     await cleanup(cdpSession, authenticatorId);
@@ -1232,7 +1233,8 @@ test.describe("Role assignment via provider API", () => {
         { headers: { Cookie: `session=${cookie}` } },
       );
       const roles = await rolesRes.json();
-      expect(roles.length).toBe(2);
+      // 5 seeded roles + 2 manually created = 7
+      expect(roles.length).toBe(7);
     });
 
     await cleanup(cdpSession, authenticatorId);
