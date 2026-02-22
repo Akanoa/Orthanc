@@ -848,7 +848,6 @@ async function loadAiProviders(app, tenantId, projectId) {
 
     // Load providers
     const providers = await api.listAiProviders(projectId);
-    updateSectionCount(app, "ai", providers.length);
     const provCountEl = app.querySelector("#provider-count");
     if (provCountEl) provCountEl.textContent = `(${providers.length})`;
 
@@ -863,6 +862,9 @@ async function loadAiProviders(app, tenantId, projectId) {
       provListEl.innerHTML = providers.map((p) => renderAiCard(p, canManage)).join("");
       setupAiActions(app, tenantId, projectId);
     }
+
+    // Update section count + max-height after all DOM updates
+    updateSectionCount(app, "ai", providers.length);
   } catch (e) {
     if (credListEl) credListEl.innerHTML = "";
     if (provListEl) provListEl.innerHTML = `<div class="error">${escapeHtml(e.message)}</div>`;
