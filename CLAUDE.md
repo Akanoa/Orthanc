@@ -28,6 +28,7 @@ Auto-generated from all feature plans. Last updated: 2026-02-11
 - PostgreSQL (new `project_ai_credentials` table, modified `project_ai_providers` table, Flyway V021) (054-normalize-ai-credentials)
 - PostgreSQL (new migration V022), Flyway (055-agent-roles)
 - PostgreSQL (new Flyway migration V023 for spawn permissions table) (056-seed-project-roles)
+- PostgreSQL (new `platform_permissions` table, new `project_agent_role_permissions` join table, Flyway V024) (057-role-permissions)
 
 - Scala 3.5+/JVM 21 (control plane) + Rust stable (node agent) + sysinfo crate (RAM detection), Flyway V015 (NUMERIC CPU columns), pekko-grpc 1.1.1 (039-enrollment-resource-quota)
 - PostgreSQL (ALTER COLUMN INTEGER → NUMERIC(10,2) on enrollment_tokens.requested_cpu_cores, node_registrations.reserved_cpu_cores) (039-enrollment-resource-quota)
@@ -53,9 +54,9 @@ cargo test; cargo clippy
 Rust (stable) for node agents (ADR-0002); Scala 3.5+/JVM 21 for control-plane side (ADR-0002): Follow standard conventions
 
 ## Recent Changes
+- 057-role-permissions: Added Scala 3.5+ / JVM 21 (control plane), vanilla JavaScript ES2020+ (frontend) + Pekko HTTP 1.1.0, Tapir 1.11.11, Circe (JSON), ScalikeJDBC 4.3.2
 - 056-seed-project-roles: Added Scala 3.5+ / JVM 21 (control plane), vanilla JavaScript ES2020+ (frontend) + Pekko HTTP 1.1.0, Tapir 1.11.11, Circe (JSON), ScalikeJDBC 4.3.2
 - 055-agent-roles: Added Scala 3.5+ / JVM 21 (control plane), vanilla JavaScript ES2020+ (frontend) + Pekko HTTP 1.1.0, Tapir 1.11.11, Circe (JSON), ScalikeJDBC 4.3.2
-- 054-normalize-ai-credentials: Added Scala 3.5+ / JVM 21 (control plane), vanilla JavaScript ES2020+ (frontend) + Pekko HTTP 1.1.0, Tapir 1.11.11, Circe (JSON), ScalikeJDBC 4.3.2, BouncyCastle 1.83 (AES-256-GCM encryption)
 
 
 

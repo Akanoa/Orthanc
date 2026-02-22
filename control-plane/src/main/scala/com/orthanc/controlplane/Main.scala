@@ -22,6 +22,7 @@ import com.orthanc.controlplane.api.{
   OpenApiEndpoints,
   ProjectEndpoints,
   AgentRoleEndpoints,
+  PermissionEndpoints,
   AiCredentialEndpoints,
   AiProviderEndpoints,
   ProjectRepositoryEndpoints,
@@ -328,6 +329,8 @@ object Main extends LazyLogging:
       AiProviderEndpoints(aiProviderService, projectService, sessionManager, authorizationService)
     val auditEndpoints =
       AuditEndpoints(auditRepository, sessionManager, authorizationService)
+    val permissionEndpoints =
+      PermissionEndpoints(agentRoleRepository, sessionManager)
 
     // Collect all endpoint definitions (for OpenAPI doc generation and Swagger UI)
     val coreEndpoints = List(
@@ -337,7 +340,7 @@ object Main extends LazyLogging:
       ++ accountEndpoints.endpoints ++ tenantEndpoints.endpoints
       ++ invitationEndpoints.endpoints ++ membershipEndpoints.endpoints
       ++ projectEndpoints.endpoints ++ projectRepositoryEndpoints.endpoints
-      ++ agentRoleEndpoints.endpoints
+      ++ agentRoleEndpoints.endpoints ++ permissionEndpoints.endpoints
       ++ aiCredentialEndpoints.endpoints ++ aiProviderEndpoints.endpoints
       ++ enrollmentEndpoints.endpoints ++ auditEndpoints.endpoints
 
@@ -352,7 +355,7 @@ object Main extends LazyLogging:
       ++ accountEndpoints.routes ++ tenantEndpoints.routes
       ++ invitationEndpoints.routes ++ membershipEndpoints.routes
       ++ projectEndpoints.routes ++ projectRepositoryEndpoints.routes
-      ++ agentRoleEndpoints.routes
+      ++ agentRoleEndpoints.routes ++ permissionEndpoints.routes
       ++ aiCredentialEndpoints.routes ++ aiProviderEndpoints.routes
       ++ enrollmentEndpoints.routes ++ auditEndpoints.routes
 

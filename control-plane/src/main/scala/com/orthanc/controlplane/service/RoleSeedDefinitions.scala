@@ -8,7 +8,8 @@ object RoleSeedDefinitions:
   case class RoleSeed(
       label: String,
       defaultContext: String,
-      spawnTargetLabels: List[String]
+      spawnTargetLabels: List[String],
+      defaultPermissionIds: List[String] = List.empty
   )
 
   val roles: List[RoleSeed] = List(
@@ -22,7 +23,8 @@ object RoleSeedDefinitions:
         "You are unique within this project — there is only one Analyst. " +
         "When the analysis is complete, you spawn Architects to design the solution. " +
         "You do not implement code or make architectural decisions yourself.",
-      spawnTargetLabels = List("Architect")
+      spawnTargetLabels = List("Architect"),
+      defaultPermissionIds = PermissionCatalog.defaultPermissionsForRole("Analyst")
     ),
     RoleSeed(
       label = "Architect",
@@ -35,7 +37,8 @@ object RoleSeedDefinitions:
         "You do not spawn other Analysts — the Analyst role is unique per project. " +
         "You make design decisions, approve specifications, and assign tasks to developers. " +
         "You review code against architectural standards.",
-      spawnTargetLabels = List("Designer", "Merge Master", "Developer")
+      spawnTargetLabels = List("Designer", "Merge Master", "Developer"),
+      defaultPermissionIds = PermissionCatalog.defaultPermissionsForRole("Architect")
     ),
     RoleSeed(
       label = "Designer",
@@ -46,7 +49,8 @@ object RoleSeedDefinitions:
         "interaction requirements. You produce design specifications, mockups, and style guidelines " +
         "that Developers follow during implementation. You do not write production code or spawn " +
         "other roles.",
-      spawnTargetLabels = List.empty
+      spawnTargetLabels = List.empty,
+      defaultPermissionIds = PermissionCatalog.defaultPermissionsForRole("Designer")
     ),
     RoleSeed(
       label = "Merge Master",
@@ -56,7 +60,8 @@ object RoleSeedDefinitions:
         "the integration workflow decided by the Architect, and create merge requests on the " +
         "project repository. You ensure that all branches are integrated cleanly and that CI/CD " +
         "checks pass before merging. You do not implement features or spawn other roles.",
-      spawnTargetLabels = List.empty
+      spawnTargetLabels = List.empty,
+      defaultPermissionIds = PermissionCatalog.defaultPermissionsForRole("Merge Master")
     ),
     RoleSeed(
       label = "Developer",
@@ -68,6 +73,7 @@ object RoleSeedDefinitions:
         "You do not make architectural decisions, spawn other roles, or communicate laterally " +
         "with other Developers. If you encounter a decision beyond your scope, you escalate " +
         "to the Architect.",
-      spawnTargetLabels = List.empty
+      spawnTargetLabels = List.empty,
+      defaultPermissionIds = PermissionCatalog.defaultPermissionsForRole("Developer")
     )
   )
