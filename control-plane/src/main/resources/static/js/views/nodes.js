@@ -83,11 +83,12 @@ export async function renderNodes(app, params) {
         <h2><span class="section-chevron">▸</span>AI Providers<span class="section-count"></span></h2>
       </div>
       <div class="section-body">
-      <div class="ai-subsection">
+      <div class="ai-subsection" data-subsection="credentials">
         <div class="ai-subsection-header">
-          <h3>Credentials <span id="cred-count"></span></h3>
+          <h3><span class="subsection-chevron">▾</span>Credentials <span id="cred-count"></span></h3>
           <span id="add-cred-toggle"></span>
         </div>
+        <div class="ai-subsection-body">
         <div id="add-cred-form" class="hidden">
           <div class="repo-form">
             <div class="repo-form-title" id="cred-form-title">Add Credential</div>
@@ -127,6 +128,7 @@ export async function renderNodes(app, params) {
           </div>
         </div>
         <div id="cred-list"></div>
+        </div>
       </div>
       <div class="ai-subsection">
         <div class="ai-subsection-header">
@@ -276,6 +278,42 @@ function setupSectionCollapse(app, projectId) {
       saveSectionState(app, projectId);
     });
   });
+
+  // Subsection collapse (e.g. Credentials within AI Providers)
+  app.querySelectorAll(".ai-subsection[data-subsection]").forEach((sub) => {
+    const header = sub.querySelector(".ai-subsection-header");
+    const body = sub.querySelector(".ai-subsection-body");
+    if (!header || !body) return;
+
+    header.addEventListener("click", (e) => {
+      if (e.target.closest("button")) return;
+
+      const isCollapsing = !sub.classList.contains("collapsed");
+
+      if (isCollapsing) {
+        // Cancel credential form before collapsing
+        const cancelBtn = sub.querySelector("#cancelCredBtn");
+        const credForm = sub.querySelector("#add-cred-form");
+        if (cancelBtn && credForm && !credForm.classList.contains("hidden")) {
+          cancelBtn.click();
+        }
+        sub.classList.add("collapsed");
+      } else {
+        sub.classList.remove("collapsed");
+      }
+
+      const chevron = sub.querySelector(".subsection-chevron");
+      if (chevron) chevron.textContent = isCollapsing ? "▸" : "▾";
+
+      // Update parent section max-height
+      const sectionBody = sub.closest(".section-body");
+      if (sectionBody) {
+        setTimeout(() => { sectionBody.style.maxHeight = sectionBody.scrollHeight + "px"; }, 260);
+      }
+
+      saveSectionState(app, projectId);
+    });
+  });
 }
 
 function saveSectionState(app, projectId) {
@@ -283,6 +321,9 @@ function saveSectionState(app, projectId) {
     const state = {};
     app.querySelectorAll(".section[data-section]").forEach((section) => {
       state[section.dataset.section] = section.classList.contains("collapsed");
+    });
+    app.querySelectorAll(".ai-subsection[data-subsection]").forEach((sub) => {
+      state["sub:" + sub.dataset.subsection] = sub.classList.contains("collapsed");
     });
     localStorage.setItem(`orthanc-sections-${projectId}`, JSON.stringify(state));
   } catch (_) {
@@ -304,6 +345,14 @@ function restoreSectionState(app, projectId) {
         if (body) body.style.maxHeight = body.scrollHeight + "px";
         const chevron = section.querySelector(".section-chevron");
         if (chevron) chevron.textContent = "▾";
+      }
+    });
+    app.querySelectorAll(".ai-subsection[data-subsection]").forEach((sub) => {
+      const key = "sub:" + sub.dataset.subsection;
+      if (state[key] === true) {
+        sub.classList.add("collapsed");
+        const chevron = sub.querySelector(".subsection-chevron");
+        if (chevron) chevron.textContent = "▸";
       }
     });
   } catch (_) {

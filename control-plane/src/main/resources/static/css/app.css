@@ -309,6 +309,8 @@ button.small {
     justify-content: space-between;
     align-items: center;
     margin-bottom: 8px;
+    cursor: pointer;
+    user-select: none;
 }
 
 .ai-subsection-header h3 {
@@ -317,7 +319,28 @@ button.small {
     font-weight: 600;
 }
 
-.ai-subsection-header h3 span {
+.subsection-chevron {
+    display: inline-block;
+    margin-right: 4px;
+    transition: transform 0.25s ease;
+    font-size: 0.85em;
+}
+
+.ai-subsection.collapsed .subsection-chevron {
+    transform: rotate(-90deg);
+}
+
+.ai-subsection-body {
+    overflow: hidden;
+    transition: max-height 0.25s ease-out;
+}
+
+.ai-subsection.collapsed .ai-subsection-body {
+    max-height: 0 !important;
+    margin: 0;
+}
+
+.ai-subsection-header h3 span:not(.subsection-chevron) {
     font-size: 0.85em;
     font-weight: normal;
     color: #888;
