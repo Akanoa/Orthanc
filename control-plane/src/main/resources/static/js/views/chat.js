@@ -174,8 +174,9 @@ async function loadAgentRoles(selectEl, projectId) {
 function connectToStream(projectId, agentRole, messagesEl, statusDot, statusLabel) {
   activeStream = connectStream(projectId, agentRole, {
     onMessage(msg) {
+      const wasAtBottom = isNearBottom(messagesEl);
       appendMessage(messagesEl, msg);
-      if (isNearBottom(messagesEl)) {
+      if (wasAtBottom) {
         scrollToBottom(messagesEl);
       }
     },
