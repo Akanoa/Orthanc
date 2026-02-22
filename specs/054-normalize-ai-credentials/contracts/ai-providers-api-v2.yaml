@@ -1,0 +1,362 @@
+openapi: 3.0.3
+info:
+  title: AI Providers API (v2 — credential-based)
+  description: >
+    Modified AI provider endpoints. Providers now reference a shared credential
+    instead of storing their own API key, provider type, and endpoint URL.
+  version: 2.0.0
+
+paths:
+  /api/v1/projects/{project_id}/ai-providers:
+    post:
+      summary: Create a new AI provider configuration
+      description: >
+        Creates a provider configuration linked to an existing credential.
+        The provider inherits provider type, endpoint URL, and API key from
+        the credential. Only label and default model are specified here.
+      operationId: addAiProvider
+      tags: [AI Providers]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddAiProviderRequest'
+      responses:
+        '201':
+          description: Provider created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiProviderResponse'
+        '400':
+          description: Validation error (invalid label, credential not found)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Provider with this label already exists in project
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    get:
+      summary: List all AI provider configurations for a project
+      description: >
+        Returns all provider configurations with credential metadata
+        denormalized (provider_type, endpoint_url, has_api_key, credential_label).
+      operationId: listAiProviders
+      tags: [AI Providers]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: List of providers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AiProviderResponse'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/projects/{project_id}/ai-providers/{provider_id}:
+    put:
+      summary: Update an AI provider configuration
+      description: >
+        Updates provider fields. credential_id can be changed to reassign
+        the provider to a different credential. Label and default model
+        are updatable as before.
+      operationId: updateAiProvider
+      tags: [AI Providers]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ProviderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAiProviderRequest'
+      responses:
+        '200':
+          description: Provider updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiProviderResponse'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project or provider not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Label already exists in project
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    delete:
+      summary: Delete an AI provider configuration
+      description: Deletes a provider configuration. Does not affect the linked credential.
+      operationId: deleteAiProvider
+      tags: [AI Providers]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ProviderId'
+      responses:
+        '204':
+          description: Provider deleted
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project or provider not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/projects/{project_id}/ai-providers/{provider_id}/test-connection:
+    post:
+      summary: Test provider connectivity
+      description: >
+        Tests connectivity using the linked credential's API key.
+        Returns success/failure and available models on success.
+      operationId: testAiProviderConnection
+      tags: [AI Providers]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ProviderId'
+      responses:
+        '200':
+          description: Connection test result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiProviderTestConnectionResponse'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project, provider, or credential not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/projects/{project_id}/ai-providers/{provider_id}/models:
+    post:
+      summary: Fetch available models
+      description: >
+        Fetches available models from the provider using the linked
+        credential's API key.
+      operationId: fetchAiProviderModels
+      tags: [AI Providers]
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ProviderId'
+      responses:
+        '200':
+          description: Model list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiProviderListModelsResponse'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project, provider, or credential not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: session
+
+  parameters:
+    ProjectId:
+      name: project_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ProviderId:
+      name: provider_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    AddAiProviderRequest:
+      type: object
+      required: [label, credential_id]
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: "Claude Sonnet for Code Review"
+        credential_id:
+          type: string
+          format: uuid
+          description: "Reference to an existing credential in the same project"
+        default_model:
+          type: string
+          nullable: true
+          maxLength: 255
+          example: "claude-sonnet-4-20250514"
+
+    UpdateAiProviderRequest:
+      type: object
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 100
+        credential_id:
+          type: string
+          format: uuid
+          description: "Change the linked credential"
+        default_model:
+          type: string
+          nullable: true
+          maxLength: 255
+
+    AiProviderResponse:
+      type: object
+      required: [id, project_id, label, credential_id, credential_label, provider_type, endpoint_url, has_api_key, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        label:
+          type: string
+        credential_id:
+          type: string
+          format: uuid
+        credential_label:
+          type: string
+          description: "Denormalized from the linked credential"
+        provider_type:
+          type: string
+          description: "Denormalized from the linked credential"
+        endpoint_url:
+          type: string
+          description: "Denormalized from the linked credential"
+        default_model:
+          type: string
+          nullable: true
+        has_api_key:
+          type: boolean
+          description: "Denormalized from the linked credential"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    AiProviderTestConnectionResponse:
+      type: object
+      required: [success, message]
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        models:
+          type: array
+          items:
+            type: string
+          nullable: true
+
+    AiProviderListModelsResponse:
+      type: object
+      required: [models]
+      properties:
+        models:
+          type: array
+          items:
+            type: string
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string

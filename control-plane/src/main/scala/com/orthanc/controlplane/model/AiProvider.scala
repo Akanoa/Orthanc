@@ -8,26 +8,35 @@ import java.time.Instant
 import java.util.UUID
 
 /** Domain model for a project AI provider configuration.
-  * Encrypted credential fields are NOT stored in this model —
-  * they are handled by EncryptionService during read/write.
+  * Provider type, endpoint URL, and API key now live on the linked credential.
   */
 final case class AiProviderEntity(
     id: UUID,
     projectId: UUID,
     label: String,
-    providerType: String,
-    endpointUrl: String,
+    credentialId: UUID,
     defaultModel: Option[String],
     updatedBy: UUID,
     createdAt: Instant,
     updatedAt: Instant
 )
 
-/** API response model — API key is masked to a boolean indicator. */
+/** Provider entity with denormalized credential metadata (from JOIN). */
+final case class AiProviderWithCredential(
+    provider: AiProviderEntity,
+    credentialLabel: String,
+    providerType: String,
+    endpointUrl: String,
+    hasApiKey: Boolean
+)
+
+/** API response model — includes denormalized credential fields. */
 final case class AiProviderResponse(
     id: UUID,
     project_id: UUID,
     label: String,
+    credential_id: UUID,
+    credential_label: String,
     provider_type: String,
     endpoint_url: String,
     default_model: Option[String],
@@ -41,12 +50,10 @@ object AiProviderResponse:
   given Decoder[AiProviderResponse] = deriveDecoder
   given Schema[AiProviderResponse] = Schema.derived
 
-/** Add-provider request. */
+/** Add-provider request — references a credential instead of inline key. */
 final case class AddAiProviderRequest(
     label: String,
-    provider_type: String,
-    endpoint_url: String,
-    api_key: Option[String] = None,
+    credential_id: UUID,
     default_model: Option[String] = None
 )
 
@@ -58,8 +65,7 @@ object AddAiProviderRequest:
 /** Update-provider request (all fields optional). */
 final case class UpdateAiProviderRequest(
     label: Option[String] = None,
-    endpoint_url: Option[String] = None,
-    api_key: Option[String] = None,
+    credential_id: Option[UUID] = None,
     default_model: Option[String] = None
 )
 
