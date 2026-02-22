@@ -1,6 +1,6 @@
 package com.orthanc.controlplane.service
 
-import com.orthanc.controlplane.repository.{AiProviderRepository, AuditRepository}
+import com.orthanc.controlplane.repository.{AiCredentialRepository, AiProviderRepository, AuditRepository}
 import com.orthanc.controlplane.test.{PostgresSpec, TestDataFactory}
 import scalikejdbc.*
 
@@ -9,14 +9,24 @@ import java.util.{Base64, UUID}
 class AiProviderServiceSpec extends PostgresSpec:
 
   private val aiProviderRepository = AiProviderRepository()
+  private val aiCredentialRepository = AiCredentialRepository()
   private val projectRepository = com.orthanc.controlplane.repository.ProjectRepository()
   private val auditRepository = AuditRepository()
   private val testKeyBase64 = Base64.getEncoder.encodeToString(Array.fill[Byte](32)(0x42))
   private val encryptionService = EncryptionService(testKeyBase64)
-  private val service = AiProviderService(
-    aiProviderRepository,
+  private val aiModelQuery = AiModelQuery(encryptionService)
+  private val credentialService = AiCredentialService(
+    aiCredentialRepository,
     projectRepository,
     encryptionService,
+    aiModelQuery,
+    auditRepository
+  )
+  private val service = AiProviderService(
+    aiProviderRepository,
+    aiCredentialRepository,
+    projectRepository,
+    aiModelQuery,
     auditRepository
   )
 
@@ -31,15 +41,28 @@ class AiProviderServiceSpec extends PostgresSpec:
     }
     (accountId, tenantId, projectId)
 
-  // --- T011: Add + List tests ---
+  /** Helper: create a credential and return its ID */
+  private def createCredential(
+      accountId: UUID, projectId: UUID, tenantId: UUID,
+      label: String, providerType: String, endpointUrl: String,
+      apiKey: Option[String] = None
+  ): UUID =
+    credentialService.addCredential(
+      accountId, projectId, tenantId,
+      label, providerType, endpointUrl,
+      apiKey, hasManageAnyProject = false
+    ).toOption.get.id
+
+  // --- Add + List tests ---
 
   "AiProviderService.addProvider" should {
-    "add an Ollama provider without API key" in {
+    "add a provider referencing an Ollama credential" in {
       val (accountId, tenantId, projectId) = setupProject()
+      val credId = createCredential(accountId, projectId, tenantId, "Ollama Cred", "ollama", "http://localhost:11434")
+
       val result = service.addProvider(
         accountId, projectId, tenantId,
-        "Local Ollama", "ollama", "http://localhost:11434",
-        None, None, hasManageAnyProject = false
+        "Local Ollama", credId, None, hasManageAnyProject = false
       )
       result.isRight shouldBe true
       val provider = result.toOption.get
@@ -48,65 +71,51 @@ class AiProviderServiceSpec extends PostgresSpec:
       provider.endpoint_url shouldBe "http://localhost:11434"
       provider.has_api_key shouldBe false
       provider.default_model shouldBe None
+      provider.credential_id shouldBe credId
+      provider.credential_label shouldBe "Ollama Cred"
     }
 
-    "add a provider with API key and default model" in {
+    "add a provider with default model" in {
       val (accountId, tenantId, projectId) = setupProject()
+      val credId = createCredential(accountId, projectId, tenantId, "OAI Cred", "openai", "https://api.openai.com", Some("sk-key"))
+
       val result = service.addProvider(
         accountId, projectId, tenantId,
-        "Secured Ollama", "ollama", "https://ollama.example.com",
-        Some("secret-bearer-token"), Some("llama3"), hasManageAnyProject = false
+        "GPT Provider", credId, Some("gpt-4"), hasManageAnyProject = false
       )
       result.isRight shouldBe true
       val provider = result.toOption.get
       provider.has_api_key shouldBe true
-      provider.default_model shouldBe Some("llama3")
+      provider.default_model shouldBe Some("gpt-4")
     }
 
     "reject duplicate label within same project" in {
       val (accountId, tenantId, projectId) = setupProject()
-      service.addProvider(
-        accountId, projectId, tenantId,
-        "Ollama", "ollama", "http://localhost:11434",
-        None, None, hasManageAnyProject = false
-      )
-      val result = service.addProvider(
-        accountId, projectId, tenantId,
-        "Ollama", "ollama", "http://other:11434",
-        None, None, hasManageAnyProject = false
-      )
+      val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
+
+      service.addProvider(accountId, projectId, tenantId, "Ollama", credId, None, hasManageAnyProject = false)
+      val result = service.addProvider(accountId, projectId, tenantId, "Ollama", credId, None, hasManageAnyProject = false)
       result.isLeft shouldBe true
       result.left.toOption.get should include("already exists")
     }
 
-    "reject invalid URL (no scheme)" in {
+    "reject non-existent credential" in {
       val (accountId, tenantId, projectId) = setupProject()
       val result = service.addProvider(
         accountId, projectId, tenantId,
-        "Bad URL", "ollama", "localhost:11434",
-        None, None, hasManageAnyProject = false
+        "Bad Cred", UUID.randomUUID(), None, hasManageAnyProject = false
       )
       result.isLeft shouldBe true
-      result.left.toOption.get should include("must start with")
+      result.left.toOption.get should include("credential not found")
     }
 
     "reject empty label" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val result = service.addProvider(
-        accountId, projectId, tenantId,
-        "", "ollama", "http://localhost:11434",
-        None, None, hasManageAnyProject = false
-      )
-      result.isLeft shouldBe true
-      result.left.toOption.get should include("must not be empty")
-    }
+      val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
 
-    "reject empty provider type" in {
-      val (accountId, tenantId, projectId) = setupProject()
       val result = service.addProvider(
         accountId, projectId, tenantId,
-        "Test", "", "http://localhost:11434",
-        None, None, hasManageAnyProject = false
+        "", credId, None, hasManageAnyProject = false
       )
       result.isLeft shouldBe true
       result.left.toOption.get should include("must not be empty")
@@ -114,11 +123,10 @@ class AiProviderServiceSpec extends PostgresSpec:
 
     "create audit entry on add" in {
       val (accountId, tenantId, projectId) = setupProject()
-      service.addProvider(
-        accountId, projectId, tenantId,
-        "Audited Provider", "ollama", "http://localhost:11434",
-        None, None, hasManageAnyProject = false
-      )
+      val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
+
+      service.addProvider(accountId, projectId, tenantId, "Audited Provider", credId, None, hasManageAnyProject = false)
+
       val auditCount = DB.readOnly { implicit session =>
         sql"""SELECT COUNT(*) AS cnt FROM audit_entries
               WHERE actor_id = ${accountId.toString}::uuid
@@ -134,19 +142,19 @@ class AiProviderServiceSpec extends PostgresSpec:
   }
 
   "AiProviderService.listProviders" should {
-    "return masked responses (has_api_key but no raw key)" in {
+    "return providers with credential metadata" in {
       val (accountId, tenantId, projectId) = setupProject()
-      service.addProvider(
-        accountId, projectId, tenantId,
-        "Provider With Key", "ollama", "http://localhost:11434",
-        Some("my-secret-key"), None, hasManageAnyProject = false
-      )
+      val credId = createCredential(accountId, projectId, tenantId, "My Cred", "openai", "https://api.openai.com", Some("key"))
+
+      service.addProvider(accountId, projectId, tenantId, "Provider 1", credId, None, hasManageAnyProject = false)
+
       val result = service.listProviders(projectId, tenantId)
       result.isRight shouldBe true
       val providers = result.toOption.get
       providers should have length 1
+      providers.head.credential_label shouldBe "My Cred"
+      providers.head.provider_type shouldBe "openai"
       providers.head.has_api_key shouldBe true
-      // Verify the response type doesn't contain the raw key (it's a boolean, not a string)
     }
 
     "return empty list for project with no providers" in {
@@ -157,87 +165,63 @@ class AiProviderServiceSpec extends PostgresSpec:
     }
   }
 
-  // --- T015: Update tests ---
+  // --- Update tests ---
 
   "AiProviderService.updateProvider" should {
-    "update URL while preserving API key" in {
+    "update label" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val added = service.addProvider(
-        accountId, projectId, tenantId,
-        "Update Test", "ollama", "http://old:11434",
-        Some("secret-key"), None, hasManageAnyProject = false
-      ).toOption.get
+      val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
+      val added = service.addProvider(accountId, projectId, tenantId, "Old Label", credId, None, hasManageAnyProject = false).toOption.get
 
       val result = service.updateProvider(
         accountId, projectId, added.id, tenantId,
-        None, Some("http://new:11434"), None, None,
-        hasManageAnyProject = false
+        Some("New Label"), None, None, hasManageAnyProject = false
+      )
+      result.isRight shouldBe true
+      result.toOption.get.label shouldBe "New Label"
+    }
+
+    "switch credential" in {
+      val (accountId, tenantId, projectId) = setupProject()
+      val credId1 = createCredential(accountId, projectId, tenantId, "Cred 1", "ollama", "http://localhost:11434")
+      val credId2 = createCredential(accountId, projectId, tenantId, "Cred 2", "openai", "https://api.openai.com", Some("key"))
+      val added = service.addProvider(accountId, projectId, tenantId, "Switch Test", credId1, None, hasManageAnyProject = false).toOption.get
+
+      val result = service.updateProvider(
+        accountId, projectId, added.id, tenantId,
+        None, Some(credId2), None, hasManageAnyProject = false
       )
       result.isRight shouldBe true
       val updated = result.toOption.get
-      updated.endpoint_url shouldBe "http://new:11434"
-      updated.has_api_key shouldBe true // API key preserved
+      updated.credential_id shouldBe credId2
+      updated.credential_label shouldBe "Cred 2"
+      updated.provider_type shouldBe "openai"
+      updated.has_api_key shouldBe true
     }
 
-    "replace API key when new one provided" in {
+    "reject non-existent credential on update" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val added = service.addProvider(
-        accountId, projectId, tenantId,
-        "Key Rotation", "ollama", "http://localhost:11434",
-        Some("old-key"), None, hasManageAnyProject = false
-      ).toOption.get
+      val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
+      val added = service.addProvider(accountId, projectId, tenantId, "Test", credId, None, hasManageAnyProject = false).toOption.get
 
       val result = service.updateProvider(
         accountId, projectId, added.id, tenantId,
-        None, None, Some("new-key"), None,
-        hasManageAnyProject = false
+        None, Some(UUID.randomUUID()), None, hasManageAnyProject = false
       )
-      result.isRight shouldBe true
-      result.toOption.get.has_api_key shouldBe true
-
-      // Verify the encrypted key changed by reading raw DB
-      val row = DB.readOnly { implicit session =>
-        aiProviderRepository.findById(added.id)
-      }
-      row.isDefined shouldBe true
-      val decrypted = encryptionService.decryptString(row.get.encryptedApiKey.get)
-      decrypted shouldBe "new-key"
-    }
-
-    "clear API key when empty string provided" in {
-      val (accountId, tenantId, projectId) = setupProject()
-      val added = service.addProvider(
-        accountId, projectId, tenantId,
-        "Clear Key", "ollama", "http://localhost:11434",
-        Some("to-be-cleared"), None, hasManageAnyProject = false
-      ).toOption.get
-
-      val result = service.updateProvider(
-        accountId, projectId, added.id, tenantId,
-        None, None, Some(""), None,
-        hasManageAnyProject = false
-      )
-      result.isRight shouldBe true
-      result.toOption.get.has_api_key shouldBe false
+      result.isLeft shouldBe true
+      result.left.toOption.get should include("credential not found")
     }
 
     "reject duplicate label on update" in {
       val (accountId, tenantId, projectId) = setupProject()
-      service.addProvider(
-        accountId, projectId, tenantId,
-        "First", "ollama", "http://localhost:11434",
-        None, None, hasManageAnyProject = false
-      )
-      val second = service.addProvider(
-        accountId, projectId, tenantId,
-        "Second", "ollama", "http://localhost:11434",
-        None, None, hasManageAnyProject = false
-      ).toOption.get
+      val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
+
+      service.addProvider(accountId, projectId, tenantId, "First", credId, None, hasManageAnyProject = false)
+      val second = service.addProvider(accountId, projectId, tenantId, "Second", credId, None, hasManageAnyProject = false).toOption.get
 
       val result = service.updateProvider(
         accountId, projectId, second.id, tenantId,
-        Some("First"), None, None, None,
-        hasManageAnyProject = false
+        Some("First"), None, None, hasManageAnyProject = false
       )
       result.isLeft shouldBe true
       result.left.toOption.get should include("already exists")
@@ -247,58 +231,41 @@ class AiProviderServiceSpec extends PostgresSpec:
       val (accountId, tenantId, projectId) = setupProject()
       val result = service.updateProvider(
         accountId, projectId, UUID.randomUUID(), tenantId,
-        Some("New Label"), None, None, None,
-        hasManageAnyProject = false
+        Some("New Label"), None, None, hasManageAnyProject = false
       )
       result.isLeft shouldBe true
       result.left.toOption.get should include("not found")
     }
   }
 
-  // --- T019: Delete tests ---
+  // --- Delete tests ---
 
   "AiProviderService.deleteProvider" should {
     "delete an existing provider" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val added = service.addProvider(
-        accountId, projectId, tenantId,
-        "To Delete", "ollama", "http://localhost:11434",
-        None, None, hasManageAnyProject = false
-      ).toOption.get
+      val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
+      val added = service.addProvider(accountId, projectId, tenantId, "To Delete", credId, None, hasManageAnyProject = false).toOption.get
 
-      val result = service.deleteProvider(
-        accountId, projectId, added.id, tenantId,
-        hasManageAnyProject = false
-      )
+      val result = service.deleteProvider(accountId, projectId, added.id, tenantId, hasManageAnyProject = false)
       result.isRight shouldBe true
 
-      // Verify it's gone
       val providers = service.listProviders(projectId, tenantId).toOption.get
       providers shouldBe empty
     }
 
     "return error for non-existent provider" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val result = service.deleteProvider(
-        accountId, projectId, UUID.randomUUID(), tenantId,
-        hasManageAnyProject = false
-      )
+      val result = service.deleteProvider(accountId, projectId, UUID.randomUUID(), tenantId, hasManageAnyProject = false)
       result.isLeft shouldBe true
       result.left.toOption.get should include("not found")
     }
 
     "create audit entry on delete" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val added = service.addProvider(
-        accountId, projectId, tenantId,
-        "Audit Delete", "ollama", "http://localhost:11434",
-        None, None, hasManageAnyProject = false
-      ).toOption.get
+      val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
+      val added = service.addProvider(accountId, projectId, tenantId, "Audit Delete", credId, None, hasManageAnyProject = false).toOption.get
 
-      service.deleteProvider(
-        accountId, projectId, added.id, tenantId,
-        hasManageAnyProject = false
-      )
+      service.deleteProvider(accountId, projectId, added.id, tenantId, hasManageAnyProject = false)
 
       val auditCount = DB.readOnly { implicit session =>
         sql"""SELECT COUNT(*) AS cnt FROM audit_entries
@@ -314,23 +281,18 @@ class AiProviderServiceSpec extends PostgresSpec:
     }
   }
 
-  // --- T011 (FR-007): Cascade delete test ---
+  // --- Cascade delete test ---
 
   "AiProviderService cascade delete" should {
     "delete providers when parent project is deleted" in {
       val (accountId, tenantId, projectId) = setupProject()
-      service.addProvider(
-        accountId, projectId, tenantId,
-        "Cascade Test", "ollama", "http://localhost:11434",
-        None, None, hasManageAnyProject = false
-      )
+      val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
+      service.addProvider(accountId, projectId, tenantId, "Cascade Test", credId, None, hasManageAnyProject = false)
 
-      // Delete the project directly
       DB.autoCommit { implicit session =>
         sql"DELETE FROM projects WHERE id = ${projectId.toString}::uuid".update.apply()
       }
 
-      // Verify providers are gone (cascade)
       val count = DB.readOnly { implicit session =>
         sql"SELECT COUNT(*) AS cnt FROM project_ai_providers WHERE project_id = ${projectId.toString}::uuid"
           .map(_.long("cnt"))
@@ -342,21 +304,15 @@ class AiProviderServiceSpec extends PostgresSpec:
     }
   }
 
-  // --- T023: Connectivity test (service-level, no mock HTTP — tests error paths) ---
+  // --- Connectivity test (service-level, no mock HTTP — tests error paths) ---
 
   "AiProviderService.testConnection" should {
     "return failure for unreachable endpoint" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val added = service.addProvider(
-        accountId, projectId, tenantId,
-        "Unreachable", "ollama", "http://192.0.2.1:11434",
-        None, None, hasManageAnyProject = false
-      ).toOption.get
+      val credId = createCredential(accountId, projectId, tenantId, "Unreachable Cred", "ollama", "http://192.0.2.1:11434")
+      val added = service.addProvider(accountId, projectId, tenantId, "Unreachable", credId, None, hasManageAnyProject = false).toOption.get
 
-      val result = service.testConnection(
-        accountId, projectId, added.id, tenantId,
-        hasManageAnyProject = false
-      )
+      val result = service.testConnection(accountId, projectId, added.id, tenantId, hasManageAnyProject = false)
       result.isRight shouldBe true
       val response = result.toOption.get
       response.success shouldBe false
@@ -366,10 +322,7 @@ class AiProviderServiceSpec extends PostgresSpec:
 
     "return error for non-existent provider" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val result = service.testConnection(
-        accountId, projectId, UUID.randomUUID(), tenantId,
-        hasManageAnyProject = false
-      )
+      val result = service.testConnection(accountId, projectId, UUID.randomUUID(), tenantId, hasManageAnyProject = false)
       result.isLeft shouldBe true
       result.left.toOption.get should include("not found")
     }
@@ -377,249 +330,47 @@ class AiProviderServiceSpec extends PostgresSpec:
     "never include API key in error messages" in {
       val (accountId, tenantId, projectId) = setupProject()
       val secretKey = "super-secret-api-key-12345"
-      val added = service.addProvider(
-        accountId, projectId, tenantId,
-        "Key Leak Test", "ollama", "http://192.0.2.1:11434",
-        Some(secretKey), None, hasManageAnyProject = false
-      ).toOption.get
+      val credId = createCredential(accountId, projectId, tenantId, "Secret Cred", "ollama", "http://192.0.2.1:11434", Some(secretKey))
+      val added = service.addProvider(accountId, projectId, tenantId, "Key Leak Test", credId, None, hasManageAnyProject = false).toOption.get
 
-      val result = service.testConnection(
-        accountId, projectId, added.id, tenantId,
-        hasManageAnyProject = false
-      )
-      result.isRight shouldBe true
-      val response = result.toOption.get
-      response.message should not include secretKey
-    }
-  }
-
-  // --- T027: Model listing tests ---
-
-  "AiProviderService.listModels" should {
-    "return empty list for unreachable provider" in {
-      val (accountId, tenantId, projectId) = setupProject()
-      val added = service.addProvider(
-        accountId, projectId, tenantId,
-        "No Models", "ollama", "http://192.0.2.1:11434",
-        None, None, hasManageAnyProject = false
-      ).toOption.get
-
-      val result = service.listModels(projectId, added.id, tenantId)
-      result.isRight shouldBe true
-      result.toOption.get.models shouldBe empty
-    }
-
-    "return error for non-existent provider" in {
-      val (_, tenantId, projectId) = setupProject()
-      val result = service.listModels(projectId, UUID.randomUUID(), tenantId)
-      result.isLeft shouldBe true
-      result.left.toOption.get should include("not found")
-    }
-  }
-
-  // --- T006: Anthropic provider tests ---
-
-  "AiProviderService with Anthropic provider" should {
-    "add an Anthropic provider with auto-filled URL" in {
-      val (accountId, tenantId, projectId) = setupProject()
-      val result = service.addProvider(
-        accountId, projectId, tenantId,
-        "Claude API", "anthropic", "https://api.anthropic.com",
-        Some("sk-ant-test-key"), None, hasManageAnyProject = false
-      )
-      result.isRight shouldBe true
-      val provider = result.toOption.get
-      provider.provider_type shouldBe "anthropic"
-      provider.endpoint_url shouldBe "https://api.anthropic.com"
-      provider.has_api_key shouldBe true
-    }
-
-    "return failure for unreachable Anthropic endpoint" in {
-      val (accountId, tenantId, projectId) = setupProject()
-      val added = service.addProvider(
-        accountId, projectId, tenantId,
-        "Bad Anthropic", "anthropic", "http://192.0.2.1:443",
-        Some("sk-ant-fake"), None, hasManageAnyProject = false
-      ).toOption.get
-      val result = service.testConnection(
-        accountId, projectId, added.id, tenantId,
-        hasManageAnyProject = false
-      )
-      result.isRight shouldBe true
-      result.toOption.get.success shouldBe false
-    }
-
-    "not leak API key in Anthropic error messages" in {
-      val (accountId, tenantId, projectId) = setupProject()
-      val secretKey = "sk-ant-super-secret-key-99"
-      val added = service.addProvider(
-        accountId, projectId, tenantId,
-        "Anthropic Leak Test", "anthropic", "http://192.0.2.1:443",
-        Some(secretKey), None, hasManageAnyProject = false
-      ).toOption.get
-      val result = service.testConnection(
-        accountId, projectId, added.id, tenantId,
-        hasManageAnyProject = false
-      )
+      val result = service.testConnection(accountId, projectId, added.id, tenantId, hasManageAnyProject = false)
       result.isRight shouldBe true
       result.toOption.get.message should not include secretKey
     }
   }
 
-  // --- T008: OpenAI provider tests ---
+  // --- Provider type tests via different credentials ---
 
-  "AiProviderService with OpenAI provider" should {
-    "add an OpenAI provider with auto-filled URL" in {
+  "AiProviderService with different credential types" should {
+    "work with Anthropic credential" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val result = service.addProvider(
-        accountId, projectId, tenantId,
-        "GPT API", "openai", "https://api.openai.com",
-        Some("sk-test-key"), None, hasManageAnyProject = false
-      )
+      val credId = createCredential(accountId, projectId, tenantId, "Anthropic Key", "anthropic", "https://api.anthropic.com", Some("sk-ant-test"))
+      val result = service.addProvider(accountId, projectId, tenantId, "Claude", credId, None, hasManageAnyProject = false)
       result.isRight shouldBe true
-      val provider = result.toOption.get
-      provider.provider_type shouldBe "openai"
-      provider.has_api_key shouldBe true
+      result.toOption.get.provider_type shouldBe "anthropic"
     }
 
-    "return failure for unreachable OpenAI endpoint" in {
+    "work with OpenAI credential" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val added = service.addProvider(
-        accountId, projectId, tenantId,
-        "Bad OpenAI", "openai", "http://192.0.2.1:443",
-        Some("sk-fake"), None, hasManageAnyProject = false
-      ).toOption.get
-      val result = service.testConnection(
-        accountId, projectId, added.id, tenantId,
-        hasManageAnyProject = false
-      )
+      val credId = createCredential(accountId, projectId, tenantId, "OpenAI Key", "openai", "https://api.openai.com", Some("sk-test"))
+      val result = service.addProvider(accountId, projectId, tenantId, "GPT", credId, None, hasManageAnyProject = false)
       result.isRight shouldBe true
-      result.toOption.get.success shouldBe false
+      result.toOption.get.provider_type shouldBe "openai"
     }
 
-    "not leak API key in OpenAI error messages" in {
+    "work with Gemini credential" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val secretKey = "sk-openai-super-secret-key-42"
-      val added = service.addProvider(
-        accountId, projectId, tenantId,
-        "OpenAI Leak Test", "openai", "http://192.0.2.1:443",
-        Some(secretKey), None, hasManageAnyProject = false
-      ).toOption.get
-      val result = service.testConnection(
-        accountId, projectId, added.id, tenantId,
-        hasManageAnyProject = false
-      )
+      val credId = createCredential(accountId, projectId, tenantId, "Gemini Key", "gemini", "https://generativelanguage.googleapis.com", Some("AIzaSy-test"))
+      val result = service.addProvider(accountId, projectId, tenantId, "Gemini", credId, None, hasManageAnyProject = false)
       result.isRight shouldBe true
-      result.toOption.get.message should not include secretKey
-    }
-  }
-
-  // --- Gemini provider tests (feature 052) ---
-
-  "AiProviderService with Gemini provider" should {
-    "add a Gemini provider with auto-filled URL and API key" in {
-      val (accountId, tenantId, projectId) = setupProject()
-      val result = service.addProvider(
-        accountId, projectId, tenantId,
-        "Google Gemini", "gemini", "https://generativelanguage.googleapis.com",
-        Some("AIzaSy-test-key"), None, hasManageAnyProject = false
-      )
-      result.isRight shouldBe true
-      val provider = result.toOption.get
-      provider.provider_type shouldBe "gemini"
-      provider.endpoint_url shouldBe "https://generativelanguage.googleapis.com"
-      provider.has_api_key shouldBe true
+      result.toOption.get.provider_type shouldBe "gemini"
     }
 
-    "add a Gemini provider without API key" in {
+    "work with Azure OpenAI credential" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val result = service.addProvider(
-        accountId, projectId, tenantId,
-        "Gemini No Key", "gemini", "https://generativelanguage.googleapis.com",
-        None, None, hasManageAnyProject = false
-      )
+      val credId = createCredential(accountId, projectId, tenantId, "Azure Key", "azure_openai", "https://myresource.openai.azure.com", Some("azure-key"))
+      val result = service.addProvider(accountId, projectId, tenantId, "Azure GPT", credId, None, hasManageAnyProject = false)
       result.isRight shouldBe true
-      val provider = result.toOption.get
-      provider.provider_type shouldBe "gemini"
-      provider.has_api_key shouldBe false
-    }
-
-    "return failure for unreachable Gemini endpoint" in {
-      val (accountId, tenantId, projectId) = setupProject()
-      val added = service.addProvider(
-        accountId, projectId, tenantId,
-        "Bad Gemini", "gemini", "http://192.0.2.1:443",
-        Some("AIzaSy-fake"), None, hasManageAnyProject = false
-      ).toOption.get
-      val result = service.testConnection(
-        accountId, projectId, added.id, tenantId,
-        hasManageAnyProject = false
-      )
-      result.isRight shouldBe true
-      result.toOption.get.success shouldBe false
-    }
-
-    "not leak API key in Gemini error messages" in {
-      val (accountId, tenantId, projectId) = setupProject()
-      val secretKey = "AIzaSy-super-secret-gemini-key-88"
-      val added = service.addProvider(
-        accountId, projectId, tenantId,
-        "Gemini Leak Test", "gemini", "http://192.0.2.1:443",
-        Some(secretKey), None, hasManageAnyProject = false
-      ).toOption.get
-      val result = service.testConnection(
-        accountId, projectId, added.id, tenantId,
-        hasManageAnyProject = false
-      )
-      result.isRight shouldBe true
-      result.toOption.get.message should not include secretKey
-    }
-  }
-
-  // --- T010: Azure OpenAI provider tests ---
-
-  "AiProviderService with Azure OpenAI provider" should {
-    "add an Azure OpenAI provider with custom URL" in {
-      val (accountId, tenantId, projectId) = setupProject()
-      val result = service.addProvider(
-        accountId, projectId, tenantId,
-        "Azure GPT", "azure_openai", "https://myresource.openai.azure.com",
-        Some("azure-key"), None, hasManageAnyProject = false
-      )
-      result.isRight shouldBe true
-      val provider = result.toOption.get
-      provider.provider_type shouldBe "azure_openai"
-      provider.endpoint_url shouldBe "https://myresource.openai.azure.com"
-    }
-
-    "return failure for unreachable Azure endpoint" in {
-      val (accountId, tenantId, projectId) = setupProject()
-      val added = service.addProvider(
-        accountId, projectId, tenantId,
-        "Bad Azure", "azure_openai", "http://192.0.2.1:443",
-        Some("azure-fake"), None, hasManageAnyProject = false
-      ).toOption.get
-      val result = service.testConnection(
-        accountId, projectId, added.id, tenantId,
-        hasManageAnyProject = false
-      )
-      result.isRight shouldBe true
-      result.toOption.get.success shouldBe false
-    }
-
-    "not leak API key in Azure error messages" in {
-      val (accountId, tenantId, projectId) = setupProject()
-      val secretKey = "azure-super-secret-key-77"
-      val added = service.addProvider(
-        accountId, projectId, tenantId,
-        "Azure Leak Test", "azure_openai", "http://192.0.2.1:443",
-        Some(secretKey), None, hasManageAnyProject = false
-      ).toOption.get
-      val result = service.testConnection(
-        accountId, projectId, added.id, tenantId,
-        hasManageAnyProject = false
-      )
-      result.isRight shouldBe true
-      result.toOption.get.message should not include secretKey
+      result.toOption.get.provider_type shouldBe "azure_openai"
     }
   }

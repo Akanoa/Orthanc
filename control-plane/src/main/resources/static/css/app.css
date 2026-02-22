@@ -294,6 +294,67 @@ button.small {
     margin-left: 4px;
 }
 
+/* AI subsections */
+
+.ai-subsection {
+    margin-bottom: 20px;
+}
+
+.ai-subsection:last-child {
+    margin-bottom: 0;
+}
+
+.ai-subsection-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.ai-subsection-header h3 {
+    font-size: 1rem;
+    color: #555;
+    font-weight: 600;
+}
+
+.subsection-chevron {
+    display: inline-block;
+    margin-right: 4px;
+    transition: transform 0.25s ease;
+    font-size: 0.85em;
+}
+
+.ai-subsection.collapsed .subsection-chevron {
+    transform: rotate(-90deg);
+}
+
+.ai-subsection-body {
+    overflow: hidden;
+    transition: max-height 0.25s ease-out;
+}
+
+.ai-subsection.collapsed .ai-subsection-body {
+    max-height: 0 !important;
+    margin: 0;
+}
+
+.ai-subsection-header h3 span:not(.subsection-chevron) {
+    font-size: 0.85em;
+    font-weight: normal;
+    color: #888;
+}
+
+/* Inline credential fields inside provider form grid */
+#aiNewCredFields {
+    display: contents;
+}
+
+#aiNewCredFields.hidden {
+    display: none;
+}
+
 /* Toolbar */
 
 .toolbar {
@@ -576,6 +637,16 @@ button.small {
     color: #dc2626;
     font-size: 0.8rem;
     margin-top: 8px;
+}
+
+.ai-model-hint {
+    color: #6b7280;
+    font-size: 0.75rem;
+}
+
+#aiModelContainer select,
+#aiModelContainer input {
+    width: 100%;
 }
 
 /* Git Repository card */
