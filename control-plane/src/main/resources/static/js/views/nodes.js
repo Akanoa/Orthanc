@@ -1077,17 +1077,15 @@ function setupAiForm(app, tenantId, projectId, credentials) {
   const showBtn = app.querySelector("#showAddAiBtn");
   if (!showBtn) return;
 
-  function populateCredentialDropdown() {
-    const select = app.querySelector("#aiCredentialSelect");
-    select.innerHTML =
-      `<option value="">-- Select a credential --</option>` +
-      credentials.map((c) => `<option value="${c.id}">${escapeHtml(c.label)} (${c.provider_type})</option>`).join("") +
-      `<option value="__new__">+ New credential...</option>`;
-  }
+  // Populate credential dropdown eagerly so it's ready for both add and edit
+  const credSelect = app.querySelector("#aiCredentialSelect");
+  credSelect.innerHTML =
+    `<option value="">-- Select a credential --</option>` +
+    credentials.map((c) => `<option value="${c.id}">${escapeHtml(c.label)} (${c.provider_type})</option>`).join("") +
+    `<option value="__new__">+ New credential...</option>`;
 
   showBtn.addEventListener("click", () => {
     clearAiForm(app);
-    populateCredentialDropdown();
     app.querySelector("#ai-form-title").textContent = "Add AI Provider";
     app.querySelector("#saveAiBtn").textContent = "Save Provider";
     form.classList.remove("hidden");
