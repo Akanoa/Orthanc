@@ -68,24 +68,6 @@ async function createProjectViaApi(
   return body.id;
 }
 
-async function createAgentRoleViaApi(
-  request: any,
-  cookie: string,
-  projectId: string,
-  label: string,
-): Promise<string> {
-  const res = await request.post(
-    `/api/v1/projects/${projectId}/agent-roles`,
-    {
-      headers: { Cookie: `session=${cookie}` },
-      data: { label, defaultContext: "" },
-    },
-  );
-  expect(res.ok()).toBeTruthy();
-  const body = await res.json();
-  return body.id;
-}
-
 // --- Tests ---
 
 test.describe("Chat UI", () => {
@@ -109,8 +91,6 @@ test.describe("Chat UI", () => {
         tenantId,
         "ChatTestProject",
       );
-      await createAgentRoleViaApi(request, cookie!, projectId, "Analyst");
-
       // Step 1: Navigate to project — should open the chat view directly
       await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
       await expect(page.locator(".chat-container")).toBeVisible({
@@ -213,8 +193,6 @@ test.describe("Chat UI", () => {
         tenantId,
         "ChatEmptyProject",
       );
-      await createAgentRoleViaApi(request, cookie!, projectId, "Architect");
-
       await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
       await expect(page.locator(".chat-container")).toBeVisible({
         timeout: 10_000,
@@ -263,8 +241,6 @@ test.describe("Chat UI", () => {
         tenantId,
         "ChatSysProject",
       );
-      await createAgentRoleViaApi(request, cookie!, projectId, "Designer");
-
       await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
       await expect(page.locator(".chat-container")).toBeVisible({
         timeout: 10_000,
