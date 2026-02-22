@@ -148,7 +148,7 @@ export async function renderNodes(app, params) {
             </div>
             <div style="margin: 8px 0;">
               <label class="repo-form-label" for="roleContextInput">Default Context <span style="font-weight:normal;color:#888;">(optional)</span></label>
-              <textarea id="roleContextInput" placeholder="Describe the agent's persona and purpose..." rows="3" maxlength="5000" style="width:100%;resize:vertical;"></textarea>
+              <textarea id="roleContextInput" placeholder="Describe the agent's persona and purpose..." rows="3" maxlength="5000" style="width:100%;resize:vertical;padding:8px;box-sizing:border-box;"></textarea>
             </div>
             <div class="repo-form-actions">
               <button id="saveRoleBtn" class="primary">Save Role</button>
