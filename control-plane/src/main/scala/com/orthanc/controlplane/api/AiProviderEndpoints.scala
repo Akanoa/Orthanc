@@ -33,7 +33,7 @@ class AiProviderEndpoints(
 
   private def mapServiceError(msg: String): ErrorResponse =
     if msg.contains("already exists") then ErrorResponse(409, "Conflict", msg)
-    else if msg.contains("must be") || msg.contains("must not") || msg.contains("must start") then ErrorResponse(400, "Bad Request", msg)
+    else if msg.contains("must be") || msg.contains("must not") || msg.contains("must start") || msg.contains("are invalid") then ErrorResponse(400, "Bad Request", msg)
     else ErrorResponse(404, "Not Found", msg)
 
   // --- POST /api/v1/projects/{project_id}/ai-providers ---
@@ -74,7 +74,7 @@ class AiProviderEndpoints(
                 .addProvider(
                   ctx.accountId, projectId, project.tenantId,
                   req.label, req.credential_id, req.default_model,
-                  hasManageAny, req.role_ids
+                  hasManageAny, req.role_ids.getOrElse(List.empty)
                 )
                 .left
                 .map(mapServiceError)

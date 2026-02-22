@@ -56,7 +56,7 @@ final case class AddAiProviderRequest(
     label: String,
     credential_id: UUID,
     default_model: Option[String] = None,
-    role_ids: List[UUID] = List.empty
+    role_ids: Option[List[UUID]] = None
 )
 
 object AddAiProviderRequest:
