@@ -146,6 +146,24 @@ export function fetchAiCredentialModels(projectId, credentialId) {
   return request("POST", `/api/v1/projects/${projectId}/ai-credentials/${credentialId}/models`);
 }
 
+// --- Agent Roles ---
+
+export function listAgentRoles(projectId) {
+  return request("GET", `/api/v1/projects/${projectId}/agent-roles`);
+}
+
+export function addAgentRole(projectId, data) {
+  return request("POST", `/api/v1/projects/${projectId}/agent-roles`, data);
+}
+
+export function updateAgentRole(projectId, roleId, data) {
+  return request("PUT", `/api/v1/projects/${projectId}/agent-roles/${roleId}`, data);
+}
+
+export function removeAgentRole(projectId, roleId) {
+  return request("DELETE", `/api/v1/projects/${projectId}/agent-roles/${roleId}`);
+}
+
 // --- AI Providers ---
 
 export function listAiProviders(projectId) {

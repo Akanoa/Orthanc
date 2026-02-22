@@ -1,6 +1,7 @@
 package com.orthanc.controlplane.service
 
 import com.orthanc.controlplane.model.{
+  AgentRoleSummary,
   AiProviderEntity,
   AiProviderResponse,
   AiProviderWithCredential,
@@ -9,6 +10,7 @@ import com.orthanc.controlplane.model.{
   ResourceType
 }
 import com.orthanc.controlplane.repository.{
+  AgentRoleRepository,
   AiCredentialRepository,
   AiProviderRepository,
   AuditRepository
@@ -25,7 +27,8 @@ class AiProviderService(
     aiCredentialRepository: AiCredentialRepository,
     projectRepository: com.orthanc.controlplane.repository.ProjectRepository,
     aiModelQuery: AiModelQuery,
-    auditRepository: AuditRepository
+    auditRepository: AuditRepository,
+    agentRoleRepository: AgentRoleRepository = AgentRoleRepository()
 ) extends LazyLogging:
 
   // --- Helpers ---
@@ -35,7 +38,10 @@ class AiProviderService(
     else if label.length > 100 then Left("Label must be 100 characters or fewer")
     else Right(())
 
-  private def withCredentialToResponse(pwc: AiProviderWithCredential): AiProviderResponse =
+  private def withCredentialToResponse(
+      pwc: AiProviderWithCredential,
+      roles: List[AgentRoleSummary] = List.empty
+  ): AiProviderResponse =
     AiProviderResponse(
       id = pwc.provider.id,
       project_id = pwc.provider.projectId,
@@ -46,6 +52,7 @@ class AiProviderService(
       endpoint_url = pwc.endpointUrl,
       default_model = pwc.provider.defaultModel,
       has_api_key = pwc.hasApiKey,
+      roles = roles,
       created_at = pwc.provider.createdAt,
       updated_at = pwc.provider.updatedAt
     )
@@ -72,7 +79,8 @@ class AiProviderService(
       label: String,
       credentialId: UUID,
       defaultModel: Option[String],
-      hasManageAnyProject: Boolean
+      hasManageAnyProject: Boolean,
+      roleIds: List[UUID] = List.empty
   ): Either[String, AiProviderResponse] =
     for
       _ <- validateLabel(label)
@@ -88,30 +96,53 @@ class AiProviderService(
                 aiProviderRepository.findByProjectIdAndLabel(projectId, label) match
                   case Some(_) => Left(s"AI provider with label '$label' already exists in this project")
                   case None =>
-                    val entity = aiProviderRepository.insert(
-                      projectId, label, credentialId,
-                      defaultModel.map(_.trim).filter(_.nonEmpty), accountId
-                    )
-                    auditRepository.insert(
-                      accountId, Some(tenantId),
-                      AuditAction.ProjectUpdated.value,
-                      ResourceType.Project.value,
-                      projectId,
-                      Some(Json.obj("action" -> "ai_provider_added".asJson, "label" -> label.asJson).noSpaces)
-                    )
-                    Right(AiProviderResponse(
-                      id = entity.id,
-                      project_id = entity.projectId,
-                      label = entity.label,
-                      credential_id = entity.credentialId,
-                      credential_label = credRow.entity.label,
-                      provider_type = credRow.entity.providerType,
-                      endpoint_url = credRow.entity.endpointUrl,
-                      default_model = entity.defaultModel,
-                      has_api_key = credRow.encryptedApiKey.isDefined,
-                      created_at = entity.createdAt,
-                      updated_at = entity.updatedAt
-                    ))
+                    // Validate role IDs belong to this project
+                    val roleValidation =
+                      if roleIds.nonEmpty then
+                        val valid = agentRoleRepository.validateRoleIds(projectId, roleIds)
+                        if valid.size != roleIds.toSet.size then
+                          Left("One or more role IDs are invalid or do not belong to this project")
+                        else Right(())
+                      else Right(())
+
+                    roleValidation match
+                      case Left(err) => Left(err)
+                      case Right(_) =>
+                        val entity = aiProviderRepository.insert(
+                          projectId, label, credentialId,
+                          defaultModel.map(_.trim).filter(_.nonEmpty), accountId
+                        )
+
+                        // Insert role assignments
+                        roleIds.distinct.foreach { roleId =>
+                          agentRoleRepository.insertAssignment(entity.id, roleId)
+                        }
+
+                        val roles = if roleIds.nonEmpty then
+                          agentRoleRepository.findRolesByProviderId(entity.id)
+                        else List.empty
+
+                        auditRepository.insert(
+                          accountId, Some(tenantId),
+                          AuditAction.ProjectUpdated.value,
+                          ResourceType.Project.value,
+                          projectId,
+                          Some(Json.obj("action" -> "ai_provider_added".asJson, "label" -> label.asJson).noSpaces)
+                        )
+                        Right(AiProviderResponse(
+                          id = entity.id,
+                          project_id = entity.projectId,
+                          label = entity.label,
+                          credential_id = entity.credentialId,
+                          credential_label = credRow.entity.label,
+                          provider_type = credRow.entity.providerType,
+                          endpoint_url = credRow.entity.endpointUrl,
+                          default_model = entity.defaultModel,
+                          has_api_key = credRow.encryptedApiKey.isDefined,
+                          roles = roles,
+                          created_at = entity.createdAt,
+                          updated_at = entity.updatedAt
+                        ))
       }
     yield result
 
@@ -125,7 +156,11 @@ class AiProviderService(
         case Some(project) if project.tenantId != tenantId => Left("Project not found")
         case Some(_) =>
           val rows = aiProviderRepository.findByProjectId(projectId)
-          Right(rows.map(withCredentialToResponse))
+          val providerIds = rows.map(_.provider.id)
+          val rolesMap = agentRoleRepository.findRolesByProviderIds(providerIds)
+          Right(rows.map(pwc =>
+            withCredentialToResponse(pwc, rolesMap.getOrElse(pwc.provider.id, List.empty))
+          ))
     }
 
   def updateProvider(
@@ -136,7 +171,8 @@ class AiProviderService(
       label: Option[String],
       credentialId: Option[UUID],
       defaultModel: Option[String],
-      hasManageAnyProject: Boolean
+      hasManageAnyProject: Boolean,
+      roleIds: Option[List[UUID]] = None
   ): Either[String, AiProviderResponse] =
     for
       _ <- label.map(validateLabel).getOrElse(Right(()))
@@ -160,16 +196,24 @@ class AiProviderService(
                       case Some(_) => Right(())
                   else Right(())
 
-                credCheck match
+                // Validate role IDs if provided
+                val roleCheck = roleIds match
+                  case Some(ids) if ids.nonEmpty =>
+                    val valid = agentRoleRepository.validateRoleIds(projectId, ids)
+                    if valid.size != ids.toSet.size then Left("One or more role IDs are invalid or do not belong to this project")
+                    else Right(())
+                  case _ => Right(())
+
+                credCheck.flatMap(_ => roleCheck) match
                   case Left(err) => Left(err)
                   case Right(_) =>
                     // Check label uniqueness if changed
                     if newLabel != pwc.provider.label then
                       aiProviderRepository.findByProjectIdAndLabel(projectId, newLabel) match
                         case Some(_) => Left(s"AI provider with label '$newLabel' already exists in this project")
-                        case None => updateProviderRow(pwc, newLabel, newCredentialId, defaultModel, accountId, tenantId, projectId, providerId)
+                        case None => updateProviderRow(pwc, newLabel, newCredentialId, defaultModel, roleIds, accountId, tenantId, projectId, providerId)
                     else
-                      updateProviderRow(pwc, newLabel, newCredentialId, defaultModel, accountId, tenantId, projectId, providerId)
+                      updateProviderRow(pwc, newLabel, newCredentialId, defaultModel, roleIds, accountId, tenantId, projectId, providerId)
       }
     yield result
 
@@ -178,6 +222,7 @@ class AiProviderService(
       newLabel: String,
       newCredentialId: UUID,
       defaultModel: Option[String],
+      roleIds: Option[List[UUID]],
       accountId: UUID,
       tenantId: UUID,
       projectId: UUID,
@@ -192,6 +237,14 @@ class AiProviderService(
       providerId, newLabel, newCredentialId, newModel, accountId
     )
 
+    // Sync role assignments if role_ids was explicitly provided
+    roleIds.foreach { ids =>
+      agentRoleRepository.deleteAssignmentsByProvider(providerId)
+      ids.distinct.foreach { roleId =>
+        agentRoleRepository.insertAssignment(providerId, roleId)
+      }
+    }
+
     auditRepository.insert(
       accountId, Some(tenantId),
       AuditAction.ProjectUpdated.value,
@@ -205,9 +258,10 @@ class AiProviderService(
     )
 
     // Re-read to get updated_at from DB
+    val roles = agentRoleRepository.findRolesByProviderId(providerId)
     val updated = aiProviderRepository.findById(providerId)
-      .map(withCredentialToResponse)
-      .getOrElse(withCredentialToResponse(pwc))
+      .map(withCredentialToResponse(_, roles))
+      .getOrElse(withCredentialToResponse(pwc, roles))
     Right(updated)
 
   def deleteProvider(
