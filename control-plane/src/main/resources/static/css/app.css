@@ -287,6 +287,11 @@ button.small {
     margin-bottom: 4px;
 }
 
+.section.collapsed .section-header button,
+.ai-subsection.collapsed .ai-subsection-header button {
+    display: none;
+}
+
 .section-count {
     font-size: 0.85em;
     font-weight: normal;
