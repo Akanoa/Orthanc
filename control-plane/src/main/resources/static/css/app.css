@@ -323,6 +323,15 @@ button.small {
     color: #888;
 }
 
+/* Inline credential fields inside provider form grid */
+#aiNewCredFields {
+    display: contents;
+}
+
+#aiNewCredFields.hidden {
+    display: none;
+}
+
 /* Toolbar */
 
 .toolbar {
