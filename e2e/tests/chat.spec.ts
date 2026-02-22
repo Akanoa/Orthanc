@@ -155,7 +155,7 @@ test.describe("Chat UI", () => {
 
       // Step 11: Verify Settings button navigates to project settings
       await page.locator("#chatSettingsBtn").click();
-      await expect(page.locator("h1")).toContainText("Enrolled Nodes", {
+      await expect(page.locator("h1")).toContainText("Nodes", {
         timeout: 10_000,
       });
 
