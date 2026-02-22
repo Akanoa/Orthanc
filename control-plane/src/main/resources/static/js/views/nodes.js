@@ -979,6 +979,13 @@ async function loadAiProviders(app, tenantId, projectId) {
 
     // Update section count + max-height after all DOM updates
     updateSectionCount(app, "ai", providers.length);
+    // Recalculate max-height after a short delay to account for subsection content
+    // that may not be reflected in scrollHeight immediately (e.g. expanded roles subsection)
+    const aiSection = app.querySelector('.section[data-section="ai"]');
+    if (aiSection && !aiSection.classList.contains("collapsed")) {
+      const aiBody = aiSection.querySelector(".section-body");
+      if (aiBody) setTimeout(() => { aiBody.style.maxHeight = aiBody.scrollHeight + "px"; }, 50);
+    }
   } catch (e) {
     if (credListEl) credListEl.innerHTML = "";
     if (provListEl) provListEl.innerHTML = `<div class="error">${escapeHtml(e.message)}</div>`;
