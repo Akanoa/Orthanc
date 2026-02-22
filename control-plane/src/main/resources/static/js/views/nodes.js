@@ -83,9 +83,9 @@ export async function renderNodes(app, params) {
         <h2><span class="section-chevron">▸</span>AI Providers<span class="section-count"></span></h2>
       </div>
       <div class="section-body">
-      <div class="ai-subsection" data-subsection="credentials">
+      <div class="ai-subsection collapsed" data-subsection="credentials">
         <div class="ai-subsection-header">
-          <h3><span class="subsection-chevron">▾</span>Credentials <span id="cred-count"></span></h3>
+          <h3><span class="subsection-chevron">▸</span>Credentials <span id="cred-count"></span></h3>
           <span id="add-cred-toggle"></span>
         </div>
         <div class="ai-subsection-body">
@@ -349,7 +349,11 @@ function restoreSectionState(app, projectId) {
     });
     app.querySelectorAll(".ai-subsection[data-subsection]").forEach((sub) => {
       const key = "sub:" + sub.dataset.subsection;
-      if (state[key] === true) {
+      if (state[key] === false) {
+        sub.classList.remove("collapsed");
+        const chevron = sub.querySelector(".subsection-chevron");
+        if (chevron) chevron.textContent = "▾";
+      } else if (state[key] === true) {
         sub.classList.add("collapsed");
         const chevron = sub.querySelector(".subsection-chevron");
         if (chevron) chevron.textContent = "▸";
