@@ -1,4 +1,4 @@
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 
 /// Coordinates graceful shutdown across multiple async tasks.
 pub struct ShutdownCoordinator {
@@ -102,4 +102,32 @@ async fn wait_for_second_signal() {
         .await
         .expect("failed to register Ctrl+C handler");
     tracing::warn!("received second Ctrl+C, forcing exit");
+}
+
+/// Create a channel that receives a message on each SIGHUP (Unix only).
+/// On Windows, returns a receiver whose sender is immediately dropped (never fires).
+/// The channel is bounded(1) so multiple rapid SIGHUPs coalesce into one scan.
+pub fn reload_signal() -> mpsc::Receiver<()> {
+    let (tx, rx) = mpsc::channel(1);
+
+    #[cfg(unix)]
+    {
+        tokio::spawn(async move {
+            use tokio::signal::unix::{signal, SignalKind};
+            let mut sighup =
+                signal(SignalKind::hangup()).expect("failed to register SIGHUP handler");
+            loop {
+                sighup.recv().await;
+                tracing::info!("received SIGHUP, triggering credential scan");
+                // If the channel is full (previous signal not yet consumed), this
+                // silently drops — which is the desired coalescing behavior.
+                let _ = tx.try_send(());
+            }
+        });
+    }
+
+    #[cfg(windows)]
+    drop(tx); // Immediately drop sender — receiver will return None on recv()
+
+    rx
 }

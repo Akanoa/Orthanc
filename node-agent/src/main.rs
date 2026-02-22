@@ -74,6 +74,10 @@ enum Command {
         #[arg(long, env = "ORTHANC_LOG_FORMAT", default_value = "text")]
         log_format: String,
 
+        /// Credential polling interval in seconds (fallback detection)
+        #[arg(long, env = "ORTHANC_CREDENTIAL_POLL_INTERVAL", default_value = "30")]
+        credential_poll_interval: u64,
+
         /// Port for the HTTP health/liveness endpoint
         #[arg(long, env = "ORTHANC_HEALTH_PORT", default_value = "8080")]
         health_port: u16,
@@ -174,6 +178,7 @@ async fn main() {
             heartbeat_interval,
             log_level,
             log_format,
+            credential_poll_interval,
             health_port,
         } => {
             init_tracing(&log_level, &log_format);
@@ -182,6 +187,7 @@ async fn main() {
                 control_plane_url,
                 grpc_url,
                 heartbeat_interval: std::time::Duration::from_secs(heartbeat_interval),
+                credential_poll_interval: std::time::Duration::from_secs(credential_poll_interval),
                 health_port,
             };
             if let Err(e) = heartbeat::run_daemon(cfg).await {

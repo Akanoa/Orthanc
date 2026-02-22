@@ -4,7 +4,9 @@ pub mod credential;
 pub mod enrollment;
 pub mod health;
 pub mod heartbeat;
+pub mod pid;
 pub mod shutdown;
+pub mod watcher;
 
 pub mod proto {
     pub mod enrollment {

@@ -1,11 +1,14 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::time::Duration;
 
+use tokio::sync::{mpsc, watch};
 use tonic::Code;
+use uuid::Uuid;
 
 use crate::config::AgentConfig;
 use crate::connection;
-use crate::credential::{CredentialStore, ProjectCredential};
+use crate::credential::{CredentialDiff, CredentialStore, ProjectCredential};
 use crate::proto::observability::{
     observability_service_client::ObservabilityServiceClient, DirectiveType, HeartbeatRequest,
     HeartbeatResponse,
@@ -105,14 +108,21 @@ pub fn backoff_duration(retry_count: u32) -> Duration {
     Duration::from_millis((capped as i64 + jitter).max(100) as u64)
 }
 
-/// Run the heartbeat loop for a single project.
+/// Tracking entry for a running heartbeat loop.
+struct ActiveLoop {
+    reload_tx: watch::Sender<bool>,
+}
+
+/// Run the heartbeat loop for a single project. Returns the project_id on exit
+/// so the reconciliation loop can track which loop ended.
 async fn heartbeat_loop(
-    credential: ProjectCredential,
+    mut credential: ProjectCredential,
     control_plane_url: String,
     interval: Duration,
     mut shutdown: ShutdownSignal,
-    credential_store: &CredentialStore,
-) {
+    mut reload: watch::Receiver<bool>,
+    credential_dir: PathBuf,
+) -> Uuid {
     let project_id = credential.metadata.project_id;
     let node_id = credential.metadata.node_id;
     let mut seen_directives: HashSet<String> = HashSet::new();
@@ -130,12 +140,13 @@ async fn heartbeat_loop(
         Ok(ch) => ch,
         Err(e) => {
             tracing::error!(project_id = %project_id, error = %e, "failed to create mTLS gRPC channel");
-            return;
+            return project_id;
         }
     };
 
     let mut client = ObservabilityServiceClient::new(channel);
     let mut tick = tokio::time::interval(interval);
+    let store = CredentialStore::new(&credential_dir);
 
     loop {
         tokio::select! {
@@ -143,6 +154,37 @@ async fn heartbeat_loop(
             _ = shutdown.recv() => {
                 tracing::info!(project_id = %project_id, "shutdown signal received, stopping heartbeat");
                 break;
+            }
+            result = reload.changed() => {
+                if result.is_ok() && *reload.borrow() {
+                    tracing::info!(project_id = %project_id, "reloading credentials");
+                    match store.load(project_id) {
+                        Ok(new_cred) => {
+                            match connection::create_mtls_channel(&new_cred, &control_plane_url).await {
+                                Ok(new_channel) => {
+                                    client = ObservabilityServiceClient::new(new_channel);
+                                    credential = new_cred;
+                                    tracing::info!(project_id = %project_id, "credentials reloaded successfully");
+                                }
+                                Err(e) => {
+                                    tracing::error!(
+                                        project_id = %project_id,
+                                        error = %e,
+                                        "failed to create mTLS channel with reloaded credentials"
+                                    );
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            tracing::error!(
+                                project_id = %project_id,
+                                error = %e,
+                                "failed to reload credentials from disk"
+                            );
+                        }
+                    }
+                }
+                continue;
             }
         }
 
@@ -192,7 +234,7 @@ async fn heartbeat_loop(
                     }
                     HeartbeatAction::Decommissioned => {
                         tracing::info!(project_id = %project_id, "decommission confirmed, removing credentials");
-                        credential_store.remove(project_id);
+                        store.remove(project_id);
                         break;
                     }
                 }
@@ -206,7 +248,7 @@ async fn heartbeat_loop(
                         message = %e.message(),
                         "heartbeat rejected — removing credentials"
                     );
-                    credential_store.remove(project_id);
+                    store.remove(project_id);
                     break;
                 }
 
@@ -247,11 +289,77 @@ async fn heartbeat_loop(
     }
 
     tracing::info!(project_id = %project_id, "heartbeat loop ended");
+    project_id
 }
 
-/// Run the daemon: start health server, load all credentials, spawn heartbeat loops, wait for shutdown.
+/// Spawn a heartbeat loop for a credential and track it.
+fn spawn_heartbeat_loop(
+    config: &AgentConfig,
+    signal: &ShutdownSignal,
+    cred: ProjectCredential,
+    active_loops: &mut HashMap<Uuid, ActiveLoop>,
+    join_set: &mut tokio::task::JoinSet<Uuid>,
+) {
+    let project_id = cred.metadata.project_id;
+    let url = config.resolve_url(&cred.metadata.control_plane_url);
+    let interval = config.heartbeat_interval;
+    let sig = signal.clone();
+    let cred_dir = config.credential_dir.clone();
+    let (reload_tx, reload_rx) = watch::channel(false);
+
+    join_set.spawn(heartbeat_loop(
+        cred, url, interval, sig, reload_rx, cred_dir,
+    ));
+    active_loops.insert(project_id, ActiveLoop { reload_tx });
+}
+
+/// Process a credential diff from the watcher: spawn new loops, signal reloads.
+fn reconcile_diff(
+    diff: CredentialDiff,
+    config: &AgentConfig,
+    signal: &ShutdownSignal,
+    store: &CredentialStore,
+    active_loops: &mut HashMap<Uuid, ActiveLoop>,
+    join_set: &mut tokio::task::JoinSet<Uuid>,
+) {
+    // Handle added projects — spawn new heartbeat loops
+    for project_id in diff.added {
+        if active_loops.contains_key(&project_id) {
+            tracing::debug!(project_id = %project_id, "already active, skipping");
+            continue;
+        }
+        match store.load(project_id) {
+            Ok(cred) => {
+                tracing::info!(project_id = %project_id, "spawning heartbeat loop for new enrollment");
+                spawn_heartbeat_loop(config, signal, cred, active_loops, join_set);
+            }
+            Err(e) => {
+                tracing::error!(project_id = %project_id, error = %e, "failed to load credential for new enrollment");
+            }
+        }
+    }
+
+    // Handle changed projects — signal reload to existing loops (FR-008: no duplicates)
+    for project_id in diff.changed {
+        if let Some(active) = active_loops.get(&project_id) {
+            tracing::info!(project_id = %project_id, "signaling credential reload");
+            let _ = active.reload_tx.send(true);
+        }
+    }
+
+    // Removed projects — informational only (decommission handled by directives)
+    for project_id in &diff.removed {
+        tracing::debug!(project_id = %project_id, "credential directory removed (informational)");
+    }
+}
+
+/// Run the daemon: start health server, load credentials, watch for changes,
+/// reconcile heartbeat loops, wait for shutdown.
 pub async fn run_daemon(config: AgentConfig) -> Result<(), String> {
     let (coordinator, signal) = crate::shutdown::ShutdownCoordinator::new();
+
+    // Write PID file for inter-process signaling (T009)
+    let _pid_guard = crate::pid::PidGuard::write(&config.credential_dir)?;
 
     // Start health server first (FR-002: available before gRPC connections)
     let health_signal = signal.clone();
@@ -265,12 +373,13 @@ pub async fn run_daemon(config: AgentConfig) -> Result<(), String> {
     let store = CredentialStore::new(&config.credential_dir);
     let credentials = store.load_all();
 
-    let mut join_set = tokio::task::JoinSet::new();
+    let mut active_loops: HashMap<Uuid, ActiveLoop> = HashMap::new();
+    let mut join_set: tokio::task::JoinSet<Uuid> = tokio::task::JoinSet::new();
 
     if credentials.is_empty() {
         tracing::warn!(
             dir = %config.credential_dir.display(),
-            "no enrolled projects found — running health server only"
+            "no enrolled projects found — waiting for enrollments"
         );
     } else {
         tracing::info!(
@@ -280,20 +389,46 @@ pub async fn run_daemon(config: AgentConfig) -> Result<(), String> {
         );
 
         for cred in credentials {
-            let url = config.resolve_url(&cred.metadata.control_plane_url);
-            let interval = config.heartbeat_interval;
-            let sig = signal.clone();
-            let cred_dir = config.credential_dir.clone();
-
-            join_set.spawn(async move {
-                let store = CredentialStore::new(&cred_dir);
-                heartbeat_loop(cred, url, interval, sig, &store).await;
-            });
+            spawn_heartbeat_loop(&config, &signal, cred, &mut active_loops, &mut join_set);
         }
     }
 
-    // Wait for shutdown signal from OS
-    crate::shutdown::wait_for_signal(coordinator).await;
+    // Setup credential watcher
+    let sighup_rx = crate::shutdown::reload_signal();
+    let (diff_tx, mut diff_rx) = mpsc::channel::<CredentialDiff>(8);
+    let watcher = crate::watcher::CredentialWatcher::new(
+        config.credential_dir.clone(),
+        config.credential_poll_interval,
+    );
+    let watcher_signal = signal.clone();
+    tokio::spawn(async move {
+        watcher.run(sighup_rx, diff_tx, watcher_signal).await;
+    });
+
+    // Spawn signal handler (triggers shutdown on SIGTERM/SIGINT)
+    tokio::spawn(async move {
+        crate::shutdown::wait_for_signal(coordinator).await;
+    });
+
+    // Main reconciliation loop
+    let mut shutdown = signal.clone();
+    loop {
+        tokio::select! {
+            Some(diff) = diff_rx.recv() => {
+                reconcile_diff(diff, &config, &signal, &store, &mut active_loops, &mut join_set);
+            }
+            result = join_set.join_next(), if !join_set.is_empty() => {
+                if let Some(Ok(project_id)) = result {
+                    active_loops.remove(&project_id);
+                    tracing::debug!(project_id = %project_id, "heartbeat loop exited");
+                }
+            }
+            _ = shutdown.recv() => {
+                tracing::info!("shutdown signal received, stopping reconciliation loop");
+                break;
+            }
+        }
+    }
 
     // Wait for all heartbeat loops to finish (they'll see the shutdown signal)
     while join_set.join_next().await.is_some() {}

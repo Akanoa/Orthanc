@@ -1,7 +1,9 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 use uuid::Uuid;
 
 use crate::proto::enrollment::EnrollNodeResponse;
@@ -269,4 +271,324 @@ fn set_dir_permissions(_dir: &Path) -> Result<(), String> {
             .map_err(|e| format!("failed to set permissions on {}: {}", _dir.display(), e))?;
     }
     Ok(())
+}
+
+pub const REQUIRED_FILES: [&str; 4] = [
+    "client-cert.pem",
+    "client-key.pem",
+    "ca-cert.pem",
+    "enrollment.json",
+];
+
+/// Check whether a project directory contains all 4 required credential files.
+pub fn is_complete(project_dir: &Path) -> bool {
+    REQUIRED_FILES.iter().all(|f| project_dir.join(f).exists())
+}
+
+/// In-memory snapshot of the credential directory state at a point in time.
+#[derive(Debug, Clone)]
+pub struct CredentialSnapshot {
+    pub entries: HashMap<Uuid, SystemTime>,
+}
+
+/// Result of comparing two credential snapshots.
+#[derive(Debug, Clone)]
+pub struct CredentialDiff {
+    pub added: Vec<Uuid>,
+    pub changed: Vec<Uuid>,
+    pub removed: Vec<Uuid>,
+}
+
+impl CredentialDiff {
+    pub fn is_empty(&self) -> bool {
+        self.added.is_empty() && self.changed.is_empty() && self.removed.is_empty()
+    }
+}
+
+impl CredentialSnapshot {
+    /// Scan the credential directory and build a snapshot.
+    /// Skips non-UUID directories and incomplete credential sets.
+    /// If the directory does not exist, returns an empty snapshot.
+    pub fn scan(credential_dir: &Path) -> Self {
+        let mut entries = HashMap::new();
+
+        let read_dir = match fs::read_dir(credential_dir) {
+            Ok(rd) => rd,
+            Err(_) => return Self { entries },
+        };
+
+        for entry in read_dir.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+
+            // Directory name must be a valid UUID
+            let dir_name = match path.file_name().and_then(|n| n.to_str()) {
+                Some(n) => n.to_string(),
+                None => continue,
+            };
+            let project_id = match Uuid::parse_str(&dir_name) {
+                Ok(id) => id,
+                Err(_) => continue,
+            };
+
+            // Skip incomplete credential sets
+            if !is_complete(&path) {
+                tracing::debug!(
+                    project_id = %project_id,
+                    dir = %path.display(),
+                    "skipping incomplete credential directory"
+                );
+                continue;
+            }
+
+            // Use enrollment.json mtime as change marker (written last by save())
+            let enrollment_path = path.join("enrollment.json");
+            let mtime = match fs::metadata(&enrollment_path).and_then(|m| m.modified()) {
+                Ok(t) => t,
+                Err(_) => continue,
+            };
+
+            entries.insert(project_id, mtime);
+        }
+
+        Self { entries }
+    }
+
+    /// Compare this snapshot against another (newer) snapshot and return the diff.
+    pub fn diff(&self, newer: &CredentialSnapshot) -> CredentialDiff {
+        let mut added = Vec::new();
+        let mut changed = Vec::new();
+        let mut removed = Vec::new();
+
+        // Find added and changed
+        for (id, new_mtime) in &newer.entries {
+            match self.entries.get(id) {
+                None => added.push(*id),
+                Some(old_mtime) if old_mtime != new_mtime => changed.push(*id),
+                _ => {}
+            }
+        }
+
+        // Find removed
+        for id in self.entries.keys() {
+            if !newer.entries.contains_key(id) {
+                removed.push(*id);
+            }
+        }
+
+        CredentialDiff {
+            added,
+            changed,
+            removed,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn create_complete_credential_dir(base: &Path, project_id: &str) -> PathBuf {
+        let dir = base.join(project_id);
+        fs::create_dir_all(&dir).unwrap();
+        for file in &REQUIRED_FILES {
+            fs::write(dir.join(file), b"test content").unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn scan_empty_dir_returns_empty_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let snapshot = CredentialSnapshot::scan(dir.path());
+        assert!(snapshot.entries.is_empty());
+    }
+
+    #[test]
+    fn scan_nonexistent_dir_returns_empty_snapshot() {
+        let snapshot = CredentialSnapshot::scan(Path::new("/nonexistent/path/12345"));
+        assert!(snapshot.entries.is_empty());
+    }
+
+    #[test]
+    fn scan_valid_uuid_dir_with_all_files_returns_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = Uuid::new_v4();
+        create_complete_credential_dir(dir.path(), &id.to_string());
+
+        let snapshot = CredentialSnapshot::scan(dir.path());
+        assert_eq!(snapshot.entries.len(), 1);
+        assert!(snapshot.entries.contains_key(&id));
+    }
+
+    #[test]
+    fn scan_skips_non_uuid_dirs() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("not-a-uuid")).unwrap();
+        for file in &REQUIRED_FILES {
+            fs::write(dir.path().join("not-a-uuid").join(file), b"data").unwrap();
+        }
+
+        let snapshot = CredentialSnapshot::scan(dir.path());
+        assert!(snapshot.entries.is_empty());
+    }
+
+    #[test]
+    fn scan_skips_incomplete_dirs() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = Uuid::new_v4();
+        let proj_dir = dir.path().join(id.to_string());
+        fs::create_dir_all(&proj_dir).unwrap();
+        // Only write 2 of 4 files
+        fs::write(proj_dir.join("client-cert.pem"), b"cert").unwrap();
+        fs::write(proj_dir.join("client-key.pem"), b"key").unwrap();
+
+        let snapshot = CredentialSnapshot::scan(dir.path());
+        assert!(snapshot.entries.is_empty());
+    }
+
+    #[test]
+    fn diff_detects_added_project() {
+        let old = CredentialSnapshot {
+            entries: HashMap::new(),
+        };
+        let id = Uuid::new_v4();
+        let mut new_entries = HashMap::new();
+        new_entries.insert(id, SystemTime::now());
+        let new = CredentialSnapshot {
+            entries: new_entries,
+        };
+
+        let diff = old.diff(&new);
+        assert_eq!(diff.added, vec![id]);
+        assert!(diff.changed.is_empty());
+        assert!(diff.removed.is_empty());
+    }
+
+    #[test]
+    fn diff_detects_removed_project() {
+        let id = Uuid::new_v4();
+        let mut old_entries = HashMap::new();
+        old_entries.insert(id, SystemTime::now());
+        let old = CredentialSnapshot {
+            entries: old_entries,
+        };
+        let new = CredentialSnapshot {
+            entries: HashMap::new(),
+        };
+
+        let diff = old.diff(&new);
+        assert!(diff.added.is_empty());
+        assert!(diff.changed.is_empty());
+        assert_eq!(diff.removed, vec![id]);
+    }
+
+    #[test]
+    fn diff_detects_changed_mtime() {
+        let id = Uuid::new_v4();
+        let t1 = SystemTime::UNIX_EPOCH;
+        let t2 = SystemTime::now();
+
+        let mut old_entries = HashMap::new();
+        old_entries.insert(id, t1);
+        let old = CredentialSnapshot {
+            entries: old_entries,
+        };
+
+        let mut new_entries = HashMap::new();
+        new_entries.insert(id, t2);
+        let new = CredentialSnapshot {
+            entries: new_entries,
+        };
+
+        let diff = old.diff(&new);
+        assert!(diff.added.is_empty());
+        assert_eq!(diff.changed, vec![id]);
+        assert!(diff.removed.is_empty());
+    }
+
+    #[test]
+    fn diff_no_changes_is_empty() {
+        let id = Uuid::new_v4();
+        let t = SystemTime::now();
+
+        let mut entries = HashMap::new();
+        entries.insert(id, t);
+
+        let old = CredentialSnapshot {
+            entries: entries.clone(),
+        };
+        let new = CredentialSnapshot { entries };
+
+        let diff = old.diff(&new);
+        assert!(diff.is_empty());
+    }
+
+    #[test]
+    fn is_complete_with_all_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let proj_dir = dir.path().join("test");
+        create_complete_credential_dir(dir.path(), "test");
+        assert!(is_complete(&proj_dir));
+    }
+
+    #[test]
+    fn is_complete_with_missing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let proj_dir = dir.path().join("test");
+        fs::create_dir_all(&proj_dir).unwrap();
+        fs::write(proj_dir.join("client-cert.pem"), b"cert").unwrap();
+        fs::write(proj_dir.join("client-key.pem"), b"key").unwrap();
+        fs::write(proj_dir.join("ca-cert.pem"), b"ca").unwrap();
+        // Missing enrollment.json
+        assert!(!is_complete(&proj_dir));
+    }
+
+    #[test]
+    fn is_complete_with_only_one_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let proj_dir = dir.path().join("test");
+        fs::create_dir_all(&proj_dir).unwrap();
+        fs::write(proj_dir.join("client-cert.pem"), b"cert").unwrap();
+        assert!(!is_complete(&proj_dir));
+    }
+
+    #[test]
+    fn is_complete_empty_files_still_complete() {
+        // Zero-byte files should still count as present (content validation at connection time)
+        let dir = tempfile::tempdir().unwrap();
+        let proj_dir = dir.path().join("test");
+        fs::create_dir_all(&proj_dir).unwrap();
+        for file in &REQUIRED_FILES {
+            fs::write(proj_dir.join(file), b"").unwrap();
+        }
+        assert!(is_complete(&proj_dir));
+    }
+
+    #[test]
+    fn incomplete_dir_becomes_complete_between_scans() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = Uuid::new_v4();
+        let proj_dir = dir.path().join(id.to_string());
+        fs::create_dir_all(&proj_dir).unwrap();
+
+        // First scan: only 3 of 4 files
+        fs::write(proj_dir.join("client-cert.pem"), b"cert").unwrap();
+        fs::write(proj_dir.join("client-key.pem"), b"key").unwrap();
+        fs::write(proj_dir.join("ca-cert.pem"), b"ca").unwrap();
+        let snap1 = CredentialSnapshot::scan(dir.path());
+        assert!(snap1.entries.is_empty(), "incomplete dir should be skipped");
+
+        // Add the missing file
+        fs::write(proj_dir.join("enrollment.json"), b"{}").unwrap();
+        let snap2 = CredentialSnapshot::scan(dir.path());
+        assert_eq!(snap2.entries.len(), 1, "complete dir should be detected");
+
+        // Diff should show the project as added
+        let diff = snap1.diff(&snap2);
+        assert_eq!(diff.added, vec![id]);
+    }
 }
