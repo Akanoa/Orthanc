@@ -192,6 +192,19 @@ export function testAiProviderConnection(projectId, providerId) {
   return request("POST", `/api/v1/projects/${projectId}/ai-providers/${providerId}/test-connection`);
 }
 
+// --- Chat (mock stubs — delegate to chat-mock.js) ---
+// These will be replaced with real API calls when the backend is implemented.
+
+export async function getMessages(projectId, agentRole) {
+  const mock = await import("/js/chat-mock.js");
+  return mock.getMessages(projectId, agentRole);
+}
+
+export async function sendMessage(projectId, agentRole, content) {
+  const mock = await import("/js/chat-mock.js");
+  return mock.sendMessage(projectId, agentRole, content);
+}
+
 export function logout() {
   return request("POST", "/session/logout");
 }
