@@ -337,9 +337,13 @@ function setupSectionCollapse(app, projectId) {
         if (cancelBtn && openForm) {
           cancelBtn.click();
         }
+        body.style.maxHeight = body.scrollHeight + "px";
+        body.offsetHeight; // force reflow
+        body.style.maxHeight = "0";
         sub.classList.add("collapsed");
       } else {
         sub.classList.remove("collapsed");
+        body.style.maxHeight = body.scrollHeight + "px";
       }
 
       const chevron = sub.querySelector(".subsection-chevron");
@@ -391,6 +395,8 @@ function restoreSectionState(app, projectId) {
       const key = "sub:" + sub.dataset.subsection;
       if (state[key] === false) {
         sub.classList.remove("collapsed");
+        const body = sub.querySelector(".ai-subsection-body");
+        if (body) body.style.maxHeight = body.scrollHeight + "px";
         const chevron = sub.querySelector(".subsection-chevron");
         if (chevron) chevron.textContent = "▾";
       } else if (state[key] === true) {
@@ -979,11 +985,15 @@ async function loadAiProviders(app, tenantId, projectId) {
 
     // Update section count + max-height after all DOM updates
     updateSectionCount(app, "ai", providers.length);
-    // Recalculate max-height after a short delay to account for subsection content
-    // that may not be reflected in scrollHeight immediately (e.g. expanded roles subsection)
+    // Recalculate max-height for expanded subsections and parent section
+    // after async content has been rendered into the DOM
     const aiSection = app.querySelector('.section[data-section="ai"]');
     if (aiSection && !aiSection.classList.contains("collapsed")) {
       const aiBody = aiSection.querySelector(".section-body");
+      aiSection.querySelectorAll(".ai-subsection:not(.collapsed)").forEach((sub) => {
+        const subBody = sub.querySelector(".ai-subsection-body");
+        if (subBody) subBody.style.maxHeight = subBody.scrollHeight + "px";
+      });
       if (aiBody) setTimeout(() => { aiBody.style.maxHeight = aiBody.scrollHeight + "px"; }, 50);
     }
   } catch (e) {
