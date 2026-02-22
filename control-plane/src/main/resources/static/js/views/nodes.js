@@ -1187,7 +1187,7 @@ function renderRoleCard(r, canManage) {
         <div class="repo-card-info">
           <div class="repo-card-label">
             <span class="card-title">${escapeHtml(r.label)}</span>
-            <span class="badge badge-active">${providerInfo}</span>
+            <span class="badge badge-viewer">${providerInfo}</span>
           </div>
           ${contextPreview}
           ${spawnBadges}
