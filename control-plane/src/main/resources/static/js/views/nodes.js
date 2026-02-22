@@ -345,10 +345,10 @@ function setupSectionCollapse(app, projectId) {
       const chevron = sub.querySelector(".subsection-chevron");
       if (chevron) chevron.textContent = isCollapsing ? "▸" : "▾";
 
-      // Update parent section max-height
+      // Update parent section max-height immediately (subsection uses display:none, no transition)
       const sectionBody = sub.closest(".section-body");
       if (sectionBody) {
-        setTimeout(() => { sectionBody.style.maxHeight = sectionBody.scrollHeight + "px"; }, 260);
+        sectionBody.style.maxHeight = sectionBody.scrollHeight + "px";
       }
 
       saveSectionState(app, projectId);
@@ -376,17 +376,8 @@ function restoreSectionState(app, projectId) {
     const raw = localStorage.getItem(`orthanc-sections-${projectId}`);
     if (!raw) return; // No saved state — keep default (all collapsed)
     const state = JSON.parse(raw);
-    app.querySelectorAll(".section[data-section]").forEach((section) => {
-      const key = section.dataset.section;
-      if (state[key] === false) {
-        // Expand sections that were saved as expanded (no animation on load)
-        section.classList.remove("collapsed");
-        const body = section.querySelector(".section-body");
-        if (body) body.style.maxHeight = body.scrollHeight + "px";
-        const chevron = section.querySelector(".section-chevron");
-        if (chevron) chevron.textContent = "▾";
-      }
-    });
+    // Restore subsections FIRST so their content is visible when
+    // parent section scrollHeight is calculated below
     app.querySelectorAll(".ai-subsection[data-subsection]").forEach((sub) => {
       const key = "sub:" + sub.dataset.subsection;
       if (state[key] === false) {
@@ -397,6 +388,17 @@ function restoreSectionState(app, projectId) {
         sub.classList.add("collapsed");
         const chevron = sub.querySelector(".subsection-chevron");
         if (chevron) chevron.textContent = "▸";
+      }
+    });
+    app.querySelectorAll(".section[data-section]").forEach((section) => {
+      const key = section.dataset.section;
+      if (state[key] === false) {
+        // Expand sections that were saved as expanded (no animation on load)
+        section.classList.remove("collapsed");
+        const body = section.querySelector(".section-body");
+        if (body) body.style.maxHeight = body.scrollHeight + "px";
+        const chevron = section.querySelector(".section-chevron");
+        if (chevron) chevron.textContent = "▾";
       }
     });
   } catch (_) {
