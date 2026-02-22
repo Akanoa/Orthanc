@@ -1,6 +1,6 @@
 package com.orthanc.controlplane.service
 
-import com.orthanc.controlplane.repository.{AiCredentialRepository, AiProviderRepository, AuditRepository}
+import com.orthanc.controlplane.repository.{AgentRoleRepository, AiCredentialRepository, AiProviderRepository, AuditRepository}
 import com.orthanc.controlplane.test.{PostgresSpec, TestDataFactory}
 import scalikejdbc.*
 
@@ -10,6 +10,7 @@ class AiProviderServiceSpec extends PostgresSpec:
 
   private val aiProviderRepository = AiProviderRepository()
   private val aiCredentialRepository = AiCredentialRepository()
+  private val agentRoleRepository = AgentRoleRepository()
   private val projectRepository = com.orthanc.controlplane.repository.ProjectRepository()
   private val auditRepository = AuditRepository()
   private val testKeyBase64 = Base64.getEncoder.encodeToString(Array.fill[Byte](32)(0x42))
@@ -22,12 +23,18 @@ class AiProviderServiceSpec extends PostgresSpec:
     aiModelQuery,
     auditRepository
   )
+  private val roleService = AgentRoleService(
+    agentRoleRepository,
+    projectRepository,
+    auditRepository
+  )
   private val service = AiProviderService(
     aiProviderRepository,
     aiCredentialRepository,
     projectRepository,
     aiModelQuery,
-    auditRepository
+    auditRepository,
+    agentRoleRepository
   )
 
   private def setupProject(): (UUID, UUID, UUID) =
@@ -372,5 +379,163 @@ class AiProviderServiceSpec extends PostgresSpec:
       val result = service.addProvider(accountId, projectId, tenantId, "Azure GPT", credId, None, hasManageAnyProject = false)
       result.isRight shouldBe true
       result.toOption.get.provider_type shouldBe "azure_openai"
+    }
+  }
+
+  // --- Role assignment tests (US2) ---
+
+  "AiProviderService role assignment" should {
+    "add provider with role_ids and return roles in response" in {
+      val (accountId, tenantId, projectId) = setupProject()
+      val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
+      val role = roleService.addRole(accountId, projectId, tenantId, "Architect", None, hasManageAnyProject = false).toOption.get
+
+      val result = service.addProvider(
+        accountId, projectId, tenantId,
+        "With Roles", credId, None, hasManageAnyProject = false,
+        roleIds = List(role.id)
+      )
+      result.isRight shouldBe true
+      val provider = result.toOption.get
+      provider.roles should have length 1
+      provider.roles.head.label shouldBe "Architect"
+      provider.roles.head.id shouldBe role.id
+    }
+
+    "list providers includes assigned roles" in {
+      val (accountId, tenantId, projectId) = setupProject()
+      val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
+      val role1 = roleService.addRole(accountId, projectId, tenantId, "Dev", None, hasManageAnyProject = false).toOption.get
+      val role2 = roleService.addRole(accountId, projectId, tenantId, "QA", None, hasManageAnyProject = false).toOption.get
+
+      service.addProvider(
+        accountId, projectId, tenantId,
+        "Multi Role", credId, None, hasManageAnyProject = false,
+        roleIds = List(role1.id, role2.id)
+      )
+
+      val providers = service.listProviders(projectId, tenantId).toOption.get
+      providers should have length 1
+      providers.head.roles.map(_.label).sorted shouldBe List("Dev", "QA")
+    }
+
+    "update provider roles via role_ids replacement" in {
+      val (accountId, tenantId, projectId) = setupProject()
+      val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
+      val role1 = roleService.addRole(accountId, projectId, tenantId, "Alpha", None, hasManageAnyProject = false).toOption.get
+      val role2 = roleService.addRole(accountId, projectId, tenantId, "Beta", None, hasManageAnyProject = false).toOption.get
+
+      val added = service.addProvider(
+        accountId, projectId, tenantId,
+        "Role Update", credId, None, hasManageAnyProject = false,
+        roleIds = List(role1.id)
+      ).toOption.get
+      added.roles.map(_.label) shouldBe List("Alpha")
+
+      // Replace with role2 only
+      val updated = service.updateProvider(
+        accountId, projectId, added.id, tenantId,
+        None, None, None, hasManageAnyProject = false,
+        roleIds = Some(List(role2.id))
+      ).toOption.get
+      updated.roles.map(_.label) shouldBe List("Beta")
+    }
+
+    "update provider with empty role_ids removes all assignments" in {
+      val (accountId, tenantId, projectId) = setupProject()
+      val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
+      val role = roleService.addRole(accountId, projectId, tenantId, "Temp", None, hasManageAnyProject = false).toOption.get
+
+      val added = service.addProvider(
+        accountId, projectId, tenantId,
+        "Clear Roles", credId, None, hasManageAnyProject = false,
+        roleIds = List(role.id)
+      ).toOption.get
+
+      val updated = service.updateProvider(
+        accountId, projectId, added.id, tenantId,
+        None, None, None, hasManageAnyProject = false,
+        roleIds = Some(List.empty)
+      ).toOption.get
+      updated.roles shouldBe empty
+    }
+
+    "reject invalid role_id on add (wrong project)" in {
+      val (accountId, tenantId, projectId) = setupProject()
+      val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
+
+      val result = service.addProvider(
+        accountId, projectId, tenantId,
+        "Bad Role", credId, None, hasManageAnyProject = false,
+        roleIds = List(UUID.randomUUID())
+      )
+      result.isLeft shouldBe true
+      result.left.toOption.get should include("role IDs are invalid")
+    }
+
+    "assign same role to two different providers (FR-007)" in {
+      val (accountId, tenantId, projectId) = setupProject()
+      val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
+      val role = roleService.addRole(accountId, projectId, tenantId, "Shared Role", None, hasManageAnyProject = false).toOption.get
+
+      val p1 = service.addProvider(
+        accountId, projectId, tenantId,
+        "Provider A", credId, None, hasManageAnyProject = false,
+        roleIds = List(role.id)
+      ).toOption.get
+
+      val p2 = service.addProvider(
+        accountId, projectId, tenantId,
+        "Provider B", credId, None, hasManageAnyProject = false,
+        roleIds = List(role.id)
+      ).toOption.get
+
+      p1.roles.head.id shouldBe role.id
+      p2.roles.head.id shouldBe role.id
+
+      // Both show up in list
+      val providers = service.listProviders(projectId, tenantId).toOption.get
+      providers.foreach { p =>
+        p.roles.map(_.id) should contain(role.id)
+      }
+    }
+
+    "cascade delete assignments when provider is deleted" in {
+      val (accountId, tenantId, projectId) = setupProject()
+      val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
+      val role = roleService.addRole(accountId, projectId, tenantId, "Persist", None, hasManageAnyProject = false).toOption.get
+
+      val added = service.addProvider(
+        accountId, projectId, tenantId,
+        "Del Cascade", credId, None, hasManageAnyProject = false,
+        roleIds = List(role.id)
+      ).toOption.get
+
+      service.deleteProvider(accountId, projectId, added.id, tenantId, hasManageAnyProject = false)
+
+      // Role should still exist
+      val roles = roleService.listRoles(projectId, tenantId).toOption.get
+      roles.map(_.label) should contain("Persist")
+      // But no assignments remain
+      val count = DB.readOnly { implicit session =>
+        sql"SELECT COUNT(*) AS cnt FROM project_ai_provider_roles WHERE provider_id = ${added.id.toString}::uuid"
+          .map(_.long("cnt"))
+          .single
+          .apply()
+          .getOrElse(0L)
+      }
+      count shouldBe 0L
+    }
+
+    "add provider with no role_ids returns empty roles" in {
+      val (accountId, tenantId, projectId) = setupProject()
+      val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
+
+      val result = service.addProvider(
+        accountId, projectId, tenantId,
+        "No Roles", credId, None, hasManageAnyProject = false
+      )
+      result.isRight shouldBe true
+      result.toOption.get.roles shouldBe empty
     }
   }

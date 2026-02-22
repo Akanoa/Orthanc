@@ -346,6 +346,45 @@ button.small {
     color: #888;
 }
 
+/* Role badges */
+.role-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 12px;
+    background: #e0e7ff;
+    color: #3730a3;
+    font-size: 0.75em;
+    font-weight: 500;
+    line-height: 1.4;
+}
+
+.role-badge-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+}
+
+.role-context-preview {
+    font-size: 0.8em;
+    color: #6b7280;
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 400px;
+}
+
+.role-card-context {
+    font-size: 0.85em;
+    color: #6b7280;
+    margin-top: 4px;
+    white-space: pre-wrap;
+    max-height: 80px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 /* Inline credential fields inside provider form grid */
 #aiNewCredFields {
     display: contents;
