@@ -1,6 +1,6 @@
 package com.orthanc.controlplane.service
 
-import com.orthanc.controlplane.model.{AgentRoleResponse, AuditAction, ResourceType}
+import com.orthanc.controlplane.model.{AgentRoleResponse, AgentRoleSummary, AuditAction, ResourceType}
 import com.orthanc.controlplane.repository.{AgentRoleRepository, AuditRepository}
 import com.typesafe.scalalogging.LazyLogging
 import io.circe.Json
@@ -38,12 +38,32 @@ class AgentRoleService(
         if hasManageAnyProject || project.ownerId == accountId then Right(())
         else Left("Not authorized: project owner or ManageAnyProject permission required")
 
+  /** Validate spawn target IDs belong to the same project and don't include self. */
+  private def validateAndInsertSpawnTargets(
+      roleId: UUID,
+      projectId: UUID,
+      spawnTargetIds: List[UUID]
+  )(implicit session: DBSession): Either[String, List[AgentRoleSummary]] =
+    if spawnTargetIds.contains(roleId) then
+      Left("A role cannot spawn itself")
+    else
+      val validIds = agentRoleRepository.validateTargetRoleIds(projectId, spawnTargetIds)
+      val invalidIds = spawnTargetIds.filterNot(validIds.contains)
+      if invalidIds.nonEmpty then
+        Left(s"Invalid spawn target IDs (not in this project): ${invalidIds.mkString(", ")}")
+      else
+        for targetId <- spawnTargetIds do
+          agentRoleRepository.insertSpawnPermission(roleId, targetId)
+        agentRoleRepository.findSpawnTargetsByRoleId(roleId)
+        Right(agentRoleRepository.findSpawnTargetsByRoleId(roleId))
+
   def addRole(
       accountId: UUID,
       projectId: UUID,
       tenantId: UUID,
       label: String,
       defaultContext: Option[String],
+      spawnTargetIds: Option[List[UUID]],
       hasManageAnyProject: Boolean
   ): Either[String, AgentRoleResponse] =
     for
@@ -58,22 +78,33 @@ class AgentRoleService(
               case None =>
                 val cleanContext = defaultContext.map(_.trim).filter(_.nonEmpty)
                 val entity = agentRoleRepository.insert(projectId, label.trim, cleanContext, accountId)
-                auditRepository.insert(
-                  accountId, Some(tenantId),
-                  AuditAction.ProjectUpdated.value,
-                  ResourceType.Project.value,
-                  projectId,
-                  Some(Json.obj("action" -> "agent_role_added".asJson, "label" -> label.trim.asJson).noSpaces)
-                )
-                Right(AgentRoleResponse(
-                  id = entity.id,
-                  project_id = entity.projectId,
-                  label = entity.label,
-                  default_context = entity.defaultContext,
-                  provider_count = 0,
-                  created_at = entity.createdAt,
-                  updated_at = entity.updatedAt
-                ))
+
+                // Insert spawn permissions if provided
+                val spawnResult = spawnTargetIds match
+                  case Some(ids) if ids.nonEmpty =>
+                    validateAndInsertSpawnTargets(entity.id, projectId, ids)
+                  case _ => Right(List.empty[AgentRoleSummary])
+
+                spawnResult match
+                  case Left(err) => Left(err)
+                  case Right(targets) =>
+                    auditRepository.insert(
+                      accountId, Some(tenantId),
+                      AuditAction.ProjectUpdated.value,
+                      ResourceType.Project.value,
+                      projectId,
+                      Some(Json.obj("action" -> "agent_role_added".asJson, "label" -> label.trim.asJson).noSpaces)
+                    )
+                    Right(AgentRoleResponse(
+                      id = entity.id,
+                      project_id = entity.projectId,
+                      label = entity.label,
+                      default_context = entity.defaultContext,
+                      provider_count = 0,
+                      spawn_targets = targets,
+                      created_at = entity.createdAt,
+                      updated_at = entity.updatedAt
+                    ))
       }
     yield result
 
@@ -87,6 +118,8 @@ class AgentRoleService(
         case Some(project) if project.tenantId != tenantId => Left("Project not found")
         case Some(_) =>
           val entities = agentRoleRepository.findByProjectId(projectId)
+          val roleIds = entities.map(_.id)
+          val spawnTargetsMap = agentRoleRepository.findSpawnTargetsByRoleIds(roleIds)
           Right(entities.map { e =>
             val count = agentRoleRepository.countProvidersByRoleId(e.id)
             AgentRoleResponse(
@@ -95,6 +128,7 @@ class AgentRoleService(
               label = e.label,
               default_context = e.defaultContext,
               provider_count = count,
+              spawn_targets = spawnTargetsMap.getOrElse(e.id, List.empty),
               created_at = e.createdAt,
               updated_at = e.updatedAt
             )
@@ -108,6 +142,7 @@ class AgentRoleService(
       tenantId: UUID,
       label: Option[String],
       defaultContext: Option[String],
+      spawnTargetIds: Option[List[UUID]],
       hasManageAnyProject: Boolean
   ): Either[String, AgentRoleResponse] =
     for
@@ -141,27 +176,40 @@ class AgentRoleService(
 
                     agentRoleRepository.update(roleId, newLabel, newContext, accountId)
 
-                    auditRepository.insert(
-                      accountId, Some(tenantId),
-                      AuditAction.ProjectUpdated.value,
-                      ResourceType.Project.value,
-                      projectId,
-                      Some(Json.obj(
-                        "action" -> "agent_role_updated".asJson,
-                        "label" -> newLabel.asJson,
-                        "role_id" -> roleId.toString.asJson
-                      ).noSpaces)
-                    )
+                    // Update spawn permissions if provided (delete+re-insert)
+                    val spawnResult = spawnTargetIds match
+                      case Some(ids) =>
+                        agentRoleRepository.deleteSpawnPermissionsBySource(roleId)
+                        if ids.nonEmpty then validateAndInsertSpawnTargets(roleId, projectId, ids)
+                        else Right(List.empty[AgentRoleSummary])
+                      case None =>
+                        Right(agentRoleRepository.findSpawnTargetsByRoleId(roleId))
 
-                    val updated = agentRoleRepository.findById(roleId)
-                    val count = agentRoleRepository.countProvidersByRoleId(roleId)
-                    updated match
-                      case Some(e) => Right(AgentRoleResponse(
-                        id = e.id, project_id = e.projectId, label = e.label,
-                        default_context = e.defaultContext, provider_count = count,
-                        created_at = e.createdAt, updated_at = e.updatedAt
-                      ))
-                      case None => Left("Role not found after update")
+                    spawnResult match
+                      case Left(err) => Left(err)
+                      case Right(targets) =>
+                        auditRepository.insert(
+                          accountId, Some(tenantId),
+                          AuditAction.ProjectUpdated.value,
+                          ResourceType.Project.value,
+                          projectId,
+                          Some(Json.obj(
+                            "action" -> "agent_role_updated".asJson,
+                            "label" -> newLabel.asJson,
+                            "role_id" -> roleId.toString.asJson
+                          ).noSpaces)
+                        )
+
+                        val updated = agentRoleRepository.findById(roleId)
+                        val count = agentRoleRepository.countProvidersByRoleId(roleId)
+                        updated match
+                          case Some(e) => Right(AgentRoleResponse(
+                            id = e.id, project_id = e.projectId, label = e.label,
+                            default_context = e.defaultContext, provider_count = count,
+                            spawn_targets = targets,
+                            created_at = e.createdAt, updated_at = e.updatedAt
+                          ))
+                          case None => Left("Role not found after update")
       }
     yield result
 
@@ -197,3 +245,35 @@ class AgentRoleService(
                 )
                 Right(())
     }
+
+  /** Seed default roles for a newly created project.
+    * Idempotent: skips roles whose labels already exist.
+    * Never throws — logs warnings on failure. (FR-005)
+    */
+  def seedDefaultRoles(projectId: UUID, accountId: UUID): Unit =
+    try
+      DB.localTx { implicit session =>
+        val seeds = RoleSeedDefinitions.roles
+        // Insert roles, collecting label → id mapping (includes pre-existing)
+        val labelToId = scala.collection.mutable.Map.empty[String, java.util.UUID]
+        for seed <- seeds do
+          agentRoleRepository.findByProjectIdAndLabel(projectId, seed.label) match
+            case Some(existing) =>
+              labelToId(seed.label) = existing.id
+              logger.debug("Seeding: role '{}' already exists in project {}, skipping", seed.label, projectId)
+            case None =>
+              val entity = agentRoleRepository.insert(projectId, seed.label, Some(seed.defaultContext), accountId)
+              labelToId(seed.label) = entity.id
+
+        // Insert spawn permissions
+        for seed <- seeds; targetLabel <- seed.spawnTargetLabels do
+          (labelToId.get(seed.label), labelToId.get(targetLabel)) match
+            case (Some(sourceId), Some(targetId)) =>
+              agentRoleRepository.insertSpawnPermission(sourceId, targetId)
+            case _ =>
+              logger.warn("Seeding: cannot resolve spawn permission {} → {} in project {}", seed.label, targetLabel, projectId)
+      }
+      logger.info("Seeded {} default roles for project {}", RoleSeedDefinitions.roles.size, projectId)
+    catch
+      case ex: Exception =>
+        logger.warn("Failed to seed default roles for project {}: {}", projectId, ex.getMessage)

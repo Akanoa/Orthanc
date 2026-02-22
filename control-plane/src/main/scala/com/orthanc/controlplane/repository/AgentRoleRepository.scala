@@ -166,6 +166,68 @@ class AgentRoleRepository:
         .apply()
         .toSet
 
+  // --- Spawn permission CRUD ---
+
+  def insertSpawnPermission(sourceRoleId: UUID, targetRoleId: UUID)(implicit session: DBSession): Unit =
+    sql"""INSERT INTO project_agent_role_spawn_permissions (source_role_id, target_role_id)
+          VALUES (${sourceRoleId.toString}::uuid, ${targetRoleId.toString}::uuid)
+          ON CONFLICT DO NOTHING"""
+      .update
+      .apply()
+
+  def deleteSpawnPermissionsBySource(sourceRoleId: UUID)(implicit session: DBSession): Int =
+    sql"""DELETE FROM project_agent_role_spawn_permissions
+          WHERE source_role_id = ${sourceRoleId.toString}::uuid"""
+      .update
+      .apply()
+
+  def findSpawnTargetsByRoleId(roleId: UUID)(implicit session: DBSession): List[AgentRoleSummary] =
+    sql"""SELECT r.id, r.label
+          FROM project_agent_roles r
+          INNER JOIN project_agent_role_spawn_permissions sp ON sp.target_role_id = r.id
+          WHERE sp.source_role_id = ${roleId.toString}::uuid
+          ORDER BY r.label"""
+      .map(rs => AgentRoleSummary(
+        id = UUID.fromString(rs.string("id")),
+        label = rs.string("label")
+      ))
+      .list
+      .apply()
+
+  /** Batch query: fetch spawn targets for multiple roles in a single query. */
+  def findSpawnTargetsByRoleIds(roleIds: List[UUID])(implicit session: DBSession): Map[UUID, List[AgentRoleSummary]] =
+    if roleIds.isEmpty then Map.empty
+    else
+      val ids = roleIds.map(id => s"'$id'").mkString(",")
+      sql"""SELECT sp.source_role_id, r.id, r.label
+            FROM project_agent_roles r
+            INNER JOIN project_agent_role_spawn_permissions sp ON sp.target_role_id = r.id
+            WHERE sp.source_role_id IN (${SQLSyntax.createUnsafely(ids)})
+            ORDER BY r.label"""
+        .map(rs => (
+          UUID.fromString(rs.string("source_role_id")),
+          AgentRoleSummary(
+            id = UUID.fromString(rs.string("id")),
+            label = rs.string("label")
+          )
+        ))
+        .list
+        .apply()
+        .groupMap(_._1)(_._2)
+
+  /** Validate that all given role IDs exist within the specified project. Returns valid IDs. */
+  def validateTargetRoleIds(projectId: UUID, targetRoleIds: List[UUID])(implicit session: DBSession): Set[UUID] =
+    if targetRoleIds.isEmpty then Set.empty
+    else
+      val ids = targetRoleIds.map(id => s"'$id'").mkString(",")
+      sql"""SELECT id FROM project_agent_roles
+            WHERE project_id = ${projectId.toString}::uuid
+              AND id IN (${SQLSyntax.createUnsafely(ids)})"""
+        .map(rs => UUID.fromString(rs.string("id")))
+        .list
+        .apply()
+        .toSet
+
   private def toEntity(rs: WrappedResultSet): AgentRoleEntity =
     AgentRoleEntity(
       id = UUID.fromString(rs.string("id")),

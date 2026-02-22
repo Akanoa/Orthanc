@@ -219,8 +219,13 @@ object Main extends LazyLogging:
     val enrollmentTokenRepository = EnrollmentTokenRepository()
     val nodeRegistrationRepository = NodeRegistrationRepository()
 
+    val agentRoleService = AgentRoleService(
+      agentRoleRepository,
+      projectRepository,
+      auditRepository
+    )
     val projectService =
-      ProjectService(projectRepository, membershipRepository, auditRepository, enrollmentTokenRepository, nodeRegistrationRepository)
+      ProjectService(projectRepository, membershipRepository, auditRepository, enrollmentTokenRepository, nodeRegistrationRepository, agentRoleService)
     val nodeCredentialRepository = NodeCredentialRepository()
 
     val certificateService = CertificateService(config.ca)
@@ -235,11 +240,6 @@ object Main extends LazyLogging:
       projectRepositoryRepository,
       projectRepository,
       encryptionService,
-      auditRepository
-    )
-    val agentRoleService = AgentRoleService(
-      agentRoleRepository,
-      projectRepository,
       auditRepository
     )
     val aiModelQuery = AiModelQuery(encryptionService)

@@ -18,13 +18,14 @@ final case class AgentRoleEntity(
     updatedAt: Instant
 )
 
-/** API response model for a role (includes provider usage count). */
+/** API response model for a role (includes provider usage count and spawn targets). */
 final case class AgentRoleResponse(
     id: UUID,
     project_id: UUID,
     label: String,
     default_context: Option[String],
     provider_count: Int,
+    spawn_targets: List[AgentRoleSummary] = List.empty,
     created_at: Instant,
     updated_at: Instant
 )
@@ -48,7 +49,8 @@ object AgentRoleSummary:
 /** Add-role request. */
 final case class AddAgentRoleRequest(
     label: String,
-    default_context: Option[String] = None
+    default_context: Option[String] = None,
+    spawn_target_ids: Option[List[UUID]] = None
 )
 
 object AddAgentRoleRequest:
@@ -59,7 +61,8 @@ object AddAgentRoleRequest:
 /** Update-role request (all fields optional). */
 final case class UpdateAgentRoleRequest(
     label: Option[String] = None,
-    default_context: Option[String] = None
+    default_context: Option[String] = None,
+    spawn_target_ids: Option[List[UUID]] = None
 )
 
 object UpdateAgentRoleRequest:

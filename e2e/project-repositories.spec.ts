@@ -945,20 +945,20 @@ test.describe("Project repository management via UI", () => {
       "Repository card appears with correct details",
       async () => {
         // Wait for the repo card to appear
-        await expect(page.locator(".repo-card")).toHaveCount(1, {
+        await expect(page.locator("#repo-list .repo-card")).toHaveCount(1, {
           timeout: 10_000,
         });
 
         // Verify label
-        await expect(page.locator(".card-title")).toContainText("e2e-main");
+        await expect(page.locator("#repo-list .card-title")).toContainText("e2e-main");
 
         // Verify URL is shown
-        await expect(page.locator(".repo-card")).toContainText(
+        await expect(page.locator("#repo-list .repo-card")).toContainText(
           "https://github.com/e2e/test-repo.git",
         );
 
         // Verify credential type badge
-        await expect(page.locator(".repo-card")).toContainText("HTTPS");
+        await expect(page.locator("#repo-list .repo-card")).toContainText("HTTPS");
 
         // Verify action buttons
         await expect(page.locator(".edit-repo-btn")).toBeVisible();
@@ -1036,10 +1036,10 @@ test.describe("Project repository management via UI", () => {
     });
 
     await test.step("Card shows updated values", async () => {
-      await expect(page.locator(".card-title")).toContainText("edited-repo", {
+      await expect(page.locator("#repo-list .card-title")).toContainText("edited-repo", {
         timeout: 10_000,
       });
-      await expect(page.locator(".repo-card")).toContainText(
+      await expect(page.locator("#repo-list .repo-card")).toContainText(
         "https://github.com/new/repo.git",
       );
     });
@@ -1232,28 +1232,28 @@ test.describe("Project repository management via UI", () => {
     await test.step(
       "SSH repository card appears with correct details",
       async () => {
-        await expect(page.locator(".repo-card")).toHaveCount(1, {
+        await expect(page.locator("#repo-list .repo-card")).toHaveCount(1, {
           timeout: 10_000,
         });
 
         // Verify label
-        await expect(page.locator(".card-title")).toContainText(
+        await expect(page.locator("#repo-list .card-title")).toContainText(
           "e2e-ssh-repo",
         );
 
         // Verify URL is shown
-        await expect(page.locator(".repo-card")).toContainText(
+        await expect(page.locator("#repo-list .repo-card")).toContainText(
           "git@github.com:e2e/ssh-test.git",
         );
 
         // Verify credential type badge shows SSH
-        await expect(page.locator(".repo-card")).toContainText("SSH");
+        await expect(page.locator("#repo-list .repo-card")).toContainText("SSH");
 
         // Verify fingerprint is displayed (Key: SHA256:...)
-        await expect(page.locator(".repo-card")).toContainText("Key: SHA256:");
+        await expect(page.locator("#repo-list .repo-card")).toContainText("Key: SHA256:");
 
         // Verify private key does NOT appear in card text
-        const cardText = await page.locator(".repo-card").textContent();
+        const cardText = await page.locator("#repo-list .repo-card").textContent();
         expect(cardText).not.toContain("BEGIN OPENSSH PRIVATE KEY");
         expect(cardText).not.toContain("fake-key-content");
 
@@ -1345,7 +1345,7 @@ test.describe("Project repository management via UI", () => {
       "Update label without re-entering key preserves fingerprint",
       async () => {
         // Get original fingerprint from card before editing
-        const originalCard = await page.locator(".repo-card").textContent();
+        const originalCard = await page.locator("#repo-list .repo-card").textContent();
         const fpMatch = originalCard?.match(/Key: (SHA256:\S+)/);
         const originalFingerprint = fpMatch ? fpMatch[1] : "";
         expect(originalFingerprint).toMatch(/^SHA256:/);
@@ -1358,12 +1358,12 @@ test.describe("Project repository management via UI", () => {
         });
 
         // Verify card shows new label
-        await expect(page.locator(".card-title")).toContainText("ssh-edited", {
+        await expect(page.locator("#repo-list .card-title")).toContainText("ssh-edited", {
           timeout: 10_000,
         });
 
         // Verify fingerprint is preserved
-        await expect(page.locator(".repo-card")).toContainText(
+        await expect(page.locator("#repo-list .repo-card")).toContainText(
           originalFingerprint,
         );
       },

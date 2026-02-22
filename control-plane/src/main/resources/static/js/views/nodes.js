@@ -16,7 +16,7 @@ export async function renderNodes(app, params) {
         <button id="backBtn">&larr; Back to projects</button>
       </div>
       <div id="project-header"><h1>Enrolled Nodes</h1></div>
-      <div id="create-token-toggle"></div>
+      <div></div>
     </div>
     <div id="token-banner"></div>
     <div class="section collapsed" data-section="repos">
@@ -150,6 +150,10 @@ export async function renderNodes(app, params) {
               <label class="repo-form-label" for="roleContextInput">Default Context <span style="font-weight:normal;color:#888;">(optional)</span></label>
               <textarea id="roleContextInput" placeholder="Describe the agent's persona and purpose..." rows="3" maxlength="5000" style="width:100%;resize:vertical;padding:8px;box-sizing:border-box;"></textarea>
             </div>
+            <div id="spawnTargetsContainer" class="hidden" style="margin: 8px 0;">
+              <label class="repo-form-label">Can Spawn <span style="font-weight:normal;color:#888;">(optional)</span></label>
+              <div id="spawnTargetCheckboxes" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;"></div>
+            </div>
             <div class="repo-form-actions">
               <button id="saveRoleBtn" class="primary">Save Role</button>
               <button id="cancelRoleBtn">Cancel</button>
@@ -233,7 +237,10 @@ export async function renderNodes(app, params) {
       </div>
     </div>
     <div class="section collapsed" data-section="nodes">
-      <div class="section-header"><h2><span class="section-chevron">▸</span>Enrolled Nodes<span class="section-count"></span></h2></div>
+      <div class="section-header">
+        <h2><span class="section-chevron">▸</span>Enrolled Nodes<span class="section-count"></span></h2>
+        <span id="create-token-toggle"></span>
+      </div>
       <div class="section-body">
       <div id="node-list"><div class="loading">Loading...</div></div>
       </div>
@@ -262,9 +269,9 @@ function setupSectionCollapse(app, projectId) {
     const body = section.querySelector(".section-body");
     if (!header || !body) return;
 
-    // Set initial max-height for expanded sections
+    // Allow expanded sections to size naturally
     if (!section.classList.contains("collapsed")) {
-      body.style.maxHeight = body.scrollHeight + "px";
+      body.style.maxHeight = "none";
     }
 
     header.addEventListener("click", (e) => {
@@ -297,10 +304,10 @@ function setupSectionCollapse(app, projectId) {
       } else {
         section.classList.remove("collapsed");
         body.style.maxHeight = body.scrollHeight + "px";
-        // After transition, allow content to grow naturally
+        // After transition, remove max-height so content can grow freely
         const onEnd = () => {
           if (!section.classList.contains("collapsed")) {
-            body.style.maxHeight = body.scrollHeight + "px";
+            body.style.maxHeight = "none";
           }
           body.removeEventListener("transitionend", onEnd);
         };
@@ -341,11 +348,7 @@ function setupSectionCollapse(app, projectId) {
       const chevron = sub.querySelector(".subsection-chevron");
       if (chevron) chevron.textContent = isCollapsing ? "▸" : "▾";
 
-      // Update parent section max-height
-      const sectionBody = sub.closest(".section-body");
-      if (sectionBody) {
-        setTimeout(() => { sectionBody.style.maxHeight = sectionBody.scrollHeight + "px"; }, 260);
-      }
+      // Parent section uses max-height:none when expanded, no recalc needed
 
       saveSectionState(app, projectId);
     });
@@ -372,17 +375,8 @@ function restoreSectionState(app, projectId) {
     const raw = localStorage.getItem(`orthanc-sections-${projectId}`);
     if (!raw) return; // No saved state — keep default (all collapsed)
     const state = JSON.parse(raw);
-    app.querySelectorAll(".section[data-section]").forEach((section) => {
-      const key = section.dataset.section;
-      if (state[key] === false) {
-        // Expand sections that were saved as expanded (no animation on load)
-        section.classList.remove("collapsed");
-        const body = section.querySelector(".section-body");
-        if (body) body.style.maxHeight = body.scrollHeight + "px";
-        const chevron = section.querySelector(".section-chevron");
-        if (chevron) chevron.textContent = "▾";
-      }
-    });
+    // Restore subsections FIRST so their content is visible when
+    // parent section scrollHeight is calculated below
     app.querySelectorAll(".ai-subsection[data-subsection]").forEach((sub) => {
       const key = "sub:" + sub.dataset.subsection;
       if (state[key] === false) {
@@ -393,6 +387,17 @@ function restoreSectionState(app, projectId) {
         sub.classList.add("collapsed");
         const chevron = sub.querySelector(".subsection-chevron");
         if (chevron) chevron.textContent = "▸";
+      }
+    });
+    app.querySelectorAll(".section[data-section]").forEach((section) => {
+      const key = section.dataset.section;
+      if (state[key] === false) {
+        // Expand sections that were saved as expanded (no animation on load)
+        section.classList.remove("collapsed");
+        const body = section.querySelector(".section-body");
+        if (body) body.style.maxHeight = "none";
+        const chevron = section.querySelector(".section-chevron");
+        if (chevron) chevron.textContent = "▾";
       }
     });
   } catch (_) {
@@ -406,10 +411,10 @@ function updateSectionCount(app, sectionKey, count) {
   const countEl = section.querySelector(".section-count");
   if (countEl) countEl.textContent = ` (${count})`;
 
-  // Update max-height if section is expanded (content may have changed)
+  // Ensure expanded sections can fit their content
   if (!section.classList.contains("collapsed")) {
     const body = section.querySelector(".section-body");
-    if (body) body.style.maxHeight = body.scrollHeight + "px";
+    if (body) body.style.maxHeight = "none";
   }
 }
 
@@ -946,14 +951,14 @@ async function loadAiProviders(app, tenantId, projectId) {
 
     if (canManage) {
       roleToggleEl.innerHTML = `<button id="showAddRoleBtn" class="primary small">+ Add Role</button>`;
-      setupRoleForm(app, tenantId, projectId);
+      setupRoleForm(app, tenantId, projectId, roles);
     }
 
     if (roles.length === 0) {
       roleListEl.innerHTML = `<div class="empty-state"><p>No roles defined. Add roles to describe agent personas.</p></div>`;
     } else {
       roleListEl.innerHTML = roles.map((r) => renderRoleCard(r, canManage)).join("");
-      setupRoleActions(app, tenantId, projectId);
+      setupRoleActions(app, tenantId, projectId, roles);
     }
 
     // Load providers
@@ -975,6 +980,12 @@ async function loadAiProviders(app, tenantId, projectId) {
 
     // Update section count + max-height after all DOM updates
     updateSectionCount(app, "ai", providers.length);
+    // Ensure expanded AI section can fit async-loaded content
+    const aiSection = app.querySelector('.section[data-section="ai"]');
+    if (aiSection && !aiSection.classList.contains("collapsed")) {
+      const aiBody = aiSection.querySelector(".section-body");
+      if (aiBody) aiBody.style.maxHeight = "none";
+    }
   } catch (e) {
     if (credListEl) credListEl.innerHTML = "";
     if (provListEl) provListEl.innerHTML = `<div class="error">${escapeHtml(e.message)}</div>`;
@@ -1162,10 +1173,17 @@ function renderRoleCard(r, canManage) {
   const providerInfo = r.provider_count > 0
     ? `${r.provider_count} provider${r.provider_count > 1 ? "s" : ""}`
     : "No providers";
+  const spawnBadges = (r.spawn_targets || []).length > 0
+    ? `<div class="role-spawn-targets" style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px;">
+        <span style="font-size:11px;color:#888;">Spawns:</span>
+        ${r.spawn_targets.map(t => `<span class="badge badge-role">${escapeHtml(t.label)}</span>`).join("")}
+      </div>`
+    : "";
+  const spawnDataAttr = (r.spawn_targets || []).map(t => t.id).join(",");
 
   const actions = canManage
     ? `
-      <button class="small edit-role-btn" data-role-id="${r.id}" data-label="${escapeAttr(r.label)}" data-context="${escapeAttr(r.default_context || "")}">Edit</button>
+      <button class="small edit-role-btn" data-role-id="${r.id}" data-label="${escapeAttr(r.label)}" data-context="${escapeAttr(r.default_context || "")}" data-spawn-targets="${spawnDataAttr}">Edit</button>
       <button class="small danger remove-role-btn" data-role-id="${r.id}" data-label="${escapeAttr(r.label)}" data-provider-count="${r.provider_count}">Remove</button>
     `
     : "";
@@ -1176,9 +1194,10 @@ function renderRoleCard(r, canManage) {
         <div class="repo-card-info">
           <div class="repo-card-label">
             <span class="card-title">${escapeHtml(r.label)}</span>
-            <span class="badge badge-active">${providerInfo}</span>
+            <span class="badge badge-viewer">${providerInfo}</span>
           </div>
           ${contextPreview}
+          ${spawnBadges}
         </div>
         <div class="repo-card-actions">${actions}</div>
       </div>
@@ -1187,7 +1206,28 @@ function renderRoleCard(r, canManage) {
   `;
 }
 
-function setupRoleForm(app, tenantId, projectId) {
+function populateSpawnTargetCheckboxes(app, roles, excludeId) {
+  const container = app.querySelector("#spawnTargetCheckboxes");
+  const wrapper = app.querySelector("#spawnTargetsContainer");
+  const otherRoles = roles.filter(r => r.id !== excludeId);
+  if (otherRoles.length === 0) {
+    wrapper.classList.add("hidden");
+    container.innerHTML = "";
+    return;
+  }
+  wrapper.classList.remove("hidden");
+  container.innerHTML = otherRoles.map(r => `
+    <label style="display:inline-flex;align-items:center;gap:3px;font-size:12px;cursor:pointer;">
+      <input type="checkbox" class="spawn-target-cb" value="${r.id}" /> ${escapeHtml(r.label)}
+    </label>
+  `).join("");
+}
+
+function getSelectedSpawnTargetIds(app) {
+  return Array.from(app.querySelectorAll(".spawn-target-cb:checked")).map(cb => cb.value);
+}
+
+function setupRoleForm(app, tenantId, projectId, roles) {
   const form = app.querySelector("#add-role-form");
   const showBtn = app.querySelector("#showAddRoleBtn");
   if (!showBtn) return;
@@ -1202,6 +1242,7 @@ function setupRoleForm(app, tenantId, projectId) {
     }
 
     clearRoleForm(app);
+    populateSpawnTargetCheckboxes(app, roles, "");
     app.querySelector("#role-form-title").textContent = "Add Role";
     app.querySelector("#saveRoleBtn").textContent = "Save Role";
     form.classList.remove("hidden");
@@ -1233,16 +1274,19 @@ function setupRoleForm(app, tenantId, projectId) {
       return;
     }
 
+    const spawnIds = getSelectedSpawnTargetIds(app);
     const editId = form.dataset.editId;
     try {
       if (editId) {
         const data = {};
         data.label = label;
         data.default_context = context || null;
+        data.spawn_target_ids = spawnIds;
         await api.updateAgentRole(projectId, editId, data);
       } else {
         const data = { label };
         if (context) data.default_context = context;
+        if (spawnIds.length > 0) data.spawn_target_ids = spawnIds;
         await api.addAgentRole(projectId, data);
       }
       form.classList.add("hidden");
@@ -1255,7 +1299,7 @@ function setupRoleForm(app, tenantId, projectId) {
   });
 }
 
-function setupRoleActions(app, tenantId, projectId) {
+function setupRoleActions(app, tenantId, projectId, roles) {
   // Edit buttons
   app.querySelectorAll(".edit-role-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1266,6 +1310,12 @@ function setupRoleActions(app, tenantId, projectId) {
       app.querySelector("#saveRoleBtn").textContent = "Update Role";
       app.querySelector("#roleLabelInput").value = btn.dataset.label;
       app.querySelector("#roleContextInput").value = btn.dataset.context || "";
+      // Populate spawn target checkboxes (excluding self) and pre-select current targets
+      populateSpawnTargetCheckboxes(app, roles, btn.dataset.roleId);
+      const currentTargets = (btn.dataset.spawnTargets || "").split(",").filter(Boolean);
+      app.querySelectorAll(".spawn-target-cb").forEach(cb => {
+        cb.checked = currentTargets.includes(cb.value);
+      });
       form.classList.remove("hidden");
       if (showBtn) showBtn.classList.add("hidden");
       app.querySelector("#roleLabelInput").focus();
@@ -1299,6 +1349,10 @@ function clearRoleForm(app) {
   app.querySelector("#roleLabelInput").value = "";
   app.querySelector("#roleContextInput").value = "";
   app.querySelector("#role-form-error").textContent = "";
+  const spawnContainer = app.querySelector("#spawnTargetsContainer");
+  if (spawnContainer) spawnContainer.classList.add("hidden");
+  const spawnCheckboxes = app.querySelector("#spawnTargetCheckboxes");
+  if (spawnCheckboxes) spawnCheckboxes.innerHTML = "";
 }
 
 // --- Provider rendering & actions ---

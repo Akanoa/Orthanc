@@ -100,8 +100,8 @@ class AiProviderServiceSpec extends PostgresSpec:
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
 
-      service.addProvider(accountId, projectId, tenantId, "Ollama", credId, None, hasManageAnyProject = false)
-      val result = service.addProvider(accountId, projectId, tenantId, "Ollama", credId, None, hasManageAnyProject = false)
+      service.addProvider(accountId, projectId, tenantId,"Ollama", credId, None, hasManageAnyProject = false)
+      val result = service.addProvider(accountId, projectId, tenantId,"Ollama", credId, None, hasManageAnyProject = false)
       result.isLeft shouldBe true
       result.left.toOption.get should include("already exists")
     }
@@ -132,7 +132,7 @@ class AiProviderServiceSpec extends PostgresSpec:
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
 
-      service.addProvider(accountId, projectId, tenantId, "Audited Provider", credId, None, hasManageAnyProject = false)
+      service.addProvider(accountId, projectId, tenantId,"Audited Provider", credId, None, hasManageAnyProject = false)
 
       val auditCount = DB.readOnly { implicit session =>
         sql"""SELECT COUNT(*) AS cnt FROM audit_entries
@@ -153,7 +153,7 @@ class AiProviderServiceSpec extends PostgresSpec:
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "My Cred", "openai", "https://api.openai.com", Some("key"))
 
-      service.addProvider(accountId, projectId, tenantId, "Provider 1", credId, None, hasManageAnyProject = false)
+      service.addProvider(accountId, projectId, tenantId,"Provider 1", credId, None, hasManageAnyProject = false)
 
       val result = service.listProviders(projectId, tenantId)
       result.isRight shouldBe true
@@ -178,7 +178,7 @@ class AiProviderServiceSpec extends PostgresSpec:
     "update label" in {
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
-      val added = service.addProvider(accountId, projectId, tenantId, "Old Label", credId, None, hasManageAnyProject = false).toOption.get
+      val added = service.addProvider(accountId, projectId, tenantId,"Old Label", credId, None, hasManageAnyProject = false).toOption.get
 
       val result = service.updateProvider(
         accountId, projectId, added.id, tenantId,
@@ -192,7 +192,7 @@ class AiProviderServiceSpec extends PostgresSpec:
       val (accountId, tenantId, projectId) = setupProject()
       val credId1 = createCredential(accountId, projectId, tenantId, "Cred 1", "ollama", "http://localhost:11434")
       val credId2 = createCredential(accountId, projectId, tenantId, "Cred 2", "openai", "https://api.openai.com", Some("key"))
-      val added = service.addProvider(accountId, projectId, tenantId, "Switch Test", credId1, None, hasManageAnyProject = false).toOption.get
+      val added = service.addProvider(accountId, projectId, tenantId,"Switch Test", credId1, None, hasManageAnyProject = false).toOption.get
 
       val result = service.updateProvider(
         accountId, projectId, added.id, tenantId,
@@ -209,7 +209,7 @@ class AiProviderServiceSpec extends PostgresSpec:
     "reject non-existent credential on update" in {
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
-      val added = service.addProvider(accountId, projectId, tenantId, "Test", credId, None, hasManageAnyProject = false).toOption.get
+      val added = service.addProvider(accountId, projectId, tenantId,"Test", credId, None, hasManageAnyProject = false).toOption.get
 
       val result = service.updateProvider(
         accountId, projectId, added.id, tenantId,
@@ -223,8 +223,8 @@ class AiProviderServiceSpec extends PostgresSpec:
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
 
-      service.addProvider(accountId, projectId, tenantId, "First", credId, None, hasManageAnyProject = false)
-      val second = service.addProvider(accountId, projectId, tenantId, "Second", credId, None, hasManageAnyProject = false).toOption.get
+      service.addProvider(accountId, projectId, tenantId,"First", credId, None, hasManageAnyProject = false)
+      val second = service.addProvider(accountId, projectId, tenantId,"Second", credId, None, hasManageAnyProject = false).toOption.get
 
       val result = service.updateProvider(
         accountId, projectId, second.id, tenantId,
@@ -251,7 +251,7 @@ class AiProviderServiceSpec extends PostgresSpec:
     "delete an existing provider" in {
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
-      val added = service.addProvider(accountId, projectId, tenantId, "To Delete", credId, None, hasManageAnyProject = false).toOption.get
+      val added = service.addProvider(accountId, projectId, tenantId,"To Delete", credId, None, hasManageAnyProject = false).toOption.get
 
       val result = service.deleteProvider(accountId, projectId, added.id, tenantId, hasManageAnyProject = false)
       result.isRight shouldBe true
@@ -270,7 +270,7 @@ class AiProviderServiceSpec extends PostgresSpec:
     "create audit entry on delete" in {
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
-      val added = service.addProvider(accountId, projectId, tenantId, "Audit Delete", credId, None, hasManageAnyProject = false).toOption.get
+      val added = service.addProvider(accountId, projectId, tenantId,"Audit Delete", credId, None, hasManageAnyProject = false).toOption.get
 
       service.deleteProvider(accountId, projectId, added.id, tenantId, hasManageAnyProject = false)
 
@@ -294,7 +294,7 @@ class AiProviderServiceSpec extends PostgresSpec:
     "delete providers when parent project is deleted" in {
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
-      service.addProvider(accountId, projectId, tenantId, "Cascade Test", credId, None, hasManageAnyProject = false)
+      service.addProvider(accountId, projectId, tenantId,"Cascade Test", credId, None, hasManageAnyProject = false)
 
       DB.autoCommit { implicit session =>
         sql"DELETE FROM projects WHERE id = ${projectId.toString}::uuid".update.apply()
@@ -317,7 +317,7 @@ class AiProviderServiceSpec extends PostgresSpec:
     "return failure for unreachable endpoint" in {
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Unreachable Cred", "ollama", "http://192.0.2.1:11434")
-      val added = service.addProvider(accountId, projectId, tenantId, "Unreachable", credId, None, hasManageAnyProject = false).toOption.get
+      val added = service.addProvider(accountId, projectId, tenantId,"Unreachable", credId, None, hasManageAnyProject = false).toOption.get
 
       val result = service.testConnection(accountId, projectId, added.id, tenantId, hasManageAnyProject = false)
       result.isRight shouldBe true
@@ -338,7 +338,7 @@ class AiProviderServiceSpec extends PostgresSpec:
       val (accountId, tenantId, projectId) = setupProject()
       val secretKey = "super-secret-api-key-12345"
       val credId = createCredential(accountId, projectId, tenantId, "Secret Cred", "ollama", "http://192.0.2.1:11434", Some(secretKey))
-      val added = service.addProvider(accountId, projectId, tenantId, "Key Leak Test", credId, None, hasManageAnyProject = false).toOption.get
+      val added = service.addProvider(accountId, projectId, tenantId,"Key Leak Test", credId, None, hasManageAnyProject = false).toOption.get
 
       val result = service.testConnection(accountId, projectId, added.id, tenantId, hasManageAnyProject = false)
       result.isRight shouldBe true
@@ -352,7 +352,7 @@ class AiProviderServiceSpec extends PostgresSpec:
     "work with Anthropic credential" in {
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Anthropic Key", "anthropic", "https://api.anthropic.com", Some("sk-ant-test"))
-      val result = service.addProvider(accountId, projectId, tenantId, "Claude", credId, None, hasManageAnyProject = false)
+      val result = service.addProvider(accountId, projectId, tenantId,"Claude", credId, None, hasManageAnyProject = false)
       result.isRight shouldBe true
       result.toOption.get.provider_type shouldBe "anthropic"
     }
@@ -360,7 +360,7 @@ class AiProviderServiceSpec extends PostgresSpec:
     "work with OpenAI credential" in {
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "OpenAI Key", "openai", "https://api.openai.com", Some("sk-test"))
-      val result = service.addProvider(accountId, projectId, tenantId, "GPT", credId, None, hasManageAnyProject = false)
+      val result = service.addProvider(accountId, projectId, tenantId,"GPT", credId, None, hasManageAnyProject = false)
       result.isRight shouldBe true
       result.toOption.get.provider_type shouldBe "openai"
     }
@@ -368,7 +368,7 @@ class AiProviderServiceSpec extends PostgresSpec:
     "work with Gemini credential" in {
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Gemini Key", "gemini", "https://generativelanguage.googleapis.com", Some("AIzaSy-test"))
-      val result = service.addProvider(accountId, projectId, tenantId, "Gemini", credId, None, hasManageAnyProject = false)
+      val result = service.addProvider(accountId, projectId, tenantId,"Gemini", credId, None, hasManageAnyProject = false)
       result.isRight shouldBe true
       result.toOption.get.provider_type shouldBe "gemini"
     }
@@ -376,7 +376,7 @@ class AiProviderServiceSpec extends PostgresSpec:
     "work with Azure OpenAI credential" in {
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Azure Key", "azure_openai", "https://myresource.openai.azure.com", Some("azure-key"))
-      val result = service.addProvider(accountId, projectId, tenantId, "Azure GPT", credId, None, hasManageAnyProject = false)
+      val result = service.addProvider(accountId, projectId, tenantId,"Azure GPT", credId, None, hasManageAnyProject = false)
       result.isRight shouldBe true
       result.toOption.get.provider_type shouldBe "azure_openai"
     }
@@ -388,7 +388,7 @@ class AiProviderServiceSpec extends PostgresSpec:
     "add provider with role_ids and return roles in response" in {
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
-      val role = roleService.addRole(accountId, projectId, tenantId, "Architect", None, hasManageAnyProject = false).toOption.get
+      val role = roleService.addRole(accountId, projectId, tenantId,"Architect", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
 
       val result = service.addProvider(
         accountId, projectId, tenantId,
@@ -405,8 +405,8 @@ class AiProviderServiceSpec extends PostgresSpec:
     "list providers includes assigned roles" in {
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
-      val role1 = roleService.addRole(accountId, projectId, tenantId, "Dev", None, hasManageAnyProject = false).toOption.get
-      val role2 = roleService.addRole(accountId, projectId, tenantId, "QA", None, hasManageAnyProject = false).toOption.get
+      val role1 = roleService.addRole(accountId, projectId, tenantId,"Dev", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      val role2 = roleService.addRole(accountId, projectId, tenantId,"QA", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
 
       service.addProvider(
         accountId, projectId, tenantId,
@@ -422,8 +422,8 @@ class AiProviderServiceSpec extends PostgresSpec:
     "update provider roles via role_ids replacement" in {
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
-      val role1 = roleService.addRole(accountId, projectId, tenantId, "Alpha", None, hasManageAnyProject = false).toOption.get
-      val role2 = roleService.addRole(accountId, projectId, tenantId, "Beta", None, hasManageAnyProject = false).toOption.get
+      val role1 = roleService.addRole(accountId, projectId, tenantId,"Alpha", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      val role2 = roleService.addRole(accountId, projectId, tenantId,"Beta", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
 
       val added = service.addProvider(
         accountId, projectId, tenantId,
@@ -444,7 +444,7 @@ class AiProviderServiceSpec extends PostgresSpec:
     "update provider with empty role_ids removes all assignments" in {
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
-      val role = roleService.addRole(accountId, projectId, tenantId, "Temp", None, hasManageAnyProject = false).toOption.get
+      val role = roleService.addRole(accountId, projectId, tenantId,"Temp", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
 
       val added = service.addProvider(
         accountId, projectId, tenantId,
@@ -476,7 +476,7 @@ class AiProviderServiceSpec extends PostgresSpec:
     "assign same role to two different providers (FR-007)" in {
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
-      val role = roleService.addRole(accountId, projectId, tenantId, "Shared Role", None, hasManageAnyProject = false).toOption.get
+      val role = roleService.addRole(accountId, projectId, tenantId,"Shared Role", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
 
       val p1 = service.addProvider(
         accountId, projectId, tenantId,
@@ -503,7 +503,7 @@ class AiProviderServiceSpec extends PostgresSpec:
     "cascade delete assignments when provider is deleted" in {
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
-      val role = roleService.addRole(accountId, projectId, tenantId, "Persist", None, hasManageAnyProject = false).toOption.get
+      val role = roleService.addRole(accountId, projectId, tenantId,"Persist", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
 
       val added = service.addProvider(
         accountId, projectId, tenantId,

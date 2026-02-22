@@ -129,6 +129,14 @@ test.describe("Unenroll RBAC: regular member cannot unenroll a node", () => {
     // Step 4: Owner verifies unenroll button IS visible for them
     await test.step("Owner sees unenroll button", async () => {
       await page.goto(`/#/tenants/${tenantId!}/projects/${projectId!}`);
+      // Wait for data load to finish (section count means setupSectionCollapse has run)
+      await expect(
+        page.locator('.section[data-section="nodes"] .section-count'),
+      ).toContainText("(1)", { timeout: 15_000 });
+      // Expand Enrolled Nodes section (collapsed by default)
+      const nodesSection = page.locator('.section[data-section="nodes"]');
+      await nodesSection.locator(".section-header").click();
+      await expect(nodesSection).not.toHaveClass(/collapsed/);
       await expect(page.locator(".node-card")).toBeVisible({ timeout: 10_000 });
       await expect(page.locator(".node-hostname")).toContainText(nodeHostname!);
       await expect(page.locator(".unenroll-btn")).toBeVisible();
@@ -183,6 +191,14 @@ test.describe("Unenroll RBAC: regular member cannot unenroll a node", () => {
         await memberPage.goto(
           `/#/tenants/${tenantId!}/projects/${projectId!}`,
         );
+        // Wait for data load to finish (section count means setupSectionCollapse has run)
+        await expect(
+          memberPage.locator('.section[data-section="nodes"] .section-count'),
+        ).toContainText("(1)", { timeout: 15_000 });
+        // Expand Enrolled Nodes section (collapsed by default)
+        const memberNodesSection = memberPage.locator('.section[data-section="nodes"]');
+        await memberNodesSection.locator(".section-header").click();
+        await expect(memberNodesSection).not.toHaveClass(/collapsed/);
         await expect(memberPage.locator(".node-card")).toBeVisible({
           timeout: 10_000,
         });

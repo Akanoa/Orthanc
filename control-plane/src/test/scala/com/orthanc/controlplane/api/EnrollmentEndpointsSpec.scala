@@ -3,6 +3,7 @@ package com.orthanc.controlplane.api
 import com.orthanc.controlplane.auth.{AuthorizationService, SessionManager}
 import com.orthanc.controlplane.model.{RegistrationStatus, TenantRole}
 import com.orthanc.controlplane.repository.{
+  AgentRoleRepository,
   AuditRepository,
   EnrollmentTokenRepository,
   MembershipRepository,
@@ -11,6 +12,7 @@ import com.orthanc.controlplane.repository.{
   ProjectRepository
 }
 import com.orthanc.controlplane.service.{
+  AgentRoleService,
   EnrollmentScopeService,
   EnrollmentService,
   ProjectService
@@ -59,8 +61,10 @@ class EnrollmentEndpointsSpec
   private val registrationRepository = NodeRegistrationRepository()
   private val credentialRepository = NodeCredentialRepository()
 
+  private val agentRoleRepository = AgentRoleRepository()
+  private val agentRoleService = AgentRoleService(agentRoleRepository, projectRepository, auditRepository)
   private val projectService =
-    ProjectService(projectRepository, membershipRepository, auditRepository, tokenRepository, registrationRepository)
+    ProjectService(projectRepository, membershipRepository, auditRepository, tokenRepository, registrationRepository, agentRoleService)
   private val enrollmentService =
     EnrollmentService(
       tokenRepository,
