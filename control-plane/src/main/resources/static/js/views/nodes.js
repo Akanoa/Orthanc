@@ -266,9 +266,9 @@ function setupSectionCollapse(app, projectId) {
     const body = section.querySelector(".section-body");
     if (!header || !body) return;
 
-    // Set initial max-height for expanded sections
+    // Allow expanded sections to size naturally
     if (!section.classList.contains("collapsed")) {
-      body.style.maxHeight = body.scrollHeight + "px";
+      body.style.maxHeight = "none";
     }
 
     header.addEventListener("click", (e) => {
@@ -301,10 +301,10 @@ function setupSectionCollapse(app, projectId) {
       } else {
         section.classList.remove("collapsed");
         body.style.maxHeight = body.scrollHeight + "px";
-        // After transition, allow content to grow naturally
+        // After transition, remove max-height so content can grow freely
         const onEnd = () => {
           if (!section.classList.contains("collapsed")) {
-            body.style.maxHeight = body.scrollHeight + "px";
+            body.style.maxHeight = "none";
           }
           body.removeEventListener("transitionend", onEnd);
         };
@@ -345,11 +345,7 @@ function setupSectionCollapse(app, projectId) {
       const chevron = sub.querySelector(".subsection-chevron");
       if (chevron) chevron.textContent = isCollapsing ? "▸" : "▾";
 
-      // Update parent section max-height immediately (subsection uses display:none, no transition)
-      const sectionBody = sub.closest(".section-body");
-      if (sectionBody) {
-        sectionBody.style.maxHeight = sectionBody.scrollHeight + "px";
-      }
+      // Parent section uses max-height:none when expanded, no recalc needed
 
       saveSectionState(app, projectId);
     });
@@ -396,7 +392,7 @@ function restoreSectionState(app, projectId) {
         // Expand sections that were saved as expanded (no animation on load)
         section.classList.remove("collapsed");
         const body = section.querySelector(".section-body");
-        if (body) body.style.maxHeight = body.scrollHeight + "px";
+        if (body) body.style.maxHeight = "none";
         const chevron = section.querySelector(".section-chevron");
         if (chevron) chevron.textContent = "▾";
       }
@@ -412,10 +408,10 @@ function updateSectionCount(app, sectionKey, count) {
   const countEl = section.querySelector(".section-count");
   if (countEl) countEl.textContent = ` (${count})`;
 
-  // Update max-height if section is expanded (content may have changed)
+  // Ensure expanded sections can fit their content
   if (!section.classList.contains("collapsed")) {
     const body = section.querySelector(".section-body");
-    if (body) body.style.maxHeight = body.scrollHeight + "px";
+    if (body) body.style.maxHeight = "none";
   }
 }
 
@@ -981,11 +977,11 @@ async function loadAiProviders(app, tenantId, projectId) {
 
     // Update section count + max-height after all DOM updates
     updateSectionCount(app, "ai", providers.length);
-    // Recalculate parent section max-height after async content rendered
+    // Ensure expanded AI section can fit async-loaded content
     const aiSection = app.querySelector('.section[data-section="ai"]');
     if (aiSection && !aiSection.classList.contains("collapsed")) {
       const aiBody = aiSection.querySelector(".section-body");
-      if (aiBody) setTimeout(() => { aiBody.style.maxHeight = aiBody.scrollHeight + "px"; }, 50);
+      if (aiBody) aiBody.style.maxHeight = "none";
     }
   } catch (e) {
     if (credListEl) credListEl.innerHTML = "";
