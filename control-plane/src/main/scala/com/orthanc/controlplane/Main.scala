@@ -21,6 +21,7 @@ import com.orthanc.controlplane.api.{
   MembershipEndpoints,
   OpenApiEndpoints,
   ProjectEndpoints,
+  AiCredentialEndpoints,
   AiProviderEndpoints,
   ProjectRepositoryEndpoints,
   SessionEndpoints,
@@ -51,6 +52,7 @@ import com.orthanc.controlplane.repository.{
   NodeCredentialRepository,
   NodeRegistrationRepository,
   ProjectRepository,
+  AiCredentialRepository,
   AiProviderRepository,
   ProjectRepositoryRepository,
   SystemSettingsRepository,
@@ -58,6 +60,7 @@ import com.orthanc.controlplane.repository.{
 }
 import com.orthanc.controlplane.service.{
   AccountService,
+  AiCredentialService,
   AiProviderService,
   CertificateService,
   EncryptionService,
@@ -165,6 +168,7 @@ object Main extends LazyLogging:
     val auditRepository = AuditRepository()
 
     val projectRepositoryRepository = ProjectRepositoryRepository()
+    val aiCredentialRepository = AiCredentialRepository()
     val aiProviderRepository = AiProviderRepository()
     val systemSettingsRepository = SystemSettingsRepository()
 
@@ -228,8 +232,15 @@ object Main extends LazyLogging:
       encryptionService,
       auditRepository
     )
+    val aiCredentialService = AiCredentialService(
+      aiCredentialRepository,
+      projectRepository,
+      encryptionService,
+      auditRepository
+    )
     val aiProviderService = AiProviderService(
       aiProviderRepository,
+      aiCredentialRepository,
       projectRepository,
       encryptionService,
       auditRepository
@@ -296,6 +307,8 @@ object Main extends LazyLogging:
       )
     val projectRepositoryEndpoints =
       ProjectRepositoryEndpoints(projectRepositoryService, projectService, sessionManager, authorizationService)
+    val aiCredentialEndpoints =
+      AiCredentialEndpoints(aiCredentialService, projectService, sessionManager, authorizationService)
     val aiProviderEndpoints =
       AiProviderEndpoints(aiProviderService, projectService, sessionManager, authorizationService)
     val auditEndpoints =
@@ -309,7 +322,7 @@ object Main extends LazyLogging:
       ++ accountEndpoints.endpoints ++ tenantEndpoints.endpoints
       ++ invitationEndpoints.endpoints ++ membershipEndpoints.endpoints
       ++ projectEndpoints.endpoints ++ projectRepositoryEndpoints.endpoints
-      ++ aiProviderEndpoints.endpoints
+      ++ aiCredentialEndpoints.endpoints ++ aiProviderEndpoints.endpoints
       ++ enrollmentEndpoints.endpoints ++ auditEndpoints.endpoints
 
     // OpenAPI doc endpoints (include themselves in the spec for self-documentation)
@@ -323,7 +336,7 @@ object Main extends LazyLogging:
       ++ accountEndpoints.routes ++ tenantEndpoints.routes
       ++ invitationEndpoints.routes ++ membershipEndpoints.routes
       ++ projectEndpoints.routes ++ projectRepositoryEndpoints.routes
-      ++ aiProviderEndpoints.routes
+      ++ aiCredentialEndpoints.routes ++ aiProviderEndpoints.routes
       ++ enrollmentEndpoints.routes ++ auditEndpoints.routes
 
     // Static file serving for the PoC HTML page

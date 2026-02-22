@@ -81,53 +81,117 @@ export async function renderNodes(app, params) {
     <div class="section collapsed" data-section="ai">
       <div class="section-header">
         <h2><span class="section-chevron">▸</span>AI Providers<span class="section-count"></span></h2>
-        <span id="add-ai-toggle"></span>
       </div>
       <div class="section-body">
-      <div id="add-ai-form" class="hidden">
-        <div class="repo-form">
-          <div class="repo-form-title" id="ai-form-title">Add AI Provider</div>
-          <div class="repo-form-grid">
-            <div class="repo-form-row">
-              <label class="repo-form-label" for="aiLabelInput">Label</label>
-              <input type="text" id="aiLabelInput" placeholder="e.g. Local Ollama" />
-              <div></div>
-            </div>
-            <div class="repo-form-row">
-              <label class="repo-form-label" for="aiProviderTypeSelect">Provider</label>
-              <select id="aiProviderTypeSelect">
-                <option value="ollama">Ollama</option>
-                <option value="openai">OpenAI</option>
-                <option value="anthropic">Anthropic</option>
-                <option value="azure_openai">Azure OpenAI</option>
-                <option value="gemini">Gemini</option>
-              </select>
-              <div></div>
-            </div>
-            <div class="repo-form-row" id="aiEndpointRow">
-              <label class="repo-form-label" for="aiEndpointInput">Endpoint URL</label>
-              <input type="text" id="aiEndpointInput" placeholder="http://localhost:11434" />
-              <div></div>
-            </div>
-            <div class="repo-form-row">
-              <label class="repo-form-label" for="aiApiKeyInput">API Key</label>
-              <input type="password" id="aiApiKeyInput" placeholder="Optional" />
-              <div></div>
-            </div>
-            <div class="repo-form-row">
-              <label class="repo-form-label" for="aiDefaultModelInput">Default Model</label>
-              <input type="text" id="aiDefaultModelInput" placeholder="Optional (e.g. llama3)" />
-              <div></div>
-            </div>
-          </div>
-          <div class="repo-form-actions">
-            <button id="saveAiBtn" class="primary">Save Provider</button>
-            <button id="cancelAiBtn">Cancel</button>
-          </div>
-          <div id="ai-form-error" class="repo-form-error"></div>
+      <div class="ai-subsection">
+        <div class="ai-subsection-header">
+          <h3>Credentials <span id="cred-count"></span></h3>
+          <span id="add-cred-toggle"></span>
         </div>
+        <div id="add-cred-form" class="hidden">
+          <div class="repo-form">
+            <div class="repo-form-title" id="cred-form-title">Add Credential</div>
+            <div class="repo-form-grid">
+              <div class="repo-form-row">
+                <label class="repo-form-label" for="credLabelInput">Label</label>
+                <input type="text" id="credLabelInput" placeholder="e.g. My OpenAI Key" />
+                <div></div>
+              </div>
+              <div class="repo-form-row">
+                <label class="repo-form-label" for="credProviderTypeSelect">Provider Type</label>
+                <select id="credProviderTypeSelect">
+                  <option value="ollama">Ollama</option>
+                  <option value="openai">OpenAI</option>
+                  <option value="anthropic">Anthropic</option>
+                  <option value="azure_openai">Azure OpenAI</option>
+                  <option value="gemini">Gemini</option>
+                </select>
+                <div></div>
+              </div>
+              <div class="repo-form-row" id="credEndpointRow">
+                <label class="repo-form-label" for="credEndpointInput">Endpoint URL</label>
+                <input type="text" id="credEndpointInput" placeholder="http://localhost:11434" />
+                <div></div>
+              </div>
+              <div class="repo-form-row">
+                <label class="repo-form-label" for="credApiKeyInput">API Key</label>
+                <input type="password" id="credApiKeyInput" placeholder="Optional" />
+                <div></div>
+              </div>
+            </div>
+            <div class="repo-form-actions">
+              <button id="saveCredBtn" class="primary">Save Credential</button>
+              <button id="cancelCredBtn">Cancel</button>
+            </div>
+            <div id="cred-form-error" class="repo-form-error"></div>
+          </div>
+        </div>
+        <div id="cred-list"></div>
       </div>
-      <div id="ai-list"><div class="loading">Loading...</div></div>
+      <div class="ai-subsection">
+        <div class="ai-subsection-header">
+          <h3>Provider Configurations <span id="provider-count"></span></h3>
+          <span id="add-ai-toggle"></span>
+        </div>
+        <div id="add-ai-form" class="hidden">
+          <div class="repo-form">
+            <div class="repo-form-title" id="ai-form-title">Add AI Provider</div>
+            <div class="repo-form-grid">
+              <div class="repo-form-row">
+                <label class="repo-form-label" for="aiLabelInput">Label</label>
+                <input type="text" id="aiLabelInput" placeholder="e.g. Claude for coding" />
+                <div></div>
+              </div>
+              <div class="repo-form-row">
+                <label class="repo-form-label" for="aiCredentialSelect">Credential</label>
+                <select id="aiCredentialSelect">
+                  <option value="">-- Select a credential --</option>
+                </select>
+                <div></div>
+              </div>
+              <div id="aiNewCredFields" class="hidden">
+                <div class="repo-form-row">
+                  <label class="repo-form-label" for="aiNewCredLabelInput">Credential Label</label>
+                  <input type="text" id="aiNewCredLabelInput" placeholder="e.g. My API Key" />
+                  <div></div>
+                </div>
+                <div class="repo-form-row">
+                  <label class="repo-form-label" for="aiNewCredTypeSelect">Provider Type</label>
+                  <select id="aiNewCredTypeSelect">
+                    <option value="ollama">Ollama</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="anthropic">Anthropic</option>
+                    <option value="azure_openai">Azure OpenAI</option>
+                    <option value="gemini">Gemini</option>
+                  </select>
+                  <div></div>
+                </div>
+                <div class="repo-form-row" id="aiNewCredEndpointRow">
+                  <label class="repo-form-label" for="aiNewCredEndpointInput">Endpoint URL</label>
+                  <input type="text" id="aiNewCredEndpointInput" placeholder="http://localhost:11434" />
+                  <div></div>
+                </div>
+                <div class="repo-form-row">
+                  <label class="repo-form-label" for="aiNewCredApiKeyInput">API Key</label>
+                  <input type="password" id="aiNewCredApiKeyInput" placeholder="Optional" />
+                  <div></div>
+                </div>
+              </div>
+              <div class="repo-form-row">
+                <label class="repo-form-label" for="aiDefaultModelInput">Default Model</label>
+                <input type="text" id="aiDefaultModelInput" placeholder="Optional (e.g. llama3)" />
+                <div></div>
+              </div>
+            </div>
+            <div class="repo-form-actions">
+              <button id="saveAiBtn" class="primary">Save Provider</button>
+              <button id="cancelAiBtn">Cancel</button>
+            </div>
+            <div id="ai-form-error" class="repo-form-error"></div>
+          </div>
+        </div>
+        <div id="ai-list"></div>
+      </div>
       </div>
     </div>
     <div class="section collapsed" data-section="nodes">
@@ -173,13 +237,14 @@ function setupSectionCollapse(app, projectId) {
 
       if (isCollapsing) {
         // Cancel any open form before collapsing
-        const cancelBtn = section.querySelector("#cancelRepoBtn, #cancelAiBtn");
-        if (cancelBtn && !section.querySelector("#add-repo-form.hidden, #add-ai-form.hidden")) {
-          // Check if the form is actually visible
+        const cancelBtn = section.querySelector("#cancelRepoBtn, #cancelAiBtn, #cancelCredBtn");
+        if (cancelBtn) {
           const repoForm = section.querySelector("#add-repo-form");
           const aiForm = section.querySelector("#add-ai-form");
+          const credForm = section.querySelector("#add-cred-form");
           if ((repoForm && !repoForm.classList.contains("hidden")) ||
-              (aiForm && !aiForm.classList.contains("hidden"))) {
+              (aiForm && !aiForm.classList.contains("hidden")) ||
+              (credForm && !credForm.classList.contains("hidden"))) {
             cancelBtn.click();
           }
         }
@@ -721,11 +786,42 @@ function clearRepoForm(app) {
   toggleCredFields(app, "HTTPS");
 }
 
-// --- AI Providers ---
+// --- AI Providers & Credentials ---
+
+const AI_PROVIDER_CONFIG = {
+  ollama: { showUrl: true, urlPlaceholder: "http://localhost:11434", defaultUrl: "", keyLabel: "API Key (optional)", keyPlaceholder: "Optional", keyRequired: false },
+  openai: { showUrl: false, urlPlaceholder: "", defaultUrl: "https://api.openai.com", keyLabel: "API Key", keyPlaceholder: "sk-...", keyRequired: true },
+  anthropic: { showUrl: false, urlPlaceholder: "", defaultUrl: "https://api.anthropic.com", keyLabel: "API Key", keyPlaceholder: "sk-ant-...", keyRequired: true },
+  azure_openai: { showUrl: true, urlPlaceholder: "https://{resource}.openai.azure.com", defaultUrl: "", keyLabel: "API Key", keyPlaceholder: "Your Azure API key", keyRequired: true },
+  gemini: { showUrl: false, urlPlaceholder: "", defaultUrl: "https://generativelanguage.googleapis.com", keyLabel: "API Key", keyPlaceholder: "AIzaSy...", keyRequired: true },
+};
+
+function applyCredentialFormConfig(app, providerType, prefix = "cred") {
+  const config = AI_PROVIDER_CONFIG[providerType] || AI_PROVIDER_CONFIG.ollama;
+  const urlRow = app.querySelector(`#${prefix}EndpointRow`);
+  const urlInput = app.querySelector(`#${prefix}EndpointInput`);
+  const keyInput = app.querySelector(`#${prefix}ApiKeyInput`);
+  const keyLabel = app.querySelector(`label[for="${prefix}ApiKeyInput"]`);
+  if (config.showUrl) {
+    urlRow.style.display = "";
+    urlInput.placeholder = config.urlPlaceholder;
+    const cloudUrls = ["https://api.openai.com", "https://api.anthropic.com", "https://generativelanguage.googleapis.com"];
+    if (cloudUrls.includes(urlInput.value)) urlInput.value = "";
+  } else {
+    urlRow.style.display = "none";
+    urlInput.value = config.defaultUrl;
+  }
+  if (keyLabel) keyLabel.textContent = config.keyLabel;
+  if (keyInput && keyInput.placeholder !== "Leave blank to keep current") {
+    keyInput.placeholder = config.keyPlaceholder;
+  }
+}
 
 async function loadAiProviders(app, tenantId, projectId) {
-  const listEl = app.querySelector("#ai-list");
-  const toggleEl = app.querySelector("#add-ai-toggle");
+  const credListEl = app.querySelector("#cred-list");
+  const provListEl = app.querySelector("#ai-list");
+  const credToggleEl = app.querySelector("#add-cred-toggle");
+  const provToggleEl = app.querySelector("#add-ai-toggle");
 
   try {
     const tenants = await api.listTenants();
@@ -733,35 +829,222 @@ async function loadAiProviders(app, tenantId, projectId) {
     const canManage =
       tenant && MANAGE_NODE_ROLES.has((tenant.role || "").toUpperCase());
 
+    // Load credentials
+    const credentials = await api.listAiCredentials(projectId);
+    const credCountEl = app.querySelector("#cred-count");
+    if (credCountEl) credCountEl.textContent = `(${credentials.length})`;
+
     if (canManage) {
-      toggleEl.innerHTML = `<button id="showAddAiBtn" class="primary small">+ Add AI Provider</button>`;
-      setupAiForm(app, tenantId, projectId);
+      credToggleEl.innerHTML = `<button id="showAddCredBtn" class="primary small">+ Add Credential</button>`;
+      setupCredentialForm(app, tenantId, projectId);
     }
 
+    if (credentials.length === 0) {
+      credListEl.innerHTML = `<div class="empty-state"><p>No credentials configured. Add a credential to store API keys.</p></div>`;
+    } else {
+      credListEl.innerHTML = credentials.map((c) => renderCredentialCard(c, canManage)).join("");
+      setupCredentialActions(app, tenantId, projectId);
+    }
+
+    // Load providers
     const providers = await api.listAiProviders(projectId);
     updateSectionCount(app, "ai", providers.length);
+    const provCountEl = app.querySelector("#provider-count");
+    if (provCountEl) provCountEl.textContent = `(${providers.length})`;
+
+    if (canManage) {
+      provToggleEl.innerHTML = `<button id="showAddAiBtn" class="primary small">+ Add Provider</button>`;
+      setupAiForm(app, tenantId, projectId, credentials);
+    }
+
     if (providers.length === 0) {
-      listEl.innerHTML = `<div class="empty-state"><p>No AI providers configured.</p></div>`;
+      provListEl.innerHTML = `<div class="empty-state"><p>No AI providers configured.</p></div>`;
+    } else {
+      provListEl.innerHTML = providers.map((p) => renderAiCard(p, canManage)).join("");
+      setupAiActions(app, tenantId, projectId);
+    }
+  } catch (e) {
+    if (credListEl) credListEl.innerHTML = "";
+    if (provListEl) provListEl.innerHTML = `<div class="error">${escapeHtml(e.message)}</div>`;
+  }
+}
+
+// --- Credential rendering & actions ---
+
+function renderCredentialCard(c, canManage) {
+  const badgeClass = c.provider_type === "ollama" ? "active" : c.provider_type === "anthropic" ? "ssh" : "https";
+  const typeBadge = `<span class="badge badge-${badgeClass}">${escapeHtml(c.provider_type)}</span>`;
+  const keyStatus = c.has_api_key ? "Key configured" : "No API key";
+  const providerInfo = c.provider_count > 0
+    ? `${c.provider_count} provider${c.provider_count > 1 ? "s" : ""}`
+    : "No providers";
+
+  const actions = canManage
+    ? `
+      <button class="small edit-cred-btn" data-cred-id="${c.id}" data-label="${escapeAttr(c.label)}" data-type="${escapeAttr(c.provider_type)}" data-url="${escapeAttr(c.endpoint_url)}" data-has-key="${c.has_api_key}">Edit</button>
+      <button class="small danger remove-cred-btn" data-cred-id="${c.id}" data-label="${escapeAttr(c.label)}">Remove</button>
+    `
+    : "";
+
+  return `
+    <div class="repo-card">
+      <div class="repo-card-header">
+        <div class="repo-card-info">
+          <div class="repo-card-label">
+            <span class="card-title">${escapeHtml(c.label)}</span>
+            ${typeBadge}
+          </div>
+          ${AI_PROVIDER_CONFIG[c.provider_type]?.showUrl !== false ? `<div class="repo-card-url">${escapeHtml(c.endpoint_url)}</div>` : ""}
+          <div class="repo-card-cred">${keyStatus} · ${providerInfo}</div>
+        </div>
+        <div class="repo-card-actions">${actions}</div>
+      </div>
+      <div class="repo-card-msg" data-cred-msg-for="${c.id}"></div>
+    </div>
+  `;
+}
+
+function setupCredentialForm(app, tenantId, projectId) {
+  const form = app.querySelector("#add-cred-form");
+  const showBtn = app.querySelector("#showAddCredBtn");
+  if (!showBtn) return;
+
+  showBtn.addEventListener("click", () => {
+    clearCredentialForm(app);
+    app.querySelector("#cred-form-title").textContent = "Add Credential";
+    app.querySelector("#saveCredBtn").textContent = "Save Credential";
+    form.classList.remove("hidden");
+    form.dataset.editId = "";
+    showBtn.classList.add("hidden");
+    applyCredentialFormConfig(app, "ollama");
+    app.querySelector("#credLabelInput").focus();
+  });
+
+  app.querySelector("#credProviderTypeSelect").addEventListener("change", (e) => {
+    applyCredentialFormConfig(app, e.target.value);
+  });
+
+  app.querySelector("#cancelCredBtn").addEventListener("click", () => {
+    form.classList.add("hidden");
+    showBtn.classList.remove("hidden");
+    clearCredentialForm(app);
+  });
+
+  app.querySelector("#saveCredBtn").addEventListener("click", async () => {
+    const errEl = app.querySelector("#cred-form-error");
+    errEl.textContent = "";
+
+    const label = app.querySelector("#credLabelInput").value.trim();
+    const providerType = app.querySelector("#credProviderTypeSelect").value;
+    const config = AI_PROVIDER_CONFIG[providerType] || AI_PROVIDER_CONFIG.ollama;
+    const endpointUrl = config.showUrl
+      ? app.querySelector("#credEndpointInput").value.trim()
+      : config.defaultUrl;
+    const apiKey = app.querySelector("#credApiKeyInput").value;
+
+    if (!label) {
+      errEl.textContent = "Label is required";
+      return;
+    }
+    if (config.showUrl && !endpointUrl) {
+      errEl.textContent = "Endpoint URL is required for this provider type";
       return;
     }
 
-    listEl.innerHTML = providers.map((p) => renderAiCard(p, canManage)).join("");
-    setupAiActions(app, tenantId, projectId);
-  } catch (e) {
-    listEl.innerHTML = `<div class="error">${escapeHtml(e.message)}</div>`;
-  }
+    const editId = form.dataset.editId;
+    try {
+      if (editId) {
+        const data = { label, endpoint_url: endpointUrl };
+        if (apiKey) data.api_key = apiKey;
+        else if (apiKey === "") data.api_key = "";
+        await api.updateAiCredential(projectId, editId, data);
+      } else {
+        const data = {
+          label,
+          provider_type: providerType,
+          endpoint_url: endpointUrl,
+        };
+        if (apiKey) data.api_key = apiKey;
+        await api.addAiCredential(projectId, data);
+      }
+      form.classList.add("hidden");
+      showBtn.classList.remove("hidden");
+      clearCredentialForm(app);
+      await loadAiProviders(app, tenantId, projectId);
+    } catch (e) {
+      errEl.textContent = e.message;
+    }
+  });
 }
+
+function setupCredentialActions(app, tenantId, projectId) {
+  // Edit buttons
+  app.querySelectorAll(".edit-cred-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const form = app.querySelector("#add-cred-form");
+      const showBtn = app.querySelector("#showAddCredBtn");
+      form.dataset.editId = btn.dataset.credId;
+      app.querySelector("#cred-form-title").textContent = "Edit Credential";
+      app.querySelector("#saveCredBtn").textContent = "Update Credential";
+      app.querySelector("#credLabelInput").value = btn.dataset.label;
+      // Provider type is read-only on edit (immutable after creation)
+      const typeSelect = app.querySelector("#credProviderTypeSelect");
+      typeSelect.value = btn.dataset.type;
+      typeSelect.disabled = true;
+      app.querySelector("#credEndpointInput").value = btn.dataset.url;
+      applyCredentialFormConfig(app, btn.dataset.type);
+      app.querySelector("#credApiKeyInput").value = "";
+      app.querySelector("#credApiKeyInput").placeholder = "Leave blank to keep current";
+      form.classList.remove("hidden");
+      if (showBtn) showBtn.classList.add("hidden");
+      app.querySelector("#credLabelInput").focus();
+    });
+  });
+
+  // Remove buttons
+  app.querySelectorAll(".remove-cred-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const credId = btn.dataset.credId;
+      const label = btn.dataset.label;
+      if (!confirm(`Remove credential "${label}"? This cannot be undone.`))
+        return;
+      try {
+        await api.removeAiCredential(projectId, credId);
+        await loadAiProviders(app, tenantId, projectId);
+      } catch (e) {
+        const msgEl = app.querySelector(`[data-cred-msg-for="${credId}"]`);
+        if (msgEl) {
+          msgEl.textContent = e.message;
+          msgEl.className = "repo-card-msg error";
+        }
+      }
+    });
+  });
+}
+
+function clearCredentialForm(app) {
+  app.querySelector("#credLabelInput").value = "";
+  const typeSelect = app.querySelector("#credProviderTypeSelect");
+  typeSelect.value = "ollama";
+  typeSelect.disabled = false;
+  app.querySelector("#credEndpointInput").value = "";
+  app.querySelector("#credApiKeyInput").value = "";
+  app.querySelector("#credApiKeyInput").placeholder = "Optional";
+  app.querySelector("#cred-form-error").textContent = "";
+}
+
+// --- Provider rendering & actions ---
 
 function renderAiCard(p, canManage) {
   const badgeClass = p.provider_type === "ollama" ? "active" : p.provider_type === "anthropic" ? "ssh" : "https";
   const typeBadge = `<span class="badge badge-${badgeClass}">${escapeHtml(p.provider_type)}</span>`;
-
-  let credInfo = p.has_api_key ? "Key: configured" : "No API key";
+  const credLabel = p.credential_label ? `Credential: ${escapeHtml(p.credential_label)}` : "";
+  let keyInfo = p.has_api_key ? "Key: configured" : "No API key";
   let modelInfo = p.default_model ? ` · Model: ${escapeHtml(p.default_model)}` : "";
 
   const actions = canManage
     ? `
-      <button class="small edit-ai-btn" data-ai-id="${p.id}" data-label="${escapeAttr(p.label)}" data-url="${escapeAttr(p.endpoint_url)}" data-type="${escapeAttr(p.provider_type)}" data-model="${escapeAttr(p.default_model || "")}">Edit</button>
+      <button class="small edit-ai-btn" data-ai-id="${p.id}" data-label="${escapeAttr(p.label)}" data-credential-id="${escapeAttr(p.credential_id)}" data-model="${escapeAttr(p.default_model || "")}">Edit</button>
       <button class="small test-ai-btn" data-ai-id="${p.id}" title="Test connection">Test</button>
       <button class="small fetch-models-btn" data-ai-id="${p.id}" title="Fetch available models">Models</button>
       <button class="small danger remove-ai-btn" data-ai-id="${p.id}" data-label="${escapeAttr(p.label)}">Remove</button>
@@ -776,8 +1059,8 @@ function renderAiCard(p, canManage) {
             <span class="card-title">${escapeHtml(p.label)}</span>
             ${typeBadge}
           </div>
-          ${AI_PROVIDER_CONFIG[p.provider_type]?.showUrl !== false ? `<div class="repo-card-url">${escapeHtml(p.endpoint_url)}</div>` : ""}
-          <div class="repo-card-cred">${credInfo}${modelInfo}</div>
+          ${credLabel ? `<div class="repo-card-url">${credLabel}</div>` : ""}
+          <div class="repo-card-cred">${keyInfo}${modelInfo}</div>
         </div>
         <div class="repo-card-actions">${actions}</div>
       </div>
@@ -787,58 +1070,48 @@ function renderAiCard(p, canManage) {
   `;
 }
 
-const AI_PROVIDER_CONFIG = {
-  ollama: { showUrl: true, urlPlaceholder: "http://localhost:11434", defaultUrl: "", keyLabel: "API Key (optional)", keyPlaceholder: "Optional", keyRequired: false },
-  openai: { showUrl: false, urlPlaceholder: "", defaultUrl: "https://api.openai.com", keyLabel: "API Key", keyPlaceholder: "sk-...", keyRequired: true },
-  anthropic: { showUrl: false, urlPlaceholder: "", defaultUrl: "https://api.anthropic.com", keyLabel: "API Key", keyPlaceholder: "sk-ant-...", keyRequired: true },
-  azure_openai: { showUrl: true, urlPlaceholder: "https://{resource}.openai.azure.com", defaultUrl: "", keyLabel: "API Key", keyPlaceholder: "Your Azure API key", keyRequired: true },
-  gemini: { showUrl: false, urlPlaceholder: "", defaultUrl: "https://generativelanguage.googleapis.com", keyLabel: "API Key", keyPlaceholder: "AIzaSy...", keyRequired: true },
-};
-
-function applyProviderFormConfig(app, providerType) {
-  const config = AI_PROVIDER_CONFIG[providerType] || AI_PROVIDER_CONFIG.ollama;
-  const urlRow = app.querySelector("#aiEndpointRow");
-  const urlInput = app.querySelector("#aiEndpointInput");
-  const keyInput = app.querySelector("#aiApiKeyInput");
-  const keyLabel = app.querySelector('label[for="aiApiKeyInput"]');
-  // URL field: show/hide and clear stale values from other provider types
-  if (config.showUrl) {
-    urlRow.style.display = "";
-    urlInput.placeholder = config.urlPlaceholder;
-    // Clear auto-filled cloud URLs when switching to a user-editable provider
-    const cloudUrls = ["https://api.openai.com", "https://api.anthropic.com", "https://generativelanguage.googleapis.com"];
-    if (cloudUrls.includes(urlInput.value)) urlInput.value = "";
-  } else {
-    urlRow.style.display = "none";
-    urlInput.value = config.defaultUrl;
-  }
-  // API key field: update label and placeholder
-  if (keyLabel) keyLabel.textContent = config.keyLabel;
-  if (keyInput && keyInput.placeholder !== "Leave blank to keep current") {
-    keyInput.placeholder = config.keyPlaceholder;
-  }
-}
-
-function setupAiForm(app, tenantId, projectId) {
+function setupAiForm(app, tenantId, projectId, credentials) {
   const form = app.querySelector("#add-ai-form");
   const showBtn = app.querySelector("#showAddAiBtn");
   if (!showBtn) return;
 
+  function populateCredentialDropdown() {
+    const select = app.querySelector("#aiCredentialSelect");
+    select.innerHTML =
+      `<option value="">-- Select a credential --</option>` +
+      credentials.map((c) => `<option value="${c.id}">${escapeHtml(c.label)} (${c.provider_type})</option>`).join("") +
+      `<option value="__new__">+ New credential...</option>`;
+  }
+
   showBtn.addEventListener("click", () => {
     clearAiForm(app);
+    populateCredentialDropdown();
     app.querySelector("#ai-form-title").textContent = "Add AI Provider";
     app.querySelector("#saveAiBtn").textContent = "Save Provider";
     form.classList.remove("hidden");
     form.dataset.editId = "";
     showBtn.classList.add("hidden");
-    applyProviderFormConfig(app, "ollama");
     app.querySelector("#aiLabelInput").focus();
   });
 
-  // Adaptive form: show/hide fields based on provider type
-  app.querySelector("#aiProviderTypeSelect").addEventListener("change", (e) => {
-    applyProviderFormConfig(app, e.target.value);
+  // Show/hide inline credential fields when "New credential..." selected
+  app.querySelector("#aiCredentialSelect").addEventListener("change", (e) => {
+    const newFields = app.querySelector("#aiNewCredFields");
+    if (e.target.value === "__new__") {
+      newFields.classList.remove("hidden");
+      applyCredentialFormConfig(app, "ollama", "aiNewCred");
+    } else {
+      newFields.classList.add("hidden");
+    }
   });
+
+  // Adaptive form for inline new credential fields
+  const newCredTypeSelect = app.querySelector("#aiNewCredTypeSelect");
+  if (newCredTypeSelect) {
+    newCredTypeSelect.addEventListener("change", (e) => {
+      applyCredentialFormConfig(app, e.target.value, "aiNewCred");
+    });
+  }
 
   app.querySelector("#cancelAiBtn").addEventListener("click", () => {
     form.classList.add("hidden");
@@ -851,42 +1124,56 @@ function setupAiForm(app, tenantId, projectId) {
     errEl.textContent = "";
 
     const label = app.querySelector("#aiLabelInput").value.trim();
-    const providerType = app.querySelector("#aiProviderTypeSelect").value;
-    const config = AI_PROVIDER_CONFIG[providerType] || AI_PROVIDER_CONFIG.ollama;
-    const endpointUrl = config.showUrl
-      ? app.querySelector("#aiEndpointInput").value.trim()
-      : config.defaultUrl;
-    const apiKey = app.querySelector("#aiApiKeyInput").value;
+    const credentialId = app.querySelector("#aiCredentialSelect").value;
     const defaultModel = app.querySelector("#aiDefaultModelInput").value.trim();
 
     if (!label) {
       errEl.textContent = "Label is required";
       return;
     }
-    if (config.showUrl && !endpointUrl) {
-      errEl.textContent = "Endpoint URL is required for this provider";
-      return;
-    }
 
     const editId = form.dataset.editId;
     try {
       if (editId) {
-        const data = {
-          label,
-          endpoint_url: endpointUrl,
-          default_model: defaultModel || null,
-        };
-        if (apiKey) data.api_key = apiKey;
+        const data = { label, default_model: defaultModel || null };
+        if (credentialId && credentialId !== "__new__") data.credential_id = credentialId;
         await api.updateAiProvider(projectId, editId, data);
       } else {
-        const data = {
+        let finalCredentialId = credentialId;
+
+        if (credentialId === "__new__") {
+          // Create credential first
+          const newCredLabel = app.querySelector("#aiNewCredLabelInput").value.trim();
+          const newCredType = app.querySelector("#aiNewCredTypeSelect").value;
+          const config = AI_PROVIDER_CONFIG[newCredType] || AI_PROVIDER_CONFIG.ollama;
+          const newCredUrl = config.showUrl
+            ? app.querySelector("#aiNewCredEndpointInput").value.trim()
+            : config.defaultUrl;
+          const newCredKey = app.querySelector("#aiNewCredApiKeyInput").value;
+
+          if (!newCredLabel) {
+            errEl.textContent = "Credential label is required";
+            return;
+          }
+          if (config.showUrl && !newCredUrl) {
+            errEl.textContent = "Endpoint URL is required for this provider type";
+            return;
+          }
+
+          const credData = { label: newCredLabel, provider_type: newCredType, endpoint_url: newCredUrl };
+          if (newCredKey) credData.api_key = newCredKey;
+          const cred = await api.addAiCredential(projectId, credData);
+          finalCredentialId = cred.id;
+        } else if (!credentialId) {
+          errEl.textContent = "Please select a credential";
+          return;
+        }
+
+        await api.addAiProvider(projectId, {
           label,
-          provider_type: providerType,
-          endpoint_url: endpointUrl,
+          credential_id: finalCredentialId,
           default_model: defaultModel || null,
-        };
-        if (apiKey) data.api_key = apiKey;
-        await api.addAiProvider(projectId, data);
+        });
       }
       form.classList.add("hidden");
       showBtn.classList.remove("hidden");
@@ -908,11 +1195,8 @@ function setupAiActions(app, tenantId, projectId) {
       app.querySelector("#ai-form-title").textContent = "Edit AI Provider";
       app.querySelector("#saveAiBtn").textContent = "Update Provider";
       app.querySelector("#aiLabelInput").value = btn.dataset.label;
-      app.querySelector("#aiEndpointInput").value = btn.dataset.url;
-      app.querySelector("#aiProviderTypeSelect").value = btn.dataset.type;
-      applyProviderFormConfig(app, btn.dataset.type);
-      app.querySelector("#aiApiKeyInput").value = "";
-      app.querySelector("#aiApiKeyInput").placeholder = "Leave blank to keep current";
+      app.querySelector("#aiCredentialSelect").value = btn.dataset.credentialId || "";
+      app.querySelector("#aiNewCredFields").classList.add("hidden");
       app.querySelector("#aiDefaultModelInput").value = btn.dataset.model || "";
       form.classList.remove("hidden");
       if (showBtn) showBtn.classList.add("hidden");
@@ -930,7 +1214,6 @@ function setupAiActions(app, tenantId, projectId) {
       try {
         const result = await api.testAiProviderConnection(projectId, aiId);
         if (result.success) {
-          const modelCount = result.models ? result.models.length : 0;
           msgEl.textContent = `${result.message}`;
           msgEl.className = "repo-card-msg success-msg";
         } else {
@@ -961,7 +1244,6 @@ function setupAiActions(app, tenantId, projectId) {
         if (result.models && result.models.length > 0) {
           msgEl.textContent = "";
           msgEl.className = "repo-card-msg";
-          // Show model selector dropdown
           const currentModel = btn.closest(".repo-card").querySelector(".repo-card-cred")?.textContent?.match(/Model: (.+)/)?.[1] || "";
           selectEl.innerHTML = `
             <select class="ai-model-dropdown" data-ai-id="${aiId}">
@@ -970,7 +1252,6 @@ function setupAiActions(app, tenantId, projectId) {
             </select>
           `;
           selectEl.classList.remove("hidden");
-          // On change, update default model
           selectEl.querySelector("select").addEventListener("change", async (e) => {
             const model = e.target.value;
             try {
@@ -1023,10 +1304,14 @@ function setupAiActions(app, tenantId, projectId) {
 
 function clearAiForm(app) {
   app.querySelector("#aiLabelInput").value = "";
-  app.querySelector("#aiProviderTypeSelect").value = "ollama";
-  app.querySelector("#aiEndpointInput").value = "";
-  app.querySelector("#aiApiKeyInput").value = "";
-  app.querySelector("#aiApiKeyInput").placeholder = "Optional";
+  const credSelect = app.querySelector("#aiCredentialSelect");
+  if (credSelect) credSelect.value = "";
+  app.querySelector("#aiNewCredFields").classList.add("hidden");
+  app.querySelector("#aiNewCredLabelInput").value = "";
+  app.querySelector("#aiNewCredTypeSelect").value = "ollama";
+  app.querySelector("#aiNewCredEndpointInput").value = "";
+  app.querySelector("#aiNewCredApiKeyInput").value = "";
+  app.querySelector("#aiNewCredApiKeyInput").placeholder = "Optional";
   app.querySelector("#aiDefaultModelInput").value = "";
   app.querySelector("#ai-form-error").textContent = "";
 }

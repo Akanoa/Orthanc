@@ -294,6 +294,35 @@ button.small {
     margin-left: 4px;
 }
 
+/* AI subsections */
+
+.ai-subsection {
+    margin-bottom: 20px;
+}
+
+.ai-subsection:last-child {
+    margin-bottom: 0;
+}
+
+.ai-subsection-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+
+.ai-subsection-header h3 {
+    font-size: 1rem;
+    color: #555;
+    font-weight: 600;
+}
+
+.ai-subsection-header h3 span {
+    font-size: 0.85em;
+    font-weight: normal;
+    color: #888;
+}
+
 /* Toolbar */
 
 .toolbar {

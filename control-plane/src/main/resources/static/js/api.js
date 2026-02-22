@@ -124,6 +124,24 @@ export function testRepositoryConnection(projectId, repoId) {
   return request("POST", `/api/v1/projects/${projectId}/repositories/${repoId}/test-connection`);
 }
 
+// --- AI Credentials ---
+
+export function listAiCredentials(projectId) {
+  return request("GET", `/api/v1/projects/${projectId}/ai-credentials`);
+}
+
+export function addAiCredential(projectId, data) {
+  return request("POST", `/api/v1/projects/${projectId}/ai-credentials`, data);
+}
+
+export function updateAiCredential(projectId, credentialId, data) {
+  return request("PUT", `/api/v1/projects/${projectId}/ai-credentials/${credentialId}`, data);
+}
+
+export function removeAiCredential(projectId, credentialId) {
+  return request("DELETE", `/api/v1/projects/${projectId}/ai-credentials/${credentialId}`);
+}
+
 // --- AI Providers ---
 
 export function listAiProviders(projectId) {

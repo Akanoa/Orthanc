@@ -47,9 +47,9 @@ class AiProviderEndpoints(
       .out(statusCode(StatusCode.Created).and(jsonBody[AiProviderResponse]))
       .summary("Add an AI provider to a project")
       .description(
-        "Registers a new AI provider configuration with an optional encrypted API key. " +
-        "The label must be unique within the project. API keys are encrypted at rest using AES-256-GCM " +
-        "and never returned in responses."
+        "Registers a new AI provider configuration linked to an existing credential. " +
+        "The provider inherits provider type, endpoint URL, and API key from the credential. " +
+        "Only label and default model are specified here."
       )
       .tag("AI Providers")
 
@@ -74,8 +74,8 @@ class AiProviderEndpoints(
               result <- aiProviderService
                 .addProvider(
                   ctx.accountId, projectId, project.tenantId,
-                  req.label, req.provider_type, req.endpoint_url,
-                  req.api_key, req.default_model, hasManageAny
+                  req.label, req.credential_id, req.default_model,
+                  hasManageAny
                 )
                 .left
                 .map(mapServiceError)
@@ -93,8 +93,8 @@ class AiProviderEndpoints(
       .out(jsonBody[List[AiProviderResponse]])
       .summary("List AI providers for a project")
       .description(
-        "Returns all AI provider configurations for the project. " +
-        "API keys are masked: only a boolean indicator (has_api_key) is returned."
+        "Returns all AI provider configurations for the project with credential metadata " +
+        "denormalized (provider_type, endpoint_url, has_api_key, credential_label)."
       )
       .tag("AI Providers")
 
@@ -131,9 +131,8 @@ class AiProviderEndpoints(
       .out(jsonBody[AiProviderResponse])
       .summary("Update an AI provider configuration")
       .description(
-        "Updates the label, endpoint URL, API key, or default model of an existing AI provider. " +
-        "All fields are optional — omit to keep existing values. " +
-        "To clear the API key, send an empty string."
+        "Updates the label, credential reference, or default model of an existing AI provider. " +
+        "All fields are optional — omit to keep existing values."
       )
       .tag("AI Providers")
 
@@ -159,7 +158,7 @@ class AiProviderEndpoints(
               result <- aiProviderService
                 .updateProvider(
                   ctx.accountId, projectId, providerId, project.tenantId,
-                  req.label, req.endpoint_url, req.api_key, req.default_model,
+                  req.label, req.credential_id, req.default_model,
                   hasManageAny
                 )
                 .left
@@ -178,8 +177,8 @@ class AiProviderEndpoints(
       .out(statusCode(StatusCode.NoContent))
       .summary("Remove an AI provider configuration")
       .description(
-        "Removes the AI provider configuration and its encrypted API key. " +
-        "This is a hard delete — the data cannot be recovered."
+        "Removes the AI provider configuration. " +
+        "Does not affect the linked credential."
       )
       .tag("AI Providers")
 
@@ -221,9 +220,8 @@ class AiProviderEndpoints(
       .out(jsonBody[AiProviderTestConnectionResponse])
       .summary("Test AI provider connectivity")
       .description(
-        "Tests connectivity to the AI provider using stored credentials (if configured). " +
-        "Returns the connection status and available model names on success. " +
-        "The API key is never included in the response."
+        "Tests connectivity using the linked credential's API key. " +
+        "Returns the connection status and available model names on success."
       )
       .tag("AI Providers")
 
@@ -265,8 +263,8 @@ class AiProviderEndpoints(
       .out(jsonBody[AiProviderListModelsResponse])
       .summary("List available models from an AI provider")
       .description(
-        "Fetches the list of available models from the configured AI provider. " +
-        "Uses stored credentials if configured. Returns an empty list on failure."
+        "Fetches the list of available models from the AI provider using the linked " +
+        "credential's API key. Returns an empty list on failure."
       )
       .tag("AI Providers")
 

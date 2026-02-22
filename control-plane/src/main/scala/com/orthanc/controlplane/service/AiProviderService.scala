@@ -3,14 +3,15 @@ package com.orthanc.controlplane.service
 import com.orthanc.controlplane.model.{
   AiProviderEntity,
   AiProviderResponse,
+  AiProviderWithCredential,
   AiProviderTestConnectionResponse,
   AiProviderListModelsResponse,
   AuditAction,
   ResourceType
 }
 import com.orthanc.controlplane.repository.{
+  AiCredentialRepository,
   AiProviderRepository,
-  AiProviderRow,
   AuditRepository
 }
 import com.typesafe.scalalogging.LazyLogging
@@ -27,6 +28,7 @@ import scala.util.Try
 
 class AiProviderService(
     aiProviderRepository: AiProviderRepository,
+    aiCredentialRepository: AiCredentialRepository,
     projectRepository: com.orthanc.controlplane.repository.ProjectRepository,
     encryptionService: EncryptionService,
     auditRepository: AuditRepository
@@ -36,8 +38,6 @@ class AiProviderService(
     .connectTimeout(Duration.ofSeconds(10))
     .build()
 
-  private val UrlPattern = "^https?://".r
-
   // --- Helpers ---
 
   private def validateLabel(label: String): Either[String, Unit] =
@@ -45,22 +45,19 @@ class AiProviderService(
     else if label.length > 100 then Left("Label must be 100 characters or fewer")
     else Right(())
 
-  private def validateUrl(url: String): Either[String, Unit] =
-    if url.trim.isEmpty then Left("Endpoint URL must not be empty")
-    else if UrlPattern.findFirstIn(url).isEmpty then Left("Endpoint URL must start with http:// or https://")
-    else Right(())
-
-  private def rowToResponse(row: AiProviderRow): AiProviderResponse =
+  private def withCredentialToResponse(pwc: AiProviderWithCredential): AiProviderResponse =
     AiProviderResponse(
-      id = row.entity.id,
-      project_id = row.entity.projectId,
-      label = row.entity.label,
-      provider_type = row.entity.providerType,
-      endpoint_url = row.entity.endpointUrl,
-      default_model = row.entity.defaultModel,
-      has_api_key = row.encryptedApiKey.isDefined,
-      created_at = row.entity.createdAt,
-      updated_at = row.entity.updatedAt
+      id = pwc.provider.id,
+      project_id = pwc.provider.projectId,
+      label = pwc.provider.label,
+      credential_id = pwc.provider.credentialId,
+      credential_label = pwc.credentialLabel,
+      provider_type = pwc.providerType,
+      endpoint_url = pwc.endpointUrl,
+      default_model = pwc.provider.defaultModel,
+      has_api_key = pwc.hasApiKey,
+      created_at = pwc.provider.createdAt,
+      updated_at = pwc.provider.updatedAt
     )
 
   private def checkProjectOwnership(
@@ -152,46 +149,48 @@ class AiProviderService(
       projectId: UUID,
       tenantId: UUID,
       label: String,
-      providerType: String,
-      endpointUrl: String,
-      apiKey: Option[String],
+      credentialId: UUID,
       defaultModel: Option[String],
       hasManageAnyProject: Boolean
   ): Either[String, AiProviderResponse] =
     for
       _ <- validateLabel(label)
-      _ <- validateUrl(endpointUrl)
-      _ <- if providerType.trim.isEmpty then Left("Provider type must not be empty") else Right(())
       result <- DB.localTx { implicit session =>
         checkProjectOwnership(accountId, projectId, tenantId, hasManageAnyProject) match
           case Left(err) => Left(err)
           case Right(_) =>
-            aiProviderRepository.findByProjectIdAndLabel(projectId, label) match
-              case Some(_) => Left(s"AI provider with label '$label' already exists in this project")
-              case None =>
-                val encryptedKey = apiKey.filter(_.nonEmpty).map(k => encryptionService.encryptString(k))
-                val entity = aiProviderRepository.insert(
-                  projectId, label, providerType.trim, endpointUrl.trim,
-                  encryptedKey, defaultModel.map(_.trim).filter(_.nonEmpty), accountId
-                )
-                auditRepository.insert(
-                  accountId, Some(tenantId),
-                  AuditAction.ProjectUpdated.value,
-                  ResourceType.Project.value,
-                  projectId,
-                  Some(Json.obj("action" -> "ai_provider_added".asJson, "label" -> label.asJson).noSpaces)
-                )
-                Right(AiProviderResponse(
-                  id = entity.id,
-                  project_id = entity.projectId,
-                  label = entity.label,
-                  provider_type = entity.providerType,
-                  endpoint_url = entity.endpointUrl,
-                  default_model = entity.defaultModel,
-                  has_api_key = encryptedKey.isDefined,
-                  created_at = entity.createdAt,
-                  updated_at = entity.updatedAt
-                ))
+            // Validate credential exists in same project
+            aiCredentialRepository.findById(credentialId) match
+              case None => Left("AI credential not found")
+              case Some(credRow) if credRow.entity.projectId != projectId => Left("AI credential not found")
+              case Some(credRow) =>
+                aiProviderRepository.findByProjectIdAndLabel(projectId, label) match
+                  case Some(_) => Left(s"AI provider with label '$label' already exists in this project")
+                  case None =>
+                    val entity = aiProviderRepository.insert(
+                      projectId, label, credentialId,
+                      defaultModel.map(_.trim).filter(_.nonEmpty), accountId
+                    )
+                    auditRepository.insert(
+                      accountId, Some(tenantId),
+                      AuditAction.ProjectUpdated.value,
+                      ResourceType.Project.value,
+                      projectId,
+                      Some(Json.obj("action" -> "ai_provider_added".asJson, "label" -> label.asJson).noSpaces)
+                    )
+                    Right(AiProviderResponse(
+                      id = entity.id,
+                      project_id = entity.projectId,
+                      label = entity.label,
+                      credential_id = entity.credentialId,
+                      credential_label = credRow.entity.label,
+                      provider_type = credRow.entity.providerType,
+                      endpoint_url = credRow.entity.endpointUrl,
+                      default_model = entity.defaultModel,
+                      has_api_key = credRow.encryptedApiKey.isDefined,
+                      created_at = entity.createdAt,
+                      updated_at = entity.updatedAt
+                    ))
       }
     yield result
 
@@ -205,7 +204,7 @@ class AiProviderService(
         case Some(project) if project.tenantId != tenantId => Left("Project not found")
         case Some(_) =>
           val rows = aiProviderRepository.findByProjectId(projectId)
-          Right(rows.map(rowToResponse))
+          Right(rows.map(withCredentialToResponse))
     }
 
   def updateProvider(
@@ -214,58 +213,62 @@ class AiProviderService(
       providerId: UUID,
       tenantId: UUID,
       label: Option[String],
-      endpointUrl: Option[String],
-      apiKey: Option[String],
+      credentialId: Option[UUID],
       defaultModel: Option[String],
       hasManageAnyProject: Boolean
   ): Either[String, AiProviderResponse] =
     for
       _ <- label.map(validateLabel).getOrElse(Right(()))
-      _ <- endpointUrl.map(validateUrl).getOrElse(Right(()))
       result <- DB.localTx { implicit session =>
         checkProjectOwnership(accountId, projectId, tenantId, hasManageAnyProject) match
           case Left(err) => Left(err)
           case Right(_) =>
             aiProviderRepository.findById(providerId) match
               case None => Left("AI provider not found")
-              case Some(row) if row.entity.projectId != projectId => Left("AI provider not found")
-              case Some(row) =>
-                val newLabel = label.getOrElse(row.entity.label)
-                // Check label uniqueness if changed
-                if newLabel != row.entity.label then
-                  aiProviderRepository.findByProjectIdAndLabel(projectId, newLabel) match
-                    case Some(_) => Left(s"AI provider with label '$newLabel' already exists in this project")
-                    case None => updateProviderRow(row, newLabel, endpointUrl, apiKey, defaultModel, accountId, tenantId, projectId, providerId)
-                else
-                  updateProviderRow(row, newLabel, endpointUrl, apiKey, defaultModel, accountId, tenantId, projectId, providerId)
+              case Some(pwc) if pwc.provider.projectId != projectId => Left("AI provider not found")
+              case Some(pwc) =>
+                val newLabel = label.getOrElse(pwc.provider.label)
+                val newCredentialId = credentialId.getOrElse(pwc.provider.credentialId)
+
+                // Validate new credential exists if changed
+                val credCheck =
+                  if newCredentialId != pwc.provider.credentialId then
+                    aiCredentialRepository.findById(newCredentialId) match
+                      case None => Left("AI credential not found")
+                      case Some(cr) if cr.entity.projectId != projectId => Left("AI credential not found")
+                      case Some(_) => Right(())
+                  else Right(())
+
+                credCheck match
+                  case Left(err) => Left(err)
+                  case Right(_) =>
+                    // Check label uniqueness if changed
+                    if newLabel != pwc.provider.label then
+                      aiProviderRepository.findByProjectIdAndLabel(projectId, newLabel) match
+                        case Some(_) => Left(s"AI provider with label '$newLabel' already exists in this project")
+                        case None => updateProviderRow(pwc, newLabel, newCredentialId, defaultModel, accountId, tenantId, projectId, providerId)
+                    else
+                      updateProviderRow(pwc, newLabel, newCredentialId, defaultModel, accountId, tenantId, projectId, providerId)
       }
     yield result
 
   private def updateProviderRow(
-      row: AiProviderRow,
+      pwc: AiProviderWithCredential,
       newLabel: String,
-      endpointUrl: Option[String],
-      apiKey: Option[String],
+      newCredentialId: UUID,
       defaultModel: Option[String],
       accountId: UUID,
       tenantId: UUID,
       projectId: UUID,
       providerId: UUID
   )(implicit session: DBSession): Either[String, AiProviderResponse] =
-    val newUrl = endpointUrl.getOrElse(row.entity.endpointUrl)
-    // Merge API key: None = keep existing, Some("") = clear, Some(value) = encrypt new
-    val newEncryptedKey = apiKey match
-      case None => row.encryptedApiKey // keep existing
-      case Some("") => None // clear
-      case Some(key) => Some(encryptionService.encryptString(key)) // encrypt new
     val newModel = defaultModel match
-      case None => row.entity.defaultModel // keep existing
-      case Some("") => None // clear
+      case None => pwc.provider.defaultModel
+      case Some("") => None
       case Some(m) => Some(m.trim)
 
     aiProviderRepository.update(
-      providerId, newLabel, newUrl.trim, newEncryptedKey,
-      newModel, accountId
+      providerId, newLabel, newCredentialId, newModel, accountId
     )
 
     auditRepository.insert(
@@ -282,8 +285,8 @@ class AiProviderService(
 
     // Re-read to get updated_at from DB
     val updated = aiProviderRepository.findById(providerId)
-      .map(rowToResponse)
-      .getOrElse(rowToResponse(row))
+      .map(withCredentialToResponse)
+      .getOrElse(withCredentialToResponse(pwc))
     Right(updated)
 
   def deleteProvider(
@@ -299,8 +302,8 @@ class AiProviderService(
         case Right(_) =>
           aiProviderRepository.findById(providerId) match
             case None => Left("AI provider not found")
-            case Some(row) if row.entity.projectId != projectId => Left("AI provider not found")
-            case Some(row) =>
+            case Some(pwc) if pwc.provider.projectId != projectId => Left("AI provider not found")
+            case Some(pwc) =>
               aiProviderRepository.delete(providerId)
               auditRepository.insert(
                 accountId, Some(tenantId),
@@ -309,7 +312,7 @@ class AiProviderService(
                 projectId,
                 Some(Json.obj(
                   "action" -> "ai_provider_removed".asJson,
-                  "label" -> row.entity.label.asJson,
+                  "label" -> pwc.provider.label.asJson,
                   "provider_id" -> providerId.toString.asJson
                 ).noSpaces)
               )
@@ -329,15 +332,19 @@ class AiProviderService(
         case Right(_) =>
           aiProviderRepository.findById(providerId) match
             case None => Left("AI provider not found")
-            case Some(row) if row.entity.projectId != projectId => Left("AI provider not found")
-            case Some(row) =>
-              val (success, message, models) =
-                queryProviderModels(row.entity.endpointUrl, row.encryptedApiKey, row.entity.providerType)
-              Right(AiProviderTestConnectionResponse(
-                success = success,
-                message = message,
-                models = if success then Some(models) else None
-              ))
+            case Some(pwc) if pwc.provider.projectId != projectId => Left("AI provider not found")
+            case Some(pwc) =>
+              // Fetch the credential's encrypted key for the connectivity test
+              aiCredentialRepository.findById(pwc.provider.credentialId) match
+                case None => Left("Linked credential not found")
+                case Some(credRow) =>
+                  val (success, message, models) =
+                    queryProviderModels(credRow.entity.endpointUrl, credRow.encryptedApiKey, credRow.entity.providerType)
+                  Right(AiProviderTestConnectionResponse(
+                    success = success,
+                    message = message,
+                    models = if success then Some(models) else None
+                  ))
     }
 
   def listModels(
@@ -352,9 +359,12 @@ class AiProviderService(
         case Some(_) =>
           aiProviderRepository.findById(providerId) match
             case None => Left("AI provider not found")
-            case Some(row) if row.entity.projectId != projectId => Left("AI provider not found")
-            case Some(row) =>
-              val (_, _, models) =
-                queryProviderModels(row.entity.endpointUrl, row.encryptedApiKey, row.entity.providerType)
-              Right(AiProviderListModelsResponse(models = models))
+            case Some(pwc) if pwc.provider.projectId != projectId => Left("AI provider not found")
+            case Some(pwc) =>
+              aiCredentialRepository.findById(pwc.provider.credentialId) match
+                case None => Left("Linked credential not found")
+                case Some(credRow) =>
+                  val (_, _, models) =
+                    queryProviderModels(credRow.entity.endpointUrl, credRow.encryptedApiKey, credRow.entity.providerType)
+                  Right(AiProviderListModelsResponse(models = models))
     }
