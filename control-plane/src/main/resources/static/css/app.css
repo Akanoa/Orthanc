@@ -330,14 +330,8 @@ button.small {
     transform: rotate(-90deg);
 }
 
-.ai-subsection-body {
-    overflow: hidden;
-    transition: max-height 0.25s ease-out;
-}
-
 .ai-subsection.collapsed .ai-subsection-body {
-    max-height: 0 !important;
-    margin: 0;
+    display: none;
 }
 
 .ai-subsection-header h3 span:not(.subsection-chevron) {
