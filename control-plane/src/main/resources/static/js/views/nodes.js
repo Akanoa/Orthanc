@@ -1022,6 +1022,14 @@ function setupCredentialForm(app, tenantId, projectId) {
   if (!showBtn) return;
 
   showBtn.addEventListener("click", () => {
+    // Expand the credentials subsection if collapsed
+    const sub = form.closest(".ai-subsection");
+    if (sub && sub.classList.contains("collapsed")) {
+      sub.classList.remove("collapsed");
+      const chevron = sub.querySelector(".subsection-chevron");
+      if (chevron) chevron.textContent = "▾";
+    }
+
     clearCredentialForm(app);
     app.querySelector("#cred-form-title").textContent = "Add Credential";
     app.querySelector("#saveCredBtn").textContent = "Save Credential";
@@ -1185,6 +1193,14 @@ function setupRoleForm(app, tenantId, projectId) {
   if (!showBtn) return;
 
   showBtn.addEventListener("click", () => {
+    // Expand the roles subsection if collapsed
+    const sub = form.closest(".ai-subsection");
+    if (sub && sub.classList.contains("collapsed")) {
+      sub.classList.remove("collapsed");
+      const chevron = sub.querySelector(".subsection-chevron");
+      if (chevron) chevron.textContent = "▾";
+    }
+
     clearRoleForm(app);
     app.querySelector("#role-form-title").textContent = "Add Role";
     app.querySelector("#saveRoleBtn").textContent = "Save Role";
