@@ -307,7 +307,9 @@ fn spawn_heartbeat_loop(
     let cred_dir = config.credential_dir.clone();
     let (reload_tx, reload_rx) = watch::channel(false);
 
-    join_set.spawn(heartbeat_loop(cred, url, interval, sig, reload_rx, cred_dir));
+    join_set.spawn(heartbeat_loop(
+        cred, url, interval, sig, reload_rx, cred_dir,
+    ));
     active_loops.insert(project_id, ActiveLoop { reload_tx });
 }
 

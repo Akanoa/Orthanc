@@ -63,8 +63,12 @@ pub async fn run_enroll(
 
     // Signal the running daemon to pick up new credentials (best-effort, FR-010)
     match crate::pid::PidFile::signal_daemon(credential_dir) {
-        Ok(()) => tracing::debug!(project_id = %project_id, "signaled daemon for credential reload"),
-        Err(e) => tracing::debug!(project_id = %project_id, error = %e, "could not signal daemon (best-effort)"),
+        Ok(()) => {
+            tracing::debug!(project_id = %project_id, "signaled daemon for credential reload")
+        }
+        Err(e) => {
+            tracing::debug!(project_id = %project_id, error = %e, "could not signal daemon (best-effort)")
+        }
     }
 
     // Check if this enrollment would over-commit the node's physical resources

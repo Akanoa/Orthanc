@@ -21,8 +21,7 @@ impl PidFile {
         let pid = std::process::id();
         let mut file = fs::File::create(&tmp_path)
             .map_err(|e| format!("failed to create temp PID file: {}", e))?;
-        writeln!(file, "{}", pid)
-            .map_err(|e| format!("failed to write PID: {}", e))?;
+        writeln!(file, "{}", pid).map_err(|e| format!("failed to write PID: {}", e))?;
         drop(file);
 
         #[cfg(unix)]
@@ -99,7 +98,10 @@ fn signal_pid(pid: u32) -> Result<(), String> {
 
 #[cfg(windows)]
 fn signal_pid(pid: u32) -> Result<(), String> {
-    tracing::debug!(pid = pid, "SIGHUP not supported on Windows, skipping signal");
+    tracing::debug!(
+        pid = pid,
+        "SIGHUP not supported on Windows, skipping signal"
+    );
     Ok(())
 }
 
