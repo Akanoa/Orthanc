@@ -14,17 +14,19 @@ class AiProviderServiceSpec extends PostgresSpec:
   private val auditRepository = AuditRepository()
   private val testKeyBase64 = Base64.getEncoder.encodeToString(Array.fill[Byte](32)(0x42))
   private val encryptionService = EncryptionService(testKeyBase64)
+  private val aiModelQuery = AiModelQuery(encryptionService)
   private val credentialService = AiCredentialService(
     aiCredentialRepository,
     projectRepository,
     encryptionService,
+    aiModelQuery,
     auditRepository
   )
   private val service = AiProviderService(
     aiProviderRepository,
     aiCredentialRepository,
     projectRepository,
-    encryptionService,
+    aiModelQuery,
     auditRepository
   )
 

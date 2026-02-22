@@ -3,6 +3,7 @@ package com.orthanc.controlplane.service
 import com.orthanc.controlplane.model.{
   AiCredentialEntity,
   AiCredentialResponse,
+  AiProviderListModelsResponse,
   AuditAction,
   ResourceType
 }
@@ -22,6 +23,7 @@ class AiCredentialService(
     aiCredentialRepository: AiCredentialRepository,
     projectRepository: com.orthanc.controlplane.repository.ProjectRepository,
     encryptionService: EncryptionService,
+    aiModelQuery: AiModelQuery,
     auditRepository: AuditRepository
 ) extends LazyLogging:
 
@@ -224,4 +226,23 @@ class AiCredentialService(
                   ).noSpaces)
                 )
                 Right(())
+    }
+
+  def listModels(
+      projectId: UUID,
+      credentialId: UUID,
+      tenantId: UUID
+  ): Either[String, AiProviderListModelsResponse] =
+    DB.readOnly { implicit session =>
+      projectRepository.findById(projectId) match
+        case None => Left("Project not found")
+        case Some(project) if project.tenantId != tenantId => Left("Project not found")
+        case Some(_) =>
+          aiCredentialRepository.findById(credentialId) match
+            case None => Left("AI credential not found")
+            case Some(row) if row.entity.projectId != projectId => Left("AI credential not found")
+            case Some(row) =>
+              val (_, _, models) =
+                aiModelQuery.queryProviderModels(row.entity.endpointUrl, row.encryptedApiKey, row.entity.providerType)
+              Right(AiProviderListModelsResponse(models = models))
     }

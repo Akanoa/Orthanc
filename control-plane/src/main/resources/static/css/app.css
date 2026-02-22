@@ -616,6 +616,16 @@ button.small {
     margin-top: 8px;
 }
 
+.ai-model-hint {
+    color: #6b7280;
+    font-size: 0.75rem;
+}
+
+#aiModelContainer select,
+#aiModelContainer input {
+    width: 100%;
+}
+
 /* Git Repository card */
 
 .repo-card {

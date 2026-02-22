@@ -288,6 +288,52 @@ test.describe("AI credential CRUD via API", () => {
 
     await cleanup(cdpSession, authenticatorId);
   });
+
+  test("credential models endpoint returns models list", async ({
+    page,
+    request,
+  }) => {
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+    const cookie = await getSessionCookie(page);
+    expect(cookie).toBeDefined();
+
+    const tenantId = await createTenantViaApi(request, cookie!, "Cred Models Org");
+    const projectId = await createProjectViaApi(request, cookie!, tenantId, "Cred Models Project");
+
+    // Create credential with unreachable endpoint
+    const credRes = await request.post(
+      `/api/v1/projects/${projectId}/ai-credentials`,
+      {
+        headers: { Cookie: `session=${cookie}` },
+        data: {
+          label: "unreachable-cred",
+          provider_type: "ollama",
+          endpoint_url: "http://192.0.2.1:11434",
+        },
+      },
+    );
+    expect(credRes.status()).toBe(201);
+    const cred = await credRes.json();
+
+    // Fetch models — should return empty list (unreachable)
+    const modelsRes = await request.post(
+      `/api/v1/projects/${projectId}/ai-credentials/${cred.id}/models`,
+      { headers: { Cookie: `session=${cookie}` } },
+    );
+    expect(modelsRes.status()).toBe(200);
+    const modelsBody = await modelsRes.json();
+    expect(modelsBody.models).toBeDefined();
+    expect(Array.isArray(modelsBody.models)).toBe(true);
+
+    // Non-existent credential returns 404
+    const badRes = await request.post(
+      `/api/v1/projects/${projectId}/ai-credentials/00000000-0000-0000-0000-000000000000/models`,
+      { headers: { Cookie: `session=${cookie}` } },
+    );
+    expect(badRes.status()).toBe(404);
+
+    await cleanup(cdpSession, authenticatorId);
+  });
 });
 
 // ===========================================================================

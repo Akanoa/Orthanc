@@ -61,6 +61,7 @@ import com.orthanc.controlplane.repository.{
 import com.orthanc.controlplane.service.{
   AccountService,
   AiCredentialService,
+  AiModelQuery,
   AiProviderService,
   CertificateService,
   EncryptionService,
@@ -232,17 +233,19 @@ object Main extends LazyLogging:
       encryptionService,
       auditRepository
     )
+    val aiModelQuery = AiModelQuery(encryptionService)
     val aiCredentialService = AiCredentialService(
       aiCredentialRepository,
       projectRepository,
       encryptionService,
+      aiModelQuery,
       auditRepository
     )
     val aiProviderService = AiProviderService(
       aiProviderRepository,
       aiCredentialRepository,
       projectRepository,
-      encryptionService,
+      aiModelQuery,
       auditRepository
     )
 

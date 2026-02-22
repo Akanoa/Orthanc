@@ -4,6 +4,7 @@ import com.orthanc.controlplane.auth.{AuthorizationService, SessionManager}
 import com.orthanc.controlplane.model.{
   AddAiCredentialRequest,
   AiCredentialResponse,
+  AiProviderListModelsResponse,
   ErrorResponse,
   Permission,
   TenantRole,
@@ -211,16 +212,55 @@ class AiCredentialEndpoints(
       )
     )
 
+  // --- POST /api/v1/projects/{project_id}/ai-credentials/{credential_id}/models ---
+
+  val listModelsEndpoint =
+    base.post
+      .in("api" / "v1" / "projects")
+      .in(path[UUID]("project_id") / "ai-credentials" / path[UUID]("credential_id") / "models")
+      .out(jsonBody[AiProviderListModelsResponse])
+      .summary("List available models from an AI credential")
+      .description(
+        "Fetches the list of available models from the provider using the credential's " +
+        "API key. Returns an empty list on failure."
+      )
+      .tag("AI Credentials")
+
+  val listModelsRoute: Route =
+    PekkoHttpServerInterpreter().toRoute(
+      listModelsEndpoint.serverLogic(ctx =>
+        (projectId, credentialId) =>
+          Future {
+            for
+              project <- projectService
+                .getProjectForAuth(projectId)
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Project not found"))
+              _ <- authorizationService
+                .requireMembership(ctx.accountId, project.tenantId)
+                .left
+                .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
+              result <- aiCredentialService
+                .listModels(projectId, credentialId, project.tenantId)
+                .left
+                .map(msg => ErrorResponse(404, "Not Found", msg))
+            yield result
+          }
+      )
+    )
+
   val endpoints: List[AnyEndpoint] = List(
     addCredentialEndpoint.endpoint,
     listCredentialsEndpoint.endpoint,
     updateCredentialEndpoint.endpoint,
-    deleteCredentialEndpoint.endpoint
+    deleteCredentialEndpoint.endpoint,
+    listModelsEndpoint.endpoint
   )
 
   val routes: List[Route] = List(
     addCredentialRoute,
     listCredentialsRoute,
     updateCredentialRoute,
-    deleteCredentialRoute
+    deleteCredentialRoute,
+    listModelsRoute
   )

@@ -142,6 +142,10 @@ export function removeAiCredential(projectId, credentialId) {
   return request("DELETE", `/api/v1/projects/${projectId}/ai-credentials/${credentialId}`);
 }
 
+export function fetchAiCredentialModels(projectId, credentialId) {
+  return request("POST", `/api/v1/projects/${projectId}/ai-credentials/${credentialId}/models`);
+}
+
 // --- AI Providers ---
 
 export function listAiProviders(projectId) {

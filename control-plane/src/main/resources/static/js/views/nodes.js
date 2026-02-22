@@ -179,8 +179,10 @@ export async function renderNodes(app, params) {
               </div>
               <div class="repo-form-row">
                 <label class="repo-form-label" for="aiDefaultModelInput">Default Model</label>
-                <input type="text" id="aiDefaultModelInput" placeholder="Optional (e.g. llama3)" />
-                <div></div>
+                <div id="aiModelContainer">
+                  <input type="text" id="aiDefaultModelInput" placeholder="Optional (e.g. llama3)" />
+                </div>
+                <div id="aiModelStatus"></div>
               </div>
             </div>
             <div class="repo-form-actions">
@@ -1094,14 +1096,26 @@ function setupAiForm(app, tenantId, projectId, credentials) {
     app.querySelector("#aiLabelInput").focus();
   });
 
-  // Show/hide inline credential fields when "New credential..." selected
+  // Show/hide inline credential fields when "New credential..." selected,
+  // and fetch models when an existing credential is selected
   app.querySelector("#aiCredentialSelect").addEventListener("change", (e) => {
     const newFields = app.querySelector("#aiNewCredFields");
     if (e.target.value === "__new__") {
       newFields.classList.remove("hidden");
       applyCredentialFormConfig(app, "ollama", "aiNewCred");
+      resetModelToTextInput(app);
+      const status = app.querySelector("#aiModelStatus");
+      if (status) {
+        status.textContent = "Save credential first to load models";
+        status.className = "ai-model-hint";
+      }
+    } else if (e.target.value) {
+      newFields.classList.add("hidden");
+      const currentModel = app.querySelector("#aiDefaultModelInput")?.value || "";
+      loadModelsForCredential(app, projectId, e.target.value, currentModel);
     } else {
       newFields.classList.add("hidden");
+      resetModelToTextInput(app);
     }
   });
 
@@ -1197,7 +1211,14 @@ function setupAiActions(app, tenantId, projectId) {
       app.querySelector("#aiLabelInput").value = btn.dataset.label;
       app.querySelector("#aiCredentialSelect").value = btn.dataset.credentialId || "";
       app.querySelector("#aiNewCredFields").classList.add("hidden");
-      app.querySelector("#aiDefaultModelInput").value = btn.dataset.model || "";
+      // Load models dropdown for the provider's credential
+      const credId = btn.dataset.credentialId;
+      const currentModel = btn.dataset.model || "";
+      if (credId) {
+        loadModelsForCredential(app, projectId, credId, currentModel);
+      } else {
+        resetModelToTextInput(app, currentModel);
+      }
       form.classList.remove("hidden");
       if (showBtn) showBtn.classList.add("hidden");
       app.querySelector("#aiLabelInput").focus();
@@ -1312,8 +1333,54 @@ function clearAiForm(app) {
   app.querySelector("#aiNewCredEndpointInput").value = "";
   app.querySelector("#aiNewCredApiKeyInput").value = "";
   app.querySelector("#aiNewCredApiKeyInput").placeholder = "Optional";
-  app.querySelector("#aiDefaultModelInput").value = "";
+  resetModelToTextInput(app);
   app.querySelector("#ai-form-error").textContent = "";
+}
+
+function resetModelToTextInput(app, value = "") {
+  const container = app.querySelector("#aiModelContainer");
+  const status = app.querySelector("#aiModelStatus");
+  if (container) {
+    container.innerHTML = `<input type="text" id="aiDefaultModelInput" placeholder="Optional (e.g. llama3)" />`;
+    container.querySelector("#aiDefaultModelInput").value = value;
+  }
+  if (status) status.textContent = "";
+}
+
+async function loadModelsForCredential(app, projectId, credentialId, preselectedModel) {
+  const container = app.querySelector("#aiModelContainer");
+  const status = app.querySelector("#aiModelStatus");
+  if (!container || !status) return;
+
+  status.textContent = "Loading models...";
+  status.className = "";
+
+  try {
+    const result = await api.fetchAiCredentialModels(projectId, credentialId);
+    if (result.models && result.models.length > 0) {
+      const options = result.models
+        .map((m) => `<option value="${escapeAttr(m)}" ${m === preselectedModel ? "selected" : ""}>${escapeHtml(m)}</option>`)
+        .join("");
+      container.innerHTML = `
+        <select id="aiDefaultModelInput">
+          <option value="">-- Select a model --</option>
+          ${options}
+        </select>
+      `;
+      status.textContent = "";
+      // Update section max-height after DOM change
+      const sectionBody = container.closest(".section-body");
+      if (sectionBody) sectionBody.style.maxHeight = sectionBody.scrollHeight + "px";
+    } else {
+      resetModelToTextInput(app, preselectedModel || "");
+      status.textContent = "Could not fetch models \u2014 type manually";
+      status.className = "ai-model-hint";
+    }
+  } catch (e) {
+    resetModelToTextInput(app, preselectedModel || "");
+    status.textContent = "Could not fetch models \u2014 type manually";
+    status.className = "ai-model-hint";
+  }
 }
 
 function statusClass(status) {
