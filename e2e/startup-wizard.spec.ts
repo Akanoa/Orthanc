@@ -138,14 +138,14 @@ async function resetStartupState(page: Page, projectId: string) {
 }
 
 // ===========================================================================
-// Startup Wizard Tests
+// Startup Wizard Tests — Sequential Role → Provider → Model Flow
 // ===========================================================================
 
 test.describe("Startup Wizard", () => {
   // -------------------------------------------------------------------------
-  // US1 — Happy path: existing setup
+  // 1. Happy path: roles + providers + credentials exist
   // -------------------------------------------------------------------------
-  test("US1 — happy path: existing setup shows role selector and opens chat", async ({
+  test("Happy path — select role, select filtered provider, start chatting", async ({
     page,
     request,
   }) => {
@@ -158,8 +158,8 @@ test.describe("Startup Wizard", () => {
       const cookie = await getSessionCookie(page);
       expect(cookie).toBeTruthy();
 
-      const tenantId = await createTenantViaApi(request, cookie!, "WizUS1Org");
-      const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizUS1Project");
+      const tenantId = await createTenantViaApi(request, cookie!, "WizHappyOrg");
+      const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizHappyProject");
 
       // Seed: credential + role + provider (linked)
       const cred = await createCredentialViaApi(request, cookie!, projectId, {
@@ -174,26 +174,33 @@ test.describe("Startup Wizard", () => {
         role_ids: [role.id],
       });
 
-      await test.step("CTA card is visible on new project", async () => {
+      await test.step("CTA card is visible", async () => {
         await resetStartupState(page, projectId);
         await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
         await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
         await expect(page.locator(".startup-cta h2")).toContainText("Start your project");
       });
 
-      await test.step("Click 'Start the project' shows role selector form", async () => {
+      await test.step("Form shows role and provider dropdowns", async () => {
         await page.locator("#startProjectBtn").click();
         await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
         await expect(page.locator("#wizRoleSelect")).toBeVisible();
+        await expect(page.locator("#wizProviderSelect")).toBeVisible();
       });
 
-      await test.step("Analyst is pre-selected", async () => {
-        const selected = await page.locator("#wizRoleSelect").inputValue();
-        // Should be the Analyst role ID
-        expect(selected).toBe(role.id);
+      await test.step("Analyst is pre-selected, provider filtered", async () => {
+        const selectedRole = await page.locator("#wizRoleSelect").inputValue();
+        expect(selectedRole).toBe(role.id);
+        // Provider dropdown should have the linked provider
+        const providerVal = await page.locator("#wizProviderSelect").inputValue();
+        expect(providerVal).not.toBe("__new__");
       });
 
-      await test.step("Click 'Start chatting' opens chat", async () => {
+      await test.step("Model section is hidden for existing provider", async () => {
+        await expect(page.locator("#wizModelContainer")).toBeHidden();
+      });
+
+      await test.step("Start chatting opens chat", async () => {
         await page.locator("#wizardSubmitBtn").click();
         await expect(page.locator(".chat-container")).toBeVisible({ timeout: 10_000 });
       });
@@ -209,9 +216,9 @@ test.describe("Startup Wizard", () => {
   });
 
   // -------------------------------------------------------------------------
-  // US1 — Analyst pre-selection with multiple roles
+  // 2. New role: select __new__ role, type name, select existing provider
   // -------------------------------------------------------------------------
-  test("US1 — Analyst pre-selected among multiple roles, first alphabetical if no Analyst", async ({
+  test("New role — inline creation with existing provider", async ({
     page,
     request,
   }) => {
@@ -224,83 +231,42 @@ test.describe("Startup Wizard", () => {
       const cookie = await getSessionCookie(page);
       expect(cookie).toBeTruthy();
 
-      const tenantId = await createTenantViaApi(request, cookie!, "WizUS1bOrg");
-      const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizUS1bProject");
+      const tenantId = await createTenantViaApi(request, cookie!, "WizNewRoleOrg");
+      const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizNewRoleProject");
 
-      // Seed: credential + 3 roles + provider linked to all
+      // Seed: credential + provider + existing role
       const cred = await createCredentialViaApi(request, cookie!, projectId, {
-        label: "multi-cred",
+        label: "nr-cred",
         provider_type: "ollama",
         endpoint_url: "http://localhost:11434",
       });
-      const roleDev = await createRoleViaApi(request, cookie!, projectId, "Developer");
-      const roleAnalyst = await createRoleViaApi(request, cookie!, projectId, "Analyst");
-      const roleDesigner = await createRoleViaApi(request, cookie!, projectId, "Designer");
+      const existingRole = await createRoleViaApi(request, cookie!, projectId, "Developer");
       await createProviderViaApi(request, cookie!, projectId, {
-        label: "multi-provider",
+        label: "nr-provider",
         credential_id: cred.id,
-        role_ids: [roleDev.id, roleAnalyst.id, roleDesigner.id],
+        role_ids: [existingRole.id],
       });
 
-      await test.step("Analyst is pre-selected by default", async () => {
-        await resetStartupState(page, projectId);
-        await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
-        await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
-        await page.locator("#startProjectBtn").click();
-        await expect(page.locator("#wizRoleSelect")).toBeVisible({ timeout: 5_000 });
-        const selected = await page.locator("#wizRoleSelect").inputValue();
-        expect(selected).toBe(roleAnalyst.id);
-      });
-    } finally {
-      await cleanup(cdpSession, authenticatorId);
-    }
-  });
+      await resetStartupState(page, projectId);
+      await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
+      await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
+      await page.locator("#startProjectBtn").click();
+      await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
 
-  // -------------------------------------------------------------------------
-  // US2 — No provider, create with existing credential
-  // -------------------------------------------------------------------------
-  test("US2 — no provider, create with existing credential", async ({
-    page,
-    request,
-  }) => {
-    const healthRes = await request.get("/health");
-    expect(healthRes.ok()).toBeTruthy();
-
-    const { cdpSession, authenticatorId } = await setupAndRegister(page);
-
-    try {
-      const cookie = await getSessionCookie(page);
-      expect(cookie).toBeTruthy();
-
-      const tenantId = await createTenantViaApi(request, cookie!, "WizUS2Org");
-      const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizUS2Project");
-
-      // Seed: credential + role (no provider)
-      const cred = await createCredentialViaApi(request, cookie!, projectId, {
-        label: "us2-cred",
-        provider_type: "ollama",
-        endpoint_url: "http://localhost:11434",
-      });
-      const role = await createRoleViaApi(request, cookie!, projectId, "Analyst");
-
-      await test.step("Form shows provider config with credential dropdown", async () => {
-        await resetStartupState(page, projectId);
-        await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
-        await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
-        await page.locator("#startProjectBtn").click();
-        await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
-        await expect(page.locator("#wizProvCredential")).toBeVisible();
-        await expect(page.locator("#wizProvLabel")).toBeVisible();
+      await test.step("Select __new__ role shows name input", async () => {
+        await page.locator("#wizRoleSelect").selectOption("__new__");
+        await expect(page.locator("#wizNewRoleFields")).toBeVisible();
+        await expect(page.locator("#wizRoleName")).toHaveValue("Analyst");
       });
 
-      await test.step("Fill provider fields and submit", async () => {
-        // Select the existing credential
-        await page.locator("#wizProvCredential").selectOption(cred.id);
-        // Fill provider label
-        await page.locator("#wizProvLabel").fill("My Provider");
-        // Wait for model dropdown to populate (or timeout gracefully)
-        await page.waitForTimeout(1000);
-        // Submit
+      await test.step("Provider dropdown shows all providers for new role", async () => {
+        // For new role, all providers are shown
+        const providerVal = await page.locator("#wizProviderSelect").inputValue();
+        expect(providerVal).not.toBe("__new__");
+      });
+
+      await test.step("Submit creates role and links to provider, opens chat", async () => {
+        await page.locator("#wizRoleName").fill("QA Engineer");
         await page.locator("#wizardSubmitBtn").click();
         await expect(page.locator(".chat-container")).toBeVisible({ timeout: 10_000 });
       });
@@ -310,9 +276,9 @@ test.describe("Startup Wizard", () => {
   });
 
   // -------------------------------------------------------------------------
-  // US2 — No provider, no credentials, inline creation
+  // 3. New provider: select role → __new__ provider, existing credential
   // -------------------------------------------------------------------------
-  test("US2 — no provider, no credentials, inline creation", async ({
+  test("New provider — existing role, existing credential, model loads", async ({
     page,
     request,
   }) => {
@@ -325,33 +291,99 @@ test.describe("Startup Wizard", () => {
       const cookie = await getSessionCookie(page);
       expect(cookie).toBeTruthy();
 
-      const tenantId = await createTenantViaApi(request, cookie!, "WizUS2bOrg");
-      const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizUS2bProject");
+      const tenantId = await createTenantViaApi(request, cookie!, "WizNewProvOrg");
+      const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizNewProvProject");
+
+      // Seed: credential + role (no provider linked to role)
+      const cred = await createCredentialViaApi(request, cookie!, projectId, {
+        label: "np-cred",
+        provider_type: "ollama",
+        endpoint_url: "http://localhost:11434",
+      });
+      await createRoleViaApi(request, cookie!, projectId, "Analyst");
+
+      await resetStartupState(page, projectId);
+      await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
+      await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
+      await page.locator("#startProjectBtn").click();
+      await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
+
+      await test.step("No providers match role — only __new__ available", async () => {
+        const providerVal = await page.locator("#wizProviderSelect").inputValue();
+        expect(providerVal).toBe("__new__");
+        await expect(page.locator("#wizNewProviderFields")).toBeVisible();
+      });
+
+      await test.step("Fill provider fields with existing credential", async () => {
+        await page.locator("#wizProvLabel").fill("My New Provider");
+        // Credential dropdown should have the existing credential
+        await page.locator("#wizProvCredential").selectOption(cred.id);
+        // Wait for model dropdown to try loading
+        await page.waitForTimeout(1000);
+      });
+
+      await test.step("Model section is visible", async () => {
+        await expect(page.locator("#wizModelContainer")).toBeVisible();
+      });
+
+      await test.step("Submit creates provider and opens chat", async () => {
+        await page.locator("#wizardSubmitBtn").click();
+        await expect(page.locator(".chat-container")).toBeVisible({ timeout: 10_000 });
+      });
+    } finally {
+      await cleanup(cdpSession, authenticatorId);
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // 4. New provider + new credential: free-text model
+  // -------------------------------------------------------------------------
+  test("New provider + new credential — free-text model input", async ({
+    page,
+    request,
+  }) => {
+    const healthRes = await request.get("/health");
+    expect(healthRes.ok()).toBeTruthy();
+
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+
+    try {
+      const cookie = await getSessionCookie(page);
+      expect(cookie).toBeTruthy();
+
+      const tenantId = await createTenantViaApi(request, cookie!, "WizNewCredOrg");
+      const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizNewCredProject");
 
       // Seed: role only (no credential, no provider)
       await createRoleViaApi(request, cookie!, projectId, "Analyst");
 
-      await test.step("Form shows inline credential fields and free-text model", async () => {
-        await resetStartupState(page, projectId);
-        await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
-        await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
-        await page.locator("#startProjectBtn").click();
-        await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
-        // Credential fields visible (inline, no dropdown)
-        await expect(page.locator("#wizCredProviderType")).toBeVisible();
-        await expect(page.locator("#wizCredApiKey")).toBeVisible();
+      await resetStartupState(page, projectId);
+      await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
+      await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
+      await page.locator("#startProjectBtn").click();
+      await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
+
+      await test.step("Provider is __new__, credential is __new__", async () => {
+        expect(await page.locator("#wizProviderSelect").inputValue()).toBe("__new__");
+        await expect(page.locator("#wizNewProviderFields")).toBeVisible();
+        // No credentials → only __new__ in credential dropdown
+        expect(await page.locator("#wizProvCredential").inputValue()).toBe("__new__");
+        await expect(page.locator("#wizNewCredFields")).toBeVisible();
+      });
+
+      await test.step("Model section shows free-text input", async () => {
+        await expect(page.locator("#wizModelContainer")).toBeVisible();
+        const modelEl = page.locator("#wizProvModel");
+        // Should be a text input, not a select
+        await expect(modelEl).toHaveAttribute("type", "text");
       });
 
       await test.step("Fill all fields and submit", async () => {
+        await page.locator("#wizProvLabel").fill("New Provider");
         await page.locator("#wizCredProviderType").selectOption("ollama");
-        await page.locator("#wizCredLabel").fill("Inline Cred");
-        // Ollama doesn't require API key
+        await page.locator("#wizCredLabel").fill("New Cred");
         await page.locator("#wizCredEndpoint").fill("http://localhost:11434");
-        await page.locator("#wizProvLabel").fill("Inline Provider");
-        // Free-text model input
-        const modelInput = page.locator("#wizProvModel");
-        await modelInput.fill("llama3");
-        // Submit
+        await page.locator("#wizProvModel").fill("llama3");
         await page.locator("#wizardSubmitBtn").click();
         await expect(page.locator(".chat-container")).toBeVisible({ timeout: 10_000 });
       });
@@ -361,9 +393,9 @@ test.describe("Startup Wizard", () => {
   });
 
   // -------------------------------------------------------------------------
-  // US3 — No roles, providers exist
+  // 5. Full cold start: __new__ everything
   // -------------------------------------------------------------------------
-  test("US3 — no roles, providers exist, shows role name input", async ({
+  test("Full cold start — new role + new provider + new credential", async ({
     page,
     request,
   }) => {
@@ -376,79 +408,28 @@ test.describe("Startup Wizard", () => {
       const cookie = await getSessionCookie(page);
       expect(cookie).toBeTruthy();
 
-      const tenantId = await createTenantViaApi(request, cookie!, "WizUS3Org");
-      const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizUS3Project");
-
-      // Seed: credential + provider (no roles)
-      const cred = await createCredentialViaApi(request, cookie!, projectId, {
-        label: "us3-cred",
-        provider_type: "ollama",
-        endpoint_url: "http://localhost:11434",
-      });
-      // Create a dummy role just to create the provider, then we test without roles on a fresh project
-      // Actually, the provider API may require role_ids. Let's create without.
-      await createProviderViaApi(request, cookie!, projectId, {
-        label: "us3-provider",
-        credential_id: cred.id,
-        role_ids: [],
-      });
-
-      await test.step("Form shows role name input pre-filled with Analyst", async () => {
-        await resetStartupState(page, projectId);
-        await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
-        await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
-        await page.locator("#startProjectBtn").click();
-        await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
-        await expect(page.locator("#wizRoleName")).toBeVisible();
-        await expect(page.locator("#wizRoleName")).toHaveValue("Analyst");
-      });
-
-      await test.step("Submit creates role and opens chat", async () => {
-        await page.locator("#wizardSubmitBtn").click();
-        await expect(page.locator(".chat-container")).toBeVisible({ timeout: 10_000 });
-      });
-    } finally {
-      await cleanup(cdpSession, authenticatorId);
-    }
-  });
-
-  // -------------------------------------------------------------------------
-  // US4 — Complete cold start
-  // -------------------------------------------------------------------------
-  test("US4 — complete cold start, all fields visible", async ({
-    page,
-    request,
-  }) => {
-    const healthRes = await request.get("/health");
-    expect(healthRes.ok()).toBeTruthy();
-
-    const { cdpSession, authenticatorId } = await setupAndRegister(page);
-
-    try {
-      const cookie = await getSessionCookie(page);
-      expect(cookie).toBeTruthy();
-
-      const tenantId = await createTenantViaApi(request, cookie!, "WizUS4Org");
-      const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizUS4Project");
+      const tenantId = await createTenantViaApi(request, cookie!, "WizColdOrg");
+      const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizColdProject");
 
       // No seeding — completely empty project
 
-      await test.step("Form shows all sections", async () => {
-        await resetStartupState(page, projectId);
-        await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
-        await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
-        await page.locator("#startProjectBtn").click();
-        await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
-        // Credential section
-        await expect(page.locator("#wizCredProviderType")).toBeVisible();
-        await expect(page.locator("#wizCredApiKey")).toBeVisible();
-        // Provider section
-        await expect(page.locator("#wizProvLabel")).toBeVisible();
-        // Free-text model input
-        await expect(page.locator("#wizProvModel")).toBeVisible();
-        // Role name input
-        await expect(page.locator("#wizRoleName")).toBeVisible();
+      await resetStartupState(page, projectId);
+      await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
+      await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
+      await page.locator("#startProjectBtn").click();
+      await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
+
+      await test.step("Only __new__ role available, shows name input", async () => {
+        expect(await page.locator("#wizRoleSelect").inputValue()).toBe("__new__");
+        await expect(page.locator("#wizNewRoleFields")).toBeVisible();
         await expect(page.locator("#wizRoleName")).toHaveValue("Analyst");
+      });
+
+      await test.step("Only __new__ provider, new credential fields visible", async () => {
+        expect(await page.locator("#wizProviderSelect").inputValue()).toBe("__new__");
+        await expect(page.locator("#wizNewProviderFields")).toBeVisible();
+        expect(await page.locator("#wizProvCredential").inputValue()).toBe("__new__");
+        await expect(page.locator("#wizNewCredFields")).toBeVisible();
       });
 
       await test.step("Fill all fields and submit", async () => {
@@ -457,7 +438,7 @@ test.describe("Startup Wizard", () => {
         await page.locator("#wizCredEndpoint").fill("http://localhost:11434");
         await page.locator("#wizProvLabel").fill("Cold Start Provider");
         await page.locator("#wizProvModel").fill("llama3");
-        // Role name already pre-filled as "Analyst"
+        // Role name already "Analyst"
         await page.locator("#wizardSubmitBtn").click();
         await expect(page.locator(".chat-container")).toBeVisible({ timeout: 10_000 });
       });
@@ -467,9 +448,80 @@ test.describe("Startup Wizard", () => {
   });
 
   // -------------------------------------------------------------------------
-  // Edge — Cancel form and return to CTA
+  // 6. Provider filtering: providers filtered by role
   // -------------------------------------------------------------------------
-  test("Edge — cancel form returns to CTA card", async ({
+  test("Provider filtering — changing role updates provider dropdown", async ({
+    page,
+    request,
+  }) => {
+    const healthRes = await request.get("/health");
+    expect(healthRes.ok()).toBeTruthy();
+
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+
+    try {
+      const cookie = await getSessionCookie(page);
+      expect(cookie).toBeTruthy();
+
+      const tenantId = await createTenantViaApi(request, cookie!, "WizFilterOrg");
+      const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizFilterProject");
+
+      // Seed: 2 roles, 2 providers each linked to different role
+      const cred = await createCredentialViaApi(request, cookie!, projectId, {
+        label: "filter-cred",
+        provider_type: "ollama",
+        endpoint_url: "http://localhost:11434",
+      });
+      const roleA = await createRoleViaApi(request, cookie!, projectId, "Analyst");
+      const roleB = await createRoleViaApi(request, cookie!, projectId, "Developer");
+      const provA = await createProviderViaApi(request, cookie!, projectId, {
+        label: "Provider for Analyst",
+        credential_id: cred.id,
+        role_ids: [roleA.id],
+      });
+      const provB = await createProviderViaApi(request, cookie!, projectId, {
+        label: "Provider for Developer",
+        credential_id: cred.id,
+        role_ids: [roleB.id],
+      });
+
+      await resetStartupState(page, projectId);
+      await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
+      await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
+      await page.locator("#startProjectBtn").click();
+      await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
+
+      await test.step("Analyst selected → only Analyst provider shown", async () => {
+        await page.locator("#wizRoleSelect").selectOption(roleA.id);
+        // Provider dropdown should have Provider for Analyst + __new__
+        const options = await page.locator("#wizProviderSelect option").allTextContents();
+        expect(options).toContain("Provider for Analyst");
+        expect(options).not.toContain("Provider for Developer");
+        expect(options).toContain("+ New provider\u2026");
+      });
+
+      await test.step("Switch to Developer → only Developer provider shown", async () => {
+        await page.locator("#wizRoleSelect").selectOption(roleB.id);
+        const options = await page.locator("#wizProviderSelect option").allTextContents();
+        expect(options).toContain("Provider for Developer");
+        expect(options).not.toContain("Provider for Analyst");
+      });
+
+      await test.step("Switch to __new__ role → all providers shown", async () => {
+        await page.locator("#wizRoleSelect").selectOption("__new__");
+        const options = await page.locator("#wizProviderSelect option").allTextContents();
+        expect(options).toContain("Provider for Analyst");
+        expect(options).toContain("Provider for Developer");
+      });
+    } finally {
+      await cleanup(cdpSession, authenticatorId);
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // 7. Cancel: returns to CTA
+  // -------------------------------------------------------------------------
+  test("Cancel — returns to CTA card", async ({
     page,
     request,
   }) => {
@@ -503,97 +555,9 @@ test.describe("Startup Wizard", () => {
   });
 
   // -------------------------------------------------------------------------
-  // Edge — Re-enter form after cancel
+  // 8. CTA hidden after started
   // -------------------------------------------------------------------------
-  test("Edge — re-enter form after cancel shows fresh fields", async ({
-    page,
-    request,
-  }) => {
-    const healthRes = await request.get("/health");
-    expect(healthRes.ok()).toBeTruthy();
-
-    const { cdpSession, authenticatorId } = await setupAndRegister(page);
-
-    try {
-      const cookie = await getSessionCookie(page);
-      expect(cookie).toBeTruthy();
-
-      const tenantId = await createTenantViaApi(request, cookie!, "WizReenterOrg");
-      const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizReenterProject");
-
-      await resetStartupState(page, projectId);
-      await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
-      await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
-
-      // Open, cancel, re-open
-      await page.locator("#startProjectBtn").click();
-      await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
-      await page.locator("#wizardCancelBtn").click();
-      await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 5_000 });
-
-      // Re-open
-      await page.locator("#startProjectBtn").click();
-      await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
-      // Role name should be fresh (pre-filled Analyst)
-      await expect(page.locator("#wizRoleName")).toHaveValue("Analyst");
-    } finally {
-      await cleanup(cdpSession, authenticatorId);
-    }
-  });
-
-  // -------------------------------------------------------------------------
-  // Edge — Form validation error and retry
-  // -------------------------------------------------------------------------
-  test("Edge — form validation error shows message, retry succeeds", async ({
-    page,
-    request,
-  }) => {
-    const healthRes = await request.get("/health");
-    expect(healthRes.ok()).toBeTruthy();
-
-    const { cdpSession, authenticatorId } = await setupAndRegister(page);
-
-    try {
-      const cookie = await getSessionCookie(page);
-      expect(cookie).toBeTruthy();
-
-      const tenantId = await createTenantViaApi(request, cookie!, "WizValidOrg");
-      const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizValidProject");
-
-      // Empty project — cold start
-      await resetStartupState(page, projectId);
-      await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
-      await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
-      await page.locator("#startProjectBtn").click();
-      await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
-
-      await test.step("Submit with missing fields shows error", async () => {
-        // Clear the provider label (default is empty) and try submit with anthropic (requires key)
-        await page.locator("#wizCredProviderType").selectOption("anthropic");
-        await page.locator("#wizardSubmitBtn").click();
-        // Should show validation error for missing API key
-        await expect(page.locator(".startup-error").first()).toBeVisible({ timeout: 3_000 });
-      });
-
-      await test.step("Fill required fields and retry succeeds", async () => {
-        // Switch to ollama (no key required)
-        await page.locator("#wizCredProviderType").selectOption("ollama");
-        await page.locator("#wizCredLabel").fill("Retry Cred");
-        await page.locator("#wizCredEndpoint").fill("http://localhost:11434");
-        await page.locator("#wizProvLabel").fill("Retry Provider");
-        await page.locator("#wizProvModel").fill("llama3");
-        await page.locator("#wizardSubmitBtn").click();
-        await expect(page.locator(".chat-container")).toBeVisible({ timeout: 10_000 });
-      });
-    } finally {
-      await cleanup(cdpSession, authenticatorId);
-    }
-  });
-
-  // -------------------------------------------------------------------------
-  // Edge — CTA hidden after project started
-  // -------------------------------------------------------------------------
-  test("Edge — CTA hidden after project started, persists on reload", async ({
+  test("CTA hidden after project started — persists on reload", async ({
     page,
     request,
   }) => {
@@ -630,9 +594,9 @@ test.describe("Startup Wizard", () => {
   });
 
   // -------------------------------------------------------------------------
-  // Edge — Role exists but no provider linked to it
+  // 9. Validation error and retry
   // -------------------------------------------------------------------------
-  test("Edge — role exists but no provider linked shows setup mode", async ({
+  test("Validation — missing API key shows error, retry succeeds", async ({
     page,
     request,
   }) => {
@@ -645,36 +609,29 @@ test.describe("Startup Wizard", () => {
       const cookie = await getSessionCookie(page);
       expect(cookie).toBeTruthy();
 
-      const tenantId = await createTenantViaApi(request, cookie!, "WizUnlinkedOrg");
-      const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizUnlinkedProject");
+      const tenantId = await createTenantViaApi(request, cookie!, "WizValidOrg");
+      const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizValidProject");
 
-      // Seed: credential + provider linked to RoleA + RoleB (unlinked)
-      const cred = await createCredentialViaApi(request, cookie!, projectId, {
-        label: "unlinked-cred",
-        provider_type: "ollama",
-        endpoint_url: "http://localhost:11434",
-      });
-      const roleA = await createRoleViaApi(request, cookie!, projectId, "RoleA");
-      const roleB = await createRoleViaApi(request, cookie!, projectId, "RoleB");
-      await createProviderViaApi(request, cookie!, projectId, {
-        label: "linked-provider",
-        credential_id: cred.id,
-        role_ids: [roleA.id], // Only linked to RoleA
-      });
+      // Empty project — cold start
+      await resetStartupState(page, projectId);
+      await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
+      await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
+      await page.locator("#startProjectBtn").click();
+      await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
 
-      await test.step("Form shows provider config for unlinked role", async () => {
-        await resetStartupState(page, projectId);
-        await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
-        await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
-        await page.locator("#startProjectBtn").click();
-        await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
-        // Should show provider section (setup mode due to unlinked roles)
-        await expect(page.locator("#providerSection")).toBeVisible();
+      await test.step("Submit with Anthropic (no key) shows error", async () => {
+        // Default credential type is Anthropic which requires API key
+        await page.locator("#wizProvLabel").fill("Test Provider");
+        await page.locator("#wizardSubmitBtn").click();
+        // Should show validation error for missing API key
+        await expect(page.locator(".startup-error").first()).toBeVisible({ timeout: 3_000 });
       });
 
-      await test.step("Fill provider fields and submit", async () => {
-        await page.locator("#wizProvLabel").fill("Unlinked Provider");
-        await page.waitForTimeout(1000);
+      await test.step("Switch to Ollama, fill fields, retry succeeds", async () => {
+        await page.locator("#wizCredProviderType").selectOption("ollama");
+        await page.locator("#wizCredLabel").fill("Retry Cred");
+        await page.locator("#wizCredEndpoint").fill("http://localhost:11434");
+        await page.locator("#wizProvModel").fill("llama3");
         await page.locator("#wizardSubmitBtn").click();
         await expect(page.locator(".chat-container")).toBeVisible({ timeout: 10_000 });
       });
