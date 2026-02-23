@@ -110,8 +110,8 @@ function renderForm(app, tenantId, projectId, readiness, onComplete) {
         <div class="startup-error" id="roleError"></div>
       </div>
 
-      <!-- Provider Section -->
-      <div class="startup-section" id="providerSection">
+      <!-- Provider Section (hidden until role step is resolved) -->
+      <div class="startup-section hidden" id="providerSection">
         <div class="repo-form-grid">
           <label class="repo-form-label" for="wizProviderSelect">AI Provider</label>
           <select id="wizProviderSelect">
@@ -242,6 +242,7 @@ function wireRoleDropdown(app, state) {
 function updateProviderDropdown(app, state) {
   const roleSelect = app.querySelector("#wizRoleSelect");
   const providerSelect = app.querySelector("#wizProviderSelect");
+  const providerSection = app.querySelector("#providerSection");
   const roleValue = roleSelect.value;
 
   let filtered;
@@ -255,18 +256,22 @@ function updateProviderDropdown(app, state) {
     );
   }
 
-  // Build options
-  let opts = filtered.map((p) =>
-    `<option value="${escapeAttr(p.id)}">${escapeHtml(p.label)}</option>`
-  ).join("");
-  opts += `<option value="__new__">+ New provider\u2026</option>`;
-
-  providerSelect.innerHTML = opts;
-
-  // If there are matching providers, select the first one; otherwise __new__ is the only option
+  // Build options — use placeholder when only __new__ is available
   if (filtered.length > 0) {
+    let opts = filtered.map((p) =>
+      `<option value="${escapeAttr(p.id)}">${escapeHtml(p.label)}</option>`
+    ).join("");
+    opts += `<option value="__new__">+ New provider\u2026</option>`;
+    providerSelect.innerHTML = opts;
     providerSelect.value = filtered[0].id;
+  } else {
+    providerSelect.innerHTML =
+      `<option value="" disabled selected>Select a provider\u2026</option>` +
+      `<option value="__new__">+ New provider\u2026</option>`;
   }
+
+  // Reveal provider section
+  providerSection.classList.remove("hidden");
 
   // Trigger provider change to update dependent sections
   providerSelect.dispatchEvent(new Event("change"));
@@ -301,15 +306,17 @@ function wireCredentialDropdown(app, state) {
   const credSelect = app.querySelector("#wizProvCredential");
   const newCredFields = app.querySelector("#wizNewCredFields");
 
-  // Populate credential dropdown
-  const credOpts = state.credentials.map((c) =>
-    `<option value="${escapeAttr(c.id)}">${escapeHtml(c.label)} (${escapeHtml(c.provider_type)})</option>`
-  ).join("");
-  credSelect.innerHTML = credOpts + `<option value="__new__">+ New credential\u2026</option>`;
-
-  // Default to first credential if available
+  // Populate credential dropdown — use placeholder when only __new__ available
   if (state.credentials.length > 0) {
+    const credOpts = state.credentials.map((c) =>
+      `<option value="${escapeAttr(c.id)}">${escapeHtml(c.label)} (${escapeHtml(c.provider_type)})</option>`
+    ).join("");
+    credSelect.innerHTML = credOpts + `<option value="__new__">+ New credential\u2026</option>`;
     credSelect.value = state.credentials[0].id;
+  } else {
+    credSelect.innerHTML =
+      `<option value="" disabled selected>Select a credential\u2026</option>` +
+      `<option value="__new__">+ New credential\u2026</option>`;
   }
 
   credSelect.addEventListener("change", () => {
@@ -320,11 +327,6 @@ function wireCredentialDropdown(app, state) {
     }
     updateModelVisibility(app, state);
   });
-
-  // Initial state
-  if (credSelect.value === "__new__") {
-    newCredFields.classList.remove("hidden");
-  }
 }
 
 // --- Credential Type Dropdown Wiring ---
@@ -371,16 +373,24 @@ function updateModelVisibility(app, state) {
     return;
   }
 
+  const credVal = credSelect.value;
+
+  if (!credVal || credVal === "") {
+    // Credential placeholder selected → hide model until credential is chosen
+    modelContainer.classList.add("hidden");
+    return;
+  }
+
   // New provider selected → show model section
   modelContainer.classList.remove("hidden");
 
-  if (credSelect.value === "__new__") {
+  if (credVal === "__new__") {
     // New credential → free-text model input
     switchModelToFreeText(app);
   } else {
     // Existing credential → fetch models
     switchModelToDropdown(app);
-    loadModelsForCredential(app, state.projectId, credSelect.value);
+    loadModelsForCredential(app, state.projectId, credVal);
   }
 }
 
@@ -542,8 +552,11 @@ function validateForm(app) {
     }
   }
 
-  // Validate provider fields if __new__
-  if (providerSelect.value === "__new__") {
+  // Validate provider selection
+  if (!providerSelect.value || providerSelect.value === "") {
+    showError(app, "#wizardGlobalError", "Please select an AI provider");
+    valid = false;
+  } else if (providerSelect.value === "__new__") {
     const label = app.querySelector("#wizProvLabel")?.value?.trim();
     if (!label) {
       showError(app, "#wizardGlobalError", "Provider label is required");
@@ -551,7 +564,10 @@ function validateForm(app) {
     }
 
     const credSelect = app.querySelector("#wizProvCredential");
-    if (credSelect.value === "__new__") {
+    if (!credSelect.value || credSelect.value === "") {
+      showError(app, "#wizardGlobalError", "Please select a credential");
+      valid = false;
+    } else if (credSelect.value === "__new__") {
       // Validate credential fields
       const providerType = app.querySelector("#wizCredProviderType")?.value;
       const config = AI_PROVIDER_CONFIG[providerType] || AI_PROVIDER_CONFIG.anthropic;

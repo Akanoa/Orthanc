@@ -308,13 +308,15 @@ test.describe("Startup Wizard", () => {
       await page.locator("#startProjectBtn").click();
       await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
 
-      await test.step("No providers match role — only __new__ available", async () => {
-        const providerVal = await page.locator("#wizProviderSelect").inputValue();
-        expect(providerVal).toBe("__new__");
-        await expect(page.locator("#wizNewProviderFields")).toBeVisible();
+      await test.step("No providers match role — placeholder shown, new-provider fields hidden", async () => {
+        // Provider dropdown has "Select a provider..." placeholder
+        await expect(page.locator("#wizProviderSelect")).toBeVisible();
+        await expect(page.locator("#wizNewProviderFields")).toBeHidden();
       });
 
-      await test.step("Fill provider fields with existing credential", async () => {
+      await test.step("Select new provider, fill fields with existing credential", async () => {
+        await page.locator("#wizProviderSelect").selectOption("__new__");
+        await expect(page.locator("#wizNewProviderFields")).toBeVisible();
         await page.locator("#wizProvLabel").fill("My New Provider");
         // Credential dropdown should have the existing credential
         await page.locator("#wizProvCredential").selectOption(cred.id);
@@ -363,15 +365,24 @@ test.describe("Startup Wizard", () => {
       await page.locator("#startProjectBtn").click();
       await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
 
-      await test.step("Provider is __new__, credential is __new__", async () => {
-        expect(await page.locator("#wizProviderSelect").inputValue()).toBe("__new__");
-        await expect(page.locator("#wizNewProviderFields")).toBeVisible();
-        // No credentials → only __new__ in credential dropdown
-        expect(await page.locator("#wizProvCredential").inputValue()).toBe("__new__");
-        await expect(page.locator("#wizNewCredFields")).toBeVisible();
+      await test.step("Provider placeholder shown, new-provider fields hidden", async () => {
+        // No providers → placeholder "Select a provider..." shown
+        await expect(page.locator("#wizProviderSelect")).toBeVisible();
+        await expect(page.locator("#wizNewProviderFields")).toBeHidden();
       });
 
-      await test.step("Model section shows free-text input", async () => {
+      await test.step("Select new provider → credential placeholder, new-cred fields hidden", async () => {
+        await page.locator("#wizProviderSelect").selectOption("__new__");
+        await expect(page.locator("#wizNewProviderFields")).toBeVisible();
+        // No credentials → placeholder "Select a credential..." shown
+        await expect(page.locator("#wizNewCredFields")).toBeHidden();
+        // Model hidden until credential chosen
+        await expect(page.locator("#wizModelContainer")).toBeHidden();
+      });
+
+      await test.step("Select new credential → free-text model appears", async () => {
+        await page.locator("#wizProvCredential").selectOption("__new__");
+        await expect(page.locator("#wizNewCredFields")).toBeVisible();
         await expect(page.locator("#wizModelContainer")).toBeVisible();
         const modelEl = page.locator("#wizProvModel");
         // Should be a text input, not a select
@@ -425,11 +436,21 @@ test.describe("Startup Wizard", () => {
         await expect(page.locator("#wizRoleName")).toHaveValue("Analyst");
       });
 
-      await test.step("Only __new__ provider, new credential fields visible", async () => {
-        expect(await page.locator("#wizProviderSelect").inputValue()).toBe("__new__");
+      await test.step("Provider section visible with placeholder, fields hidden", async () => {
+        await expect(page.locator("#providerSection")).toBeVisible();
+        await expect(page.locator("#wizNewProviderFields")).toBeHidden();
+      });
+
+      await test.step("Select new provider → credential placeholder shown", async () => {
+        await page.locator("#wizProviderSelect").selectOption("__new__");
         await expect(page.locator("#wizNewProviderFields")).toBeVisible();
-        expect(await page.locator("#wizProvCredential").inputValue()).toBe("__new__");
+        await expect(page.locator("#wizNewCredFields")).toBeHidden();
+      });
+
+      await test.step("Select new credential → cred fields and model appear", async () => {
+        await page.locator("#wizProvCredential").selectOption("__new__");
         await expect(page.locator("#wizNewCredFields")).toBeVisible();
+        await expect(page.locator("#wizModelContainer")).toBeVisible();
       });
 
       await test.step("Fill all fields and submit", async () => {
@@ -619,12 +640,19 @@ test.describe("Startup Wizard", () => {
       await page.locator("#startProjectBtn").click();
       await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
 
-      await test.step("Submit with Anthropic (no key) shows error", async () => {
-        // Default credential type is Anthropic which requires API key
-        await page.locator("#wizProvLabel").fill("Test Provider");
+      await test.step("Submit without selecting provider shows error", async () => {
+        // Provider placeholder is selected — submit should fail
         await page.locator("#wizardSubmitBtn").click();
-        // Should show validation error for missing API key
         await expect(page.locator(".startup-error").first()).toBeVisible({ timeout: 3_000 });
+      });
+
+      await test.step("Select new provider + new credential, submit with Anthropic (no key) shows error", async () => {
+        await page.locator("#wizProviderSelect").selectOption("__new__");
+        await page.locator("#wizProvCredential").selectOption("__new__");
+        await page.locator("#wizProvLabel").fill("Test Provider");
+        // Default credential type is Anthropic which requires API key
+        await page.locator("#wizardSubmitBtn").click();
+        await expect(page.locator("#credentialError")).toContainText("API key is required");
       });
 
       await test.step("Switch to Ollama, fill fields, retry succeeds", async () => {
