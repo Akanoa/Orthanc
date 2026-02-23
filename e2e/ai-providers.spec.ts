@@ -96,6 +96,9 @@ async function createCredentialViaApi(
 
 async function expandAiSection(page: Page) {
   const aiSection = page.locator('.section[data-section="ai"]');
+  // Wait for async data loading to complete — section count is set as the last
+  // step of loadAiProviders, and event handlers attach right after all loaders resolve.
+  await expect(aiSection.locator(".section-count")).not.toBeEmpty({ timeout: 10_000 });
   if (await aiSection.evaluate((el) => el.classList.contains("collapsed"))) {
     await aiSection.locator(".section-header").click();
     await expect(aiSection).not.toHaveClass(/collapsed/);
