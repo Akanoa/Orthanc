@@ -207,8 +207,8 @@ test.describe("Startup Wizard", () => {
         expect(providerVal).not.toBe("__new__");
       });
 
-      await test.step("Model section is hidden for existing provider", async () => {
-        await expect(page.locator("#wizModelContainer")).toBeHidden();
+      await test.step("New provider fields are hidden for existing provider", async () => {
+        await expect(page.locator("#wizNewProviderFields")).toBeHidden();
       });
 
       await test.step("Start chatting opens chat", async () => {
@@ -321,7 +321,6 @@ test.describe("Startup Wizard", () => {
       await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
 
       await test.step("No providers match role — placeholder shown, new-provider fields hidden", async () => {
-        // Provider dropdown has "Select a provider..." placeholder
         await expect(page.locator("#wizProviderSelect")).toBeVisible();
         await expect(page.locator("#wizNewProviderFields")).toBeHidden();
       });
@@ -340,7 +339,13 @@ test.describe("Startup Wizard", () => {
         await expect(page.locator("#wizModelContainer")).toBeVisible();
       });
 
-      await test.step("Submit creates provider and opens chat", async () => {
+      await test.step("Create Provider and start chatting", async () => {
+        await page.locator("#wizCreateProviderBtn").click();
+        // Provider created → dropdown updated, new-provider fields hidden
+        await expect(page.locator("#wizNewProviderFields")).toBeHidden({ timeout: 5_000 });
+        const providerVal = await page.locator("#wizProviderSelect").inputValue();
+        expect(providerVal).not.toBe("__new__");
+        // Now start chatting
         await page.locator("#wizardSubmitBtn").click();
         await expect(page.locator(".chat-container")).toBeVisible({ timeout: 10_000 });
       });
@@ -350,9 +355,9 @@ test.describe("Startup Wizard", () => {
   });
 
   // -------------------------------------------------------------------------
-  // 4. New provider + new credential: free-text model
+  // 4. New provider + new credential: create cred first, then provider
   // -------------------------------------------------------------------------
-  test("New provider + new credential — free-text model input", async ({
+  test("New provider + new credential — create credential then provider", async ({
     page,
     request,
   }) => {
@@ -377,7 +382,6 @@ test.describe("Startup Wizard", () => {
       await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
 
       await test.step("Provider placeholder shown, new-provider fields hidden", async () => {
-        // No providers → placeholder "Select a provider..." shown
         await expect(page.locator("#wizProviderSelect")).toBeVisible();
         await expect(page.locator("#wizNewProviderFields")).toBeHidden();
       });
@@ -385,27 +389,33 @@ test.describe("Startup Wizard", () => {
       await test.step("Select new provider → credential placeholder, new-cred fields hidden", async () => {
         await page.locator("#wizProviderSelect").selectOption("__new__");
         await expect(page.locator("#wizNewProviderFields")).toBeVisible();
-        // No credentials → placeholder "Select a credential..." shown
         await expect(page.locator("#wizNewCredFields")).toBeHidden();
-        // Model hidden until credential chosen
+        // Model hidden until credential is created
         await expect(page.locator("#wizModelContainer")).toBeHidden();
       });
 
-      await test.step("Select new credential → free-text model appears", async () => {
+      await test.step("Select new credential → cred fields and Create Credential button appear", async () => {
         await page.locator("#wizProvCredential").selectOption("__new__");
         await expect(page.locator("#wizNewCredFields")).toBeVisible();
-        await expect(page.locator("#wizModelContainer")).toBeVisible();
-        const modelEl = page.locator("#wizProvModel");
-        // Should be a text input, not a select
-        await expect(modelEl).toHaveAttribute("type", "text");
+        await expect(page.locator("#wizCreateCredBtn")).toBeVisible();
+        // Model still hidden — credential not saved yet
+        await expect(page.locator("#wizModelContainer")).toBeHidden();
       });
 
-      await test.step("Fill all fields and submit", async () => {
-        await page.locator("#wizProvLabel").fill("New Provider");
+      await test.step("Fill credential fields and create credential", async () => {
         await page.locator("#wizCredProviderType").selectOption("ollama");
         await page.locator("#wizCredLabel").fill("New Cred");
         await page.locator("#wizCredEndpoint").fill("http://localhost:11434");
-        await page.locator("#wizProvModel").fill("llama3");
+        await page.locator("#wizCreateCredBtn").click();
+        // Credential created → cred fields hidden, model appears
+        await expect(page.locator("#wizNewCredFields")).toBeHidden({ timeout: 5_000 });
+        await expect(page.locator("#wizModelContainer")).toBeVisible();
+      });
+
+      await test.step("Fill provider and create, then start chatting", async () => {
+        await page.locator("#wizProvLabel").fill("New Provider");
+        await page.locator("#wizCreateProviderBtn").click();
+        await expect(page.locator("#wizNewProviderFields")).toBeHidden({ timeout: 5_000 });
         await page.locator("#wizardSubmitBtn").click();
         await expect(page.locator(".chat-container")).toBeVisible({ timeout: 10_000 });
       });
@@ -458,18 +468,25 @@ test.describe("Startup Wizard", () => {
         await expect(page.locator("#wizNewCredFields")).toBeHidden();
       });
 
-      await test.step("Select new credential → cred fields and model appear", async () => {
+      await test.step("Select new credential → cred fields appear, model hidden", async () => {
         await page.locator("#wizProvCredential").selectOption("__new__");
         await expect(page.locator("#wizNewCredFields")).toBeVisible();
-        await expect(page.locator("#wizModelContainer")).toBeVisible();
+        await expect(page.locator("#wizModelContainer")).toBeHidden();
       });
 
-      await test.step("Fill all fields and submit", async () => {
+      await test.step("Create credential → model appears", async () => {
         await page.locator("#wizCredProviderType").selectOption("ollama");
         await page.locator("#wizCredLabel").fill("Cold Start Cred");
         await page.locator("#wizCredEndpoint").fill("http://localhost:11434");
+        await page.locator("#wizCreateCredBtn").click();
+        await expect(page.locator("#wizNewCredFields")).toBeHidden({ timeout: 5_000 });
+        await expect(page.locator("#wizModelContainer")).toBeVisible();
+      });
+
+      await test.step("Create provider and start chatting", async () => {
         await page.locator("#wizProvLabel").fill("Cold Start Provider");
-        await page.locator("#wizProvModel").fill("llama3");
+        await page.locator("#wizCreateProviderBtn").click();
+        await expect(page.locator("#wizNewProviderFields")).toBeHidden({ timeout: 5_000 });
         await page.locator("#wizardSubmitBtn").click();
         await expect(page.locator(".chat-container")).toBeVisible({ timeout: 10_000 });
       });
@@ -627,9 +644,9 @@ test.describe("Startup Wizard", () => {
   });
 
   // -------------------------------------------------------------------------
-  // 9. Validation error and retry
+  // 9. Validation errors
   // -------------------------------------------------------------------------
-  test("Validation — missing fields shows error, retry succeeds", async ({
+  test("Validation — missing provider shows error, create flow works", async ({
     page,
     request,
   }) => {
@@ -652,26 +669,35 @@ test.describe("Startup Wizard", () => {
       await page.locator("#startProjectBtn").click();
       await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
 
-      await test.step("Submit without selecting provider shows error", async () => {
+      await test.step("Submit without provider shows error", async () => {
         // Provider placeholder is selected — submit should fail
         await page.locator("#wizardSubmitBtn").click();
         await expect(page.locator("#wizardGlobalError")).toContainText("select an AI provider");
       });
 
-      await test.step("Select new provider + new credential, submit with Anthropic (no key) shows error", async () => {
+      await test.step("Select new provider, submit without creating shows error", async () => {
         await page.locator("#wizProviderSelect").selectOption("__new__");
-        await page.locator("#wizProvCredential").selectOption("__new__");
-        await page.locator("#wizProvLabel").fill("Test Provider");
-        // Default credential type is Anthropic which requires API key
         await page.locator("#wizardSubmitBtn").click();
+        await expect(page.locator("#wizardGlobalError")).toContainText("create the AI provider first");
+      });
+
+      await test.step("Create credential with missing API key shows error", async () => {
+        await page.locator("#wizProvCredential").selectOption("__new__");
+        // Default type is Anthropic which requires API key
+        await page.locator("#wizCreateCredBtn").click();
         await expect(page.locator("#credentialError")).toContainText("API key is required");
       });
 
-      await test.step("Switch to Ollama, fill fields, retry succeeds", async () => {
+      await test.step("Switch to Ollama, create credential, create provider, start chatting", async () => {
         await page.locator("#wizCredProviderType").selectOption("ollama");
         await page.locator("#wizCredLabel").fill("Retry Cred");
         await page.locator("#wizCredEndpoint").fill("http://localhost:11434");
-        await page.locator("#wizProvModel").fill("llama3");
+        await page.locator("#wizCreateCredBtn").click();
+        await expect(page.locator("#wizNewCredFields")).toBeHidden({ timeout: 5_000 });
+        await expect(page.locator("#wizModelContainer")).toBeVisible();
+        await page.locator("#wizProvLabel").fill("Retry Provider");
+        await page.locator("#wizCreateProviderBtn").click();
+        await expect(page.locator("#wizNewProviderFields")).toBeHidden({ timeout: 5_000 });
         await page.locator("#wizardSubmitBtn").click();
         await expect(page.locator(".chat-container")).toBeVisible({ timeout: 10_000 });
       });

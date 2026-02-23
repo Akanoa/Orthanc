@@ -154,16 +154,24 @@ function renderForm(app, tenantId, projectId, readiness, onComplete) {
               </div>
             </div>
             <div class="startup-error" id="credentialError"></div>
+            <div class="repo-form-actions" style="margin-top:.5rem">
+              <button class="primary" id="wizCreateCredBtn">Create Credential</button>
+            </div>
           </div>
-        </div>
-      </div>
 
-      <!-- Model Section (conditional) -->
-      <div class="startup-section hidden" id="wizModelContainer">
-        <div class="repo-form-grid">
-          <label class="repo-form-label" for="wizProvModel">Model</label>
-          <select id="wizProvModel"><option value="">Select a model\u2026</option></select>
-          <span></span>
+          <!-- Model Section (shown only after credential is saved) -->
+          <div class="hidden" id="wizModelContainer" style="margin-top:.75rem">
+            <div class="repo-form-grid">
+              <label class="repo-form-label" for="wizProvModel">Model</label>
+              <select id="wizProvModel"><option value="">Select a model\u2026</option></select>
+              <span></span>
+            </div>
+          </div>
+
+          <div class="startup-error" id="providerError"></div>
+          <div class="repo-form-actions" style="margin-top:.5rem">
+            <button class="primary" id="wizCreateProviderBtn">Create Provider</button>
+          </div>
         </div>
       </div>
 
@@ -209,9 +217,19 @@ function renderForm(app, tenantId, projectId, readiness, onComplete) {
   // --- Populate provider dropdown for initial role selection ---
   updateProviderDropdown(app, state);
 
+  // --- Create Credential button ---
+  app.querySelector("#wizCreateCredBtn").addEventListener("click", () => {
+    handleCreateCredential(app, state);
+  });
+
+  // --- Create Provider button ---
+  app.querySelector("#wizCreateProviderBtn").addEventListener("click", () => {
+    handleCreateProvider(app, state);
+  });
+
   // --- Submit ---
   app.querySelector("#wizardSubmitBtn").addEventListener("click", () => {
-    handleSubmit(app, projectId, readiness, onComplete);
+    handleSubmit(app, state, onComplete);
   });
 }
 
@@ -282,7 +300,6 @@ function updateProviderDropdown(app, state) {
 function wireProviderDropdown(app, state) {
   const providerSelect = app.querySelector("#wizProviderSelect");
   const newProviderFields = app.querySelector("#wizNewProviderFields");
-  const modelContainer = app.querySelector("#wizModelContainer");
 
   providerSelect.addEventListener("change", () => {
     const val = providerSelect.value;
@@ -293,9 +310,9 @@ function wireProviderDropdown(app, state) {
       // Model visibility depends on credential selection
       updateModelVisibility(app, state);
     } else {
-      // Existing provider selected → hide new-provider fields, hide model
+      // Existing provider selected → hide new-provider fields
       newProviderFields.classList.add("hidden");
-      modelContainer.classList.add("hidden");
+      app.querySelector("#wizModelContainer").classList.add("hidden");
     }
   });
 }
@@ -371,30 +388,22 @@ function updateModelVisibility(app, state) {
   const modelContainer = app.querySelector("#wizModelContainer");
 
   if (providerSelect.value !== "__new__") {
-    // Existing provider → model hidden (uses provider's default_model)
     modelContainer.classList.add("hidden");
     return;
   }
 
   const credVal = credSelect.value;
 
-  if (!credVal || credVal === "") {
-    // Credential placeholder selected → hide model until credential is chosen
+  // Model only shown when a saved credential is selected (not __new__, not placeholder)
+  if (!credVal || credVal === "" || credVal === "__new__") {
     modelContainer.classList.add("hidden");
     return;
   }
 
-  // New provider selected → show model section
+  // Existing credential → fetch models and show
   modelContainer.classList.remove("hidden");
-
-  if (credVal === "__new__") {
-    // New credential → free-text model input
-    switchModelToFreeText(app);
-  } else {
-    // Existing credential → fetch models
-    switchModelToDropdown(app);
-    loadModelsForCredential(app, state.projectId, credVal);
-  }
+  switchModelToDropdown(app);
+  loadModelsForCredential(app, state.projectId, credVal);
 }
 
 function switchModelToFreeText(app) {
@@ -440,9 +449,131 @@ async function loadModelsForCredential(app, projectId, credentialId) {
   }
 }
 
+// --- Create Credential Handler ---
+
+async function handleCreateCredential(app, state) {
+  const errorEl = app.querySelector("#credentialError");
+  errorEl.textContent = "";
+
+  // Validate
+  const providerType = app.querySelector("#wizCredProviderType")?.value;
+  const config = AI_PROVIDER_CONFIG[providerType] || AI_PROVIDER_CONFIG.anthropic;
+  const apiKey = app.querySelector("#wizCredApiKey")?.value?.trim();
+
+  if (config.keyRequired && !apiKey) {
+    errorEl.textContent = "API key is required for this provider";
+    return;
+  }
+  if (config.showUrl) {
+    const url = app.querySelector("#wizCredEndpoint")?.value?.trim();
+    if (!url) {
+      errorEl.textContent = "Endpoint URL is required for this provider type";
+      return;
+    }
+  }
+
+  const btn = app.querySelector("#wizCreateCredBtn");
+  btn.disabled = true;
+  btn.textContent = "Creating\u2026";
+
+  try {
+    const credData = collectCredentialData(app);
+    const result = await addAiCredential(state.projectId, credData);
+
+    // Add to state
+    state.credentials.push(result);
+
+    // Update dropdown: insert before __new__, select the new credential
+    const credSelect = app.querySelector("#wizProvCredential");
+    const option = document.createElement("option");
+    option.value = result.id;
+    option.textContent = `${result.label} (${result.provider_type})`;
+    const newOpt = credSelect.querySelector('option[value="__new__"]');
+    credSelect.insertBefore(option, newOpt);
+    credSelect.value = result.id;
+
+    // Hide new-credential fields
+    app.querySelector("#wizNewCredFields").classList.add("hidden");
+
+    // Show model (fetch from the just-created credential)
+    updateModelVisibility(app, state);
+  } catch (err) {
+    errorEl.textContent = err.message || "Failed to create credential";
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Create Credential";
+  }
+}
+
+// --- Create Provider Handler ---
+
+async function handleCreateProvider(app, state) {
+  const errorEl = app.querySelector("#providerError");
+  errorEl.textContent = "";
+
+  // Validate
+  const label = app.querySelector("#wizProvLabel")?.value?.trim();
+  if (!label) {
+    errorEl.textContent = "Provider label is required";
+    return;
+  }
+
+  const credSelect = app.querySelector("#wizProvCredential");
+  const credVal = credSelect.value;
+  if (!credVal || credVal === "" || credVal === "__new__") {
+    errorEl.textContent = "Please create or select a credential first";
+    return;
+  }
+
+  const model = app.querySelector("#wizProvModel")?.value?.trim() || null;
+
+  // Include current role if it's an existing one
+  const roleSelect = app.querySelector("#wizRoleSelect");
+  const roleIds = (roleSelect.value && roleSelect.value !== "__new__")
+    ? [roleSelect.value] : [];
+
+  const btn = app.querySelector("#wizCreateProviderBtn");
+  btn.disabled = true;
+  btn.textContent = "Creating\u2026";
+
+  try {
+    const result = await addAiProvider(state.projectId, {
+      label,
+      credential_id: credVal,
+      default_model: model,
+      role_ids: roleIds,
+    });
+
+    // Build roles info for state
+    const roles = roleIds.map((id) => {
+      const r = state.roles.find((x) => x.id === id);
+      return r ? { id: r.id, label: r.label } : { id, label: "" };
+    });
+    state.providers.push({ ...result, roles });
+
+    // Update dropdown: insert before __new__, select the new provider
+    const providerSelect = app.querySelector("#wizProviderSelect");
+    const option = document.createElement("option");
+    option.value = result.id;
+    option.textContent = label;
+    const newOpt = providerSelect.querySelector('option[value="__new__"]');
+    providerSelect.insertBefore(option, newOpt);
+    providerSelect.value = result.id;
+
+    // Hide new-provider fields and model
+    app.querySelector("#wizNewProviderFields").classList.add("hidden");
+    app.querySelector("#wizModelContainer").classList.add("hidden");
+  } catch (err) {
+    errorEl.textContent = err.message || "Failed to create provider";
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Create Provider";
+  }
+}
+
 // --- Submit Handler ---
 
-async function handleSubmit(app, projectId, readiness, onComplete) {
+async function handleSubmit(app, state, onComplete) {
   const submitBtn = app.querySelector("#wizardSubmitBtn");
   const globalError = app.querySelector("#wizardGlobalError");
   clearErrors(app);
@@ -450,19 +581,19 @@ async function handleSubmit(app, projectId, readiness, onComplete) {
   if (!validateForm(app)) return;
 
   submitBtn.disabled = true;
-  submitBtn.textContent = "Creating\u2026";
+  submitBtn.textContent = "Starting\u2026";
 
   const roleSelect = app.querySelector("#wizRoleSelect");
   const providerSelect = app.querySelector("#wizProviderSelect");
 
   try {
     let roleId = roleSelect.value;
-    let providerId = providerSelect.value;
+    const providerId = providerSelect.value;
 
     // Step 1: Create role if __new__
     if (roleId === "__new__") {
       const roleName = app.querySelector("#wizRoleName").value.trim();
-      const result = await addAgentRole(projectId, {
+      const result = await addAgentRole(state.projectId, {
         label: roleName,
         default_context: "",
         spawn_target_ids: [],
@@ -471,46 +602,19 @@ async function handleSubmit(app, projectId, readiness, onComplete) {
       roleId = result.id;
     }
 
-    // Step 2: Create credential if new provider + new credential
-    let createdCredentialId = null;
-    if (providerId === "__new__") {
-      const credSelect = app.querySelector("#wizProvCredential");
-      if (credSelect.value === "__new__") {
-        const credData = collectCredentialData(app);
-        const result = await addAiCredential(projectId, credData);
-        createdCredentialId = result.id;
-      }
-    }
-
-    // Step 3: Create provider if __new__
-    if (providerId === "__new__") {
-      const credSelect = app.querySelector("#wizProvCredential");
-      const credentialId = createdCredentialId || credSelect.value;
-      const label = app.querySelector("#wizProvLabel").value.trim();
-      const model = app.querySelector("#wizProvModel")?.value?.trim() || null;
-
-      const result = await addAiProvider(projectId, {
-        label: label || "AI Provider",
-        credential_id: credentialId,
-        default_model: model,
-        role_ids: [roleId],
+    // Step 2: Link role to provider if not already linked
+    const provider = state.providers.find((p) => p.id === providerId);
+    if (provider && !(provider.roles || []).some((r) => r.id === roleId)) {
+      const updatedRoleIds = [...(provider.roles || []).map((r) => r.id), roleId];
+      await updateAiProvider(state.projectId, providerId, {
+        role_ids: updatedRoleIds,
       });
-      providerId = result.id;
-    } else {
-      // Step 4: Link role to existing provider if needed
-      const provider = readiness.providers.find((p) => p.id === providerId);
-      if (provider && !(provider.roles || []).some((r) => r.id === roleId)) {
-        const updatedRoleIds = [...(provider.roles || []).map((r) => r.id), roleId];
-        await updateAiProvider(projectId, providerId, {
-          role_ids: updatedRoleIds,
-        });
-      }
     }
 
-    // Step 5: Set localStorage flag
-    localStorage.setItem(`orthanc-started-${projectId}`, "true");
+    // Step 3: Set localStorage flag
+    localStorage.setItem(`orthanc-started-${state.projectId}`, "true");
 
-    // Step 6: Navigate to chat
+    // Step 4: Navigate to chat
     onComplete();
   } catch (err) {
     if (globalError) {
@@ -555,40 +659,13 @@ function validateForm(app) {
     }
   }
 
-  // Validate provider selection
+  // Validate provider selection — must be a saved provider (not __new__, not placeholder)
   if (!providerSelect.value || providerSelect.value === "") {
     showError(app, "#wizardGlobalError", "Please select an AI provider");
     valid = false;
   } else if (providerSelect.value === "__new__") {
-    const label = app.querySelector("#wizProvLabel")?.value?.trim();
-    if (!label) {
-      showError(app, "#wizardGlobalError", "Provider label is required");
-      valid = false;
-    }
-
-    const credSelect = app.querySelector("#wizProvCredential");
-    if (!credSelect.value || credSelect.value === "") {
-      showError(app, "#wizardGlobalError", "Please select a credential");
-      valid = false;
-    } else if (credSelect.value === "__new__") {
-      // Validate credential fields
-      const providerType = app.querySelector("#wizCredProviderType")?.value;
-      const config = AI_PROVIDER_CONFIG[providerType] || AI_PROVIDER_CONFIG.anthropic;
-      const apiKey = app.querySelector("#wizCredApiKey")?.value?.trim();
-
-      if (config.keyRequired && !apiKey) {
-        showError(app, "#credentialError", "API key is required for this provider");
-        valid = false;
-      }
-
-      if (config.showUrl) {
-        const url = app.querySelector("#wizCredEndpoint")?.value?.trim();
-        if (!url) {
-          showError(app, "#credentialError", "Endpoint URL is required for this provider type");
-          valid = false;
-        }
-      }
-    }
+    showError(app, "#wizardGlobalError", "Please create the AI provider first");
+    valid = false;
   }
 
   return valid;
