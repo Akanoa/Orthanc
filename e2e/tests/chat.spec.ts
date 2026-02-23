@@ -91,7 +91,8 @@ test.describe("Chat UI", () => {
         tenantId,
         "ChatTestProject",
       );
-      // Step 1: Navigate to project — should open the chat view directly
+      // Step 1: Navigate to project — set startup flag to bypass wizard, then open chat
+      await page.evaluate((id) => localStorage.setItem("orthanc-started-" + id, "true"), projectId);
       await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
       await expect(page.locator(".chat-container")).toBeVisible({
         timeout: 10_000,
@@ -193,6 +194,7 @@ test.describe("Chat UI", () => {
         tenantId,
         "ChatEmptyProject",
       );
+      await page.evaluate((id) => localStorage.setItem("orthanc-started-" + id, "true"), projectId);
       await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
       await expect(page.locator(".chat-container")).toBeVisible({
         timeout: 10_000,
@@ -241,6 +243,7 @@ test.describe("Chat UI", () => {
         tenantId,
         "ChatSysProject",
       );
+      await page.evaluate((id) => localStorage.setItem("orthanc-started-" + id, "true"), projectId);
       await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
       await expect(page.locator(".chat-container")).toBeVisible({
         timeout: 10_000,
