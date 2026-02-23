@@ -350,7 +350,10 @@ function applyCredentialFormConfig(app, providerType) {
   if (endpointRow) {
     if (config.showUrl) {
       endpointRow.style.display = "";
-      if (endpointInput) endpointInput.placeholder = config.urlPlaceholder;
+      if (endpointInput) {
+        endpointInput.placeholder = config.urlPlaceholder;
+        endpointInput.value = "";
+      }
     } else {
       endpointRow.style.display = "none";
       if (endpointInput) endpointInput.value = config.defaultUrl;
