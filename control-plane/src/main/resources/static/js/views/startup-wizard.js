@@ -103,7 +103,7 @@ function renderForm(app, tenantId, projectId, readiness, onComplete) {
         <div id="wizNewRoleFields" class="hidden">
           <div class="repo-form-grid">
             <label class="repo-form-label" for="wizRoleName">Role name</label>
-            <input type="text" id="wizRoleName" value="Analyst" placeholder="e.g. Analyst">
+            <input type="text" id="wizRoleName" placeholder="e.g. Security Auditor">
             <span></span>
           </div>
         </div>

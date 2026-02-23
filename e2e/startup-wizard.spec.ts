@@ -90,22 +90,31 @@ async function createCredentialViaApi(
   return await res.json();
 }
 
-async function createRoleViaApi(
+/** Fetch seeded roles for a project (auto-created on project creation). */
+async function listRolesViaApi(
+  request: any,
+  cookie: string,
+  projectId: string,
+): Promise<{ id: string; label: string; [key: string]: any }[]> {
+  const res = await request.get(
+    `/api/v1/projects/${projectId}/agent-roles`,
+    { headers: { Cookie: `session=${cookie}` } },
+  );
+  expect(res.ok()).toBeTruthy();
+  return await res.json();
+}
+
+/** Find a seeded role by label. */
+async function findRoleByLabel(
   request: any,
   cookie: string,
   projectId: string,
   label: string,
-  defaultContext?: string,
 ): Promise<{ id: string; label: string; [key: string]: any }> {
-  const res = await request.post(
-    `/api/v1/projects/${projectId}/agent-roles`,
-    {
-      headers: { Cookie: `session=${cookie}` },
-      data: { label, default_context: defaultContext },
-    },
-  );
-  expect(res.status()).toBe(201);
-  return await res.json();
+  const roles = await listRolesViaApi(request, cookie, projectId);
+  const match = roles.find((r) => r.label === label);
+  expect(match).toBeTruthy();
+  return match!;
 }
 
 async function createProviderViaApi(
@@ -161,13 +170,15 @@ test.describe("Startup Wizard", () => {
       const tenantId = await createTenantViaApi(request, cookie!, "WizHappyOrg");
       const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizHappyProject");
 
-      // Seed: credential + role + provider (linked)
+      // Use seeded "Analyst" role (auto-created on project creation)
+      const role = await findRoleByLabel(request, cookie!, projectId, "Analyst");
+
+      // Seed: credential + provider linked to the seeded role
       const cred = await createCredentialViaApi(request, cookie!, projectId, {
         label: "test-cred",
         provider_type: "ollama",
         endpoint_url: "http://localhost:11434",
       });
-      const role = await createRoleViaApi(request, cookie!, projectId, "Analyst");
       await createProviderViaApi(request, cookie!, projectId, {
         label: "test-provider",
         credential_id: cred.id,
@@ -234,17 +245,17 @@ test.describe("Startup Wizard", () => {
       const tenantId = await createTenantViaApi(request, cookie!, "WizNewRoleOrg");
       const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizNewRoleProject");
 
-      // Seed: credential + provider + existing role
+      // Use seeded "Developer" role + credential + provider
+      const devRole = await findRoleByLabel(request, cookie!, projectId, "Developer");
       const cred = await createCredentialViaApi(request, cookie!, projectId, {
         label: "nr-cred",
         provider_type: "ollama",
         endpoint_url: "http://localhost:11434",
       });
-      const existingRole = await createRoleViaApi(request, cookie!, projectId, "Developer");
       await createProviderViaApi(request, cookie!, projectId, {
         label: "nr-provider",
         credential_id: cred.id,
-        role_ids: [existingRole.id],
+        role_ids: [devRole.id],
       });
 
       await resetStartupState(page, projectId);
@@ -266,6 +277,7 @@ test.describe("Startup Wizard", () => {
       });
 
       await test.step("Submit creates role and links to provider, opens chat", async () => {
+        // Use a unique name that doesn't clash with seeded roles
         await page.locator("#wizRoleName").fill("QA Engineer");
         await page.locator("#wizardSubmitBtn").click();
         await expect(page.locator(".chat-container")).toBeVisible({ timeout: 10_000 });
@@ -294,13 +306,12 @@ test.describe("Startup Wizard", () => {
       const tenantId = await createTenantViaApi(request, cookie!, "WizNewProvOrg");
       const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizNewProvProject");
 
-      // Seed: credential + role (no provider linked to role)
+      // Seed: credential only (seeded roles exist but no provider linked to them)
       const cred = await createCredentialViaApi(request, cookie!, projectId, {
         label: "np-cred",
         provider_type: "ollama",
         endpoint_url: "http://localhost:11434",
       });
-      await createRoleViaApi(request, cookie!, projectId, "Analyst");
 
       await resetStartupState(page, projectId);
       await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
@@ -356,8 +367,7 @@ test.describe("Startup Wizard", () => {
       const tenantId = await createTenantViaApi(request, cookie!, "WizNewCredOrg");
       const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizNewCredProject");
 
-      // Seed: role only (no credential, no provider)
-      await createRoleViaApi(request, cookie!, projectId, "Analyst");
+      // Seeded roles exist, no credentials, no providers
 
       await resetStartupState(page, projectId);
       await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
@@ -404,9 +414,9 @@ test.describe("Startup Wizard", () => {
   });
 
   // -------------------------------------------------------------------------
-  // 5. Full cold start: __new__ everything
+  // 5. Cold start (no credentials/providers — seeded roles always exist)
   // -------------------------------------------------------------------------
-  test("Full cold start — new role + new provider + new credential", async ({
+  test("Cold start — seeded roles, new provider + new credential", async ({
     page,
     request,
   }) => {
@@ -422,7 +432,7 @@ test.describe("Startup Wizard", () => {
       const tenantId = await createTenantViaApi(request, cookie!, "WizColdOrg");
       const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizColdProject");
 
-      // No seeding — completely empty project
+      // No additional seeding — project has seeded roles but no credentials/providers
 
       await resetStartupState(page, projectId);
       await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
@@ -430,10 +440,10 @@ test.describe("Startup Wizard", () => {
       await page.locator("#startProjectBtn").click();
       await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
 
-      await test.step("Only __new__ role available, shows name input", async () => {
-        expect(await page.locator("#wizRoleSelect").inputValue()).toBe("__new__");
-        await expect(page.locator("#wizNewRoleFields")).toBeVisible();
-        await expect(page.locator("#wizRoleName")).toHaveValue("Analyst");
+      await test.step("Analyst role is pre-selected from seeded roles", async () => {
+        const roleSelect = page.locator("#wizRoleSelect");
+        const selectedText = await roleSelect.locator("option:checked").textContent();
+        expect(selectedText).toBe("Analyst");
       });
 
       await test.step("Provider section visible with placeholder, fields hidden", async () => {
@@ -459,7 +469,6 @@ test.describe("Startup Wizard", () => {
         await page.locator("#wizCredEndpoint").fill("http://localhost:11434");
         await page.locator("#wizProvLabel").fill("Cold Start Provider");
         await page.locator("#wizProvModel").fill("llama3");
-        // Role name already "Analyst"
         await page.locator("#wizardSubmitBtn").click();
         await expect(page.locator(".chat-container")).toBeVisible({ timeout: 10_000 });
       });
@@ -487,23 +496,25 @@ test.describe("Startup Wizard", () => {
       const tenantId = await createTenantViaApi(request, cookie!, "WizFilterOrg");
       const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizFilterProject");
 
-      // Seed: 2 roles, 2 providers each linked to different role
+      // Use seeded roles
+      const roleAnalyst = await findRoleByLabel(request, cookie!, projectId, "Analyst");
+      const roleDev = await findRoleByLabel(request, cookie!, projectId, "Developer");
+
+      // Seed: credential + 2 providers each linked to different role
       const cred = await createCredentialViaApi(request, cookie!, projectId, {
         label: "filter-cred",
         provider_type: "ollama",
         endpoint_url: "http://localhost:11434",
       });
-      const roleA = await createRoleViaApi(request, cookie!, projectId, "Analyst");
-      const roleB = await createRoleViaApi(request, cookie!, projectId, "Developer");
-      const provA = await createProviderViaApi(request, cookie!, projectId, {
+      await createProviderViaApi(request, cookie!, projectId, {
         label: "Provider for Analyst",
         credential_id: cred.id,
-        role_ids: [roleA.id],
+        role_ids: [roleAnalyst.id],
       });
-      const provB = await createProviderViaApi(request, cookie!, projectId, {
+      await createProviderViaApi(request, cookie!, projectId, {
         label: "Provider for Developer",
         credential_id: cred.id,
-        role_ids: [roleB.id],
+        role_ids: [roleDev.id],
       });
 
       await resetStartupState(page, projectId);
@@ -513,7 +524,7 @@ test.describe("Startup Wizard", () => {
       await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
 
       await test.step("Analyst selected → only Analyst provider shown", async () => {
-        await page.locator("#wizRoleSelect").selectOption(roleA.id);
+        await page.locator("#wizRoleSelect").selectOption(roleAnalyst.id);
         // Provider dropdown should have Provider for Analyst + __new__
         const options = await page.locator("#wizProviderSelect option").allTextContents();
         expect(options).toContain("Provider for Analyst");
@@ -522,7 +533,7 @@ test.describe("Startup Wizard", () => {
       });
 
       await test.step("Switch to Developer → only Developer provider shown", async () => {
-        await page.locator("#wizRoleSelect").selectOption(roleB.id);
+        await page.locator("#wizRoleSelect").selectOption(roleDev.id);
         const options = await page.locator("#wizProviderSelect option").allTextContents();
         expect(options).toContain("Provider for Developer");
         expect(options).not.toContain("Provider for Analyst");
@@ -617,7 +628,7 @@ test.describe("Startup Wizard", () => {
   // -------------------------------------------------------------------------
   // 9. Validation error and retry
   // -------------------------------------------------------------------------
-  test("Validation — missing API key shows error, retry succeeds", async ({
+  test("Validation — missing fields shows error, retry succeeds", async ({
     page,
     request,
   }) => {
@@ -633,7 +644,7 @@ test.describe("Startup Wizard", () => {
       const tenantId = await createTenantViaApi(request, cookie!, "WizValidOrg");
       const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizValidProject");
 
-      // Empty project — cold start
+      // Seeded roles exist, no credentials/providers
       await resetStartupState(page, projectId);
       await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
       await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
@@ -643,7 +654,7 @@ test.describe("Startup Wizard", () => {
       await test.step("Submit without selecting provider shows error", async () => {
         // Provider placeholder is selected — submit should fail
         await page.locator("#wizardSubmitBtn").click();
-        await expect(page.locator(".startup-error").first()).toBeVisible({ timeout: 3_000 });
+        await expect(page.locator("#wizardGlobalError")).toContainText("select an AI provider");
       });
 
       await test.step("Select new provider + new credential, submit with Anthropic (no key) shows error", async () => {
