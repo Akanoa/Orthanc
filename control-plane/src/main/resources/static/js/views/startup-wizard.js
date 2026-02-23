@@ -130,7 +130,7 @@ function renderForm(app, tenantId, projectId, readiness, onComplete) {
             </select>
             <span></span>
           </div>
-          <div id="wizNewCredFields" class="hidden" style="margin-top:.75rem">
+          <div id="wizNewCredFields" class="hidden" style="margin-top:.75rem;margin-left:1.5rem;padding-left:1rem;border-left:2px solid var(--border-color, #333)">
             <div class="repo-form-grid">
               <label class="repo-form-label" for="wizCredLabel">Credential label</label>
               <input type="text" id="wizCredLabel" placeholder="e.g. My Anthropic Key">
