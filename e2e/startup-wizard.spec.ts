@@ -335,8 +335,13 @@ test.describe("Startup Wizard", () => {
         await page.waitForTimeout(1000);
       });
 
-      await test.step("Model section is visible", async () => {
+      await test.step("Model section visible with free-text fallback (unreachable cred)", async () => {
         await expect(page.locator("#wizModelContainer")).toBeVisible();
+        // Unreachable credential → models API returns empty → free-text input
+        const modelEl = page.locator("#wizProvModel");
+        await expect(modelEl).toBeVisible();
+        await expect(modelEl).toHaveAttribute("type", "text", { timeout: 5_000 });
+        await modelEl.fill("claude-sonnet-4-5-20250514");
       });
 
       await test.step("Create Provider and start chatting", async () => {
@@ -410,6 +415,10 @@ test.describe("Startup Wizard", () => {
         // Credential created → cred fields hidden, model appears
         await expect(page.locator("#wizNewCredFields")).toBeHidden({ timeout: 5_000 });
         await expect(page.locator("#wizModelContainer")).toBeVisible();
+        // Unreachable Ollama → free-text fallback
+        const modelEl = page.locator("#wizProvModel");
+        await expect(modelEl).toHaveAttribute("type", "text", { timeout: 5_000 });
+        await modelEl.fill("llama3");
       });
 
       await test.step("Fill provider and create, then start chatting", async () => {
@@ -474,13 +483,17 @@ test.describe("Startup Wizard", () => {
         await expect(page.locator("#wizModelContainer")).toBeHidden();
       });
 
-      await test.step("Create credential → model appears", async () => {
+      await test.step("Create credential → model appears as free-text", async () => {
         await page.locator("#wizCredProviderType").selectOption("ollama");
         await page.locator("#wizCredLabel").fill("Cold Start Cred");
         await page.locator("#wizCredEndpoint").fill("http://localhost:11434");
         await page.locator("#wizCreateCredBtn").click();
         await expect(page.locator("#wizNewCredFields")).toBeHidden({ timeout: 5_000 });
         await expect(page.locator("#wizModelContainer")).toBeVisible();
+        // Unreachable Ollama → free-text fallback
+        const modelEl = page.locator("#wizProvModel");
+        await expect(modelEl).toHaveAttribute("type", "text", { timeout: 5_000 });
+        await modelEl.fill("llama3");
       });
 
       await test.step("Create provider and start chatting", async () => {
@@ -693,6 +706,10 @@ test.describe("Startup Wizard", () => {
         await page.locator("#wizCreateCredBtn").click();
         await expect(page.locator("#wizNewCredFields")).toBeHidden({ timeout: 5_000 });
         await expect(page.locator("#wizModelContainer")).toBeVisible();
+        // Free-text fallback for unreachable credential
+        const modelEl = page.locator("#wizProvModel");
+        await expect(modelEl).toHaveAttribute("type", "text", { timeout: 5_000 });
+        await modelEl.fill("llama3");
         await page.locator("#wizProvLabel").fill("Retry Provider");
         await page.locator("#wizCreateProviderBtn").click();
         await expect(page.locator("#wizNewProviderFields")).toBeHidden({ timeout: 5_000 });

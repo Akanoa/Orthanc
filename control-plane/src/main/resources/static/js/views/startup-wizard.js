@@ -446,12 +446,17 @@ async function loadModelsForCredential(app, projectId, credentialId) {
   modelEl.disabled = true;
 
   try {
-    const models = await fetchAiCredentialModels(projectId, credentialId);
-    const opts = (models || []).map((m) => {
-      const name = m.name || m.id || m;
-      return `<option value="${escapeAttr(String(name))}">${escapeHtml(String(name))}</option>`;
-    });
-    modelEl.innerHTML = `<option value="">Select a model\u2026</option>` + opts.join("");
+    const result = await fetchAiCredentialModels(projectId, credentialId);
+    const models = result.models || [];
+    if (models.length > 0) {
+      const opts = models.map((m) =>
+        `<option value="${escapeAttr(String(m))}">${escapeHtml(String(m))}</option>`
+      ).join("");
+      modelEl.innerHTML = `<option value="">Select a model\u2026</option>` + opts;
+    } else {
+      // No models returned → free-text fallback
+      switchModelToFreeText(app);
+    }
   } catch (err) {
     // Fallback to free-text on fetch failure
     switchModelToFreeText(app);
