@@ -52,31 +52,31 @@ export async function renderProjects(app, params) {
     loadProjects(app, tenantId);
   });
 
-  // Load tenant info from stored data and projects
+  // Load tenant info, setup create form once, then load projects
+  try {
+    const tenants = await api.listTenants();
+    const tenant = tenants.find((t) => t.id === tenantId);
+    if (tenant) {
+      app.querySelector("#tenant-header").innerHTML =
+        `<h1>${escapeHtml(tenant.name)}</h1>`;
+      currentRole = (tenant.role || "").toUpperCase();
+      const canCreate = CREATE_PROJECT_ROLES.has(currentRole);
+      if (canCreate) {
+        app.querySelector("#create-project-toggle").innerHTML =
+          `<button id="showCreateProjectBtn" class="primary small">+ Create Project</button>`;
+        setupCreateForm(app, tenantId);
+      }
+    }
+  } catch (_) { /* tenant info will load on next loadProjects */ }
+
   await loadProjects(app, tenantId);
 }
 
 async function loadProjects(app, tenantId) {
   const listEl = app.querySelector("#project-list");
-  const toggleEl = app.querySelector("#create-project-toggle");
   const includeDeleted = app.querySelector("#showDeletedToggle").checked;
 
   try {
-    // Fetch tenant list to get tenant name and role
-    const tenants = await api.listTenants();
-    const tenant = tenants.find((t) => t.id === tenantId);
-
-    if (tenant) {
-      app.querySelector("#tenant-header").innerHTML =
-        `<h1>${escapeHtml(tenant.name)}</h1>`;
-      currentRole = (tenant.role || "").toUpperCase();
-
-      const canCreate = CREATE_PROJECT_ROLES.has(currentRole);
-      if (canCreate) {
-        toggleEl.innerHTML = `<button id="showCreateProjectBtn" class="primary small">+ Create Project</button>`;
-        setupCreateForm(app, tenantId);
-      }
-    }
 
     const projects = await api.listProjects(tenantId, includeDeleted);
     if (projects.length === 0) {
@@ -259,14 +259,20 @@ function setupCreateForm(app, tenantId) {
     app.querySelector("#project-create-error").textContent = "";
   });
 
-  app.querySelector("#createProjectBtn").addEventListener("click", async () => {
+  const createBtn = app.querySelector("#createProjectBtn");
+  let creating = false;
+  async function handleCreate() {
+    if (creating) return;
+    creating = true;
     const name = app.querySelector("#projectNameInput").value.trim();
     const errEl = app.querySelector("#project-create-error");
     errEl.textContent = "";
     if (!name) {
       errEl.textContent = "Project name cannot be empty";
+      creating = false;
       return;
     }
+    createBtn.disabled = true;
     try {
       await api.createProject(tenantId, name);
       createForm.classList.add("hidden");
@@ -275,11 +281,15 @@ function setupCreateForm(app, tenantId) {
       await loadProjects(app, tenantId);
     } catch (e) {
       errEl.textContent = e.message;
+    } finally {
+      creating = false;
+      createBtn.disabled = false;
     }
-  });
+  }
+  createBtn.addEventListener("click", handleCreate);
 
   app.querySelector("#projectNameInput").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") app.querySelector("#createProjectBtn").click();
+    if (e.key === "Enter") { e.preventDefault(); handleCreate(); }
   });
 }
 

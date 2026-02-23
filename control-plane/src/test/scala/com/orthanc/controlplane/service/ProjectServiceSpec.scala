@@ -898,6 +898,35 @@ class ProjectServiceSpec extends PostgresSpec:
       val result = service.createProject(accountId, tenantId, "Reuse Name")
       result.isRight shouldBe true
     }
+
+    "allow creating a project with same name as a PENDING_DELETION project" in {
+      val (accountId, tenantId) = setupTenant()
+
+      val project = service
+        .createProject(accountId, tenantId, "Pending Name")
+        .toOption
+        .get
+
+      // Create a node so delete goes to PENDING_DELETION
+      DB.autoCommit { implicit session =>
+        TestDataFactory.createEnrolledNode(
+          tenantId,
+          projectId = Some(project.id),
+          scope = "PROJECT"
+        )
+      }
+
+      val deleteResult = service.deleteProject(
+        accountId,
+        project.id,
+        tenantId,
+        hasManageAnyProject = true
+      )
+      deleteResult.toOption.get.outcome shouldBe DeleteOutcome.PendingDeletion
+
+      val result = service.createProject(accountId, tenantId, "Pending Name")
+      result.isRight shouldBe true
+    }
   }
 
   // --- Helpers ---
