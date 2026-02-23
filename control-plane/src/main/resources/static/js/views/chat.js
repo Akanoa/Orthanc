@@ -1,10 +1,11 @@
 // Chat view — IRC-style messaging between user and agent
 // This IS the project page. Default agent: Analyst.
 
-import { getMessages, sendMessage, listAgentRoles } from "/js/api.js";
+import { getMessages, sendMessage, listAgentRoles, listAiCredentials, listAiProviders } from "/js/api.js";
 import { connectStream } from "/js/chat-mock.js";
 import { renderMarkdown } from "/js/markdown.js";
 import { navigate } from "/js/router.js";
+import { renderStartupWizard, isProjectStarted } from "/js/views/startup-wizard.js";
 
 const DEFAULT_AGENT_ROLE = "analyst";
 
@@ -17,6 +18,26 @@ export function renderChat(app, params) {
 
   const tenantId = params.tenantId;
   const projectId = params.projectId;
+
+  // --- Startup wizard check ---
+  if (!isProjectStarted(projectId)) {
+    app.innerHTML = `<div class="loading">Checking project readiness...</div>`;
+    Promise.all([
+      listAiCredentials(projectId),
+      listAiProviders(projectId),
+      listAgentRoles(projectId),
+    ]).then(([credentials, providers, roles]) => {
+      renderStartupWizard(app, params, { credentials, providers, roles }, () => {
+        renderChat(app, params);
+      });
+    }).catch(() => {
+      // If readiness check fails, show wizard with empty state
+      renderStartupWizard(app, params, { credentials: [], providers: [], roles: [] }, () => {
+        renderChat(app, params);
+      });
+    });
+    return;
+  }
 
   currentRole = DEFAULT_AGENT_ROLE;
   const roleName = capitalize(currentRole);
