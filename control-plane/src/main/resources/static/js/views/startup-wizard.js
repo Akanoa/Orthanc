@@ -178,7 +178,7 @@ function renderForm(app, tenantId, projectId, readiness, onComplete) {
       <!-- Errors + Actions -->
       <div class="startup-error" id="wizardGlobalError"></div>
       <div class="repo-form-actions">
-        <button class="primary" id="wizardSubmitBtn">Start chatting</button>
+        <button class="primary" id="wizardSubmitBtn" disabled>Start chatting</button>
         <button id="wizardCancelBtn">Cancel</button>
       </div>
     </div>
@@ -231,6 +231,9 @@ function renderForm(app, tenantId, projectId, readiness, onComplete) {
   app.querySelector("#wizardSubmitBtn").addEventListener("click", () => {
     handleSubmit(app, state, onComplete);
   });
+
+  // --- Initial submit button state ---
+  updateSubmitButton(app);
 }
 
 // --- Role Dropdown Wiring ---
@@ -247,7 +250,14 @@ function wireRoleDropdown(app, state) {
     }
     // Update provider dropdown when role changes
     updateProviderDropdown(app, state);
+    updateSubmitButton(app);
   });
+
+  // Track role name input for __new__ role
+  const roleName = app.querySelector("#wizRoleName");
+  if (roleName) {
+    roleName.addEventListener("input", () => updateSubmitButton(app));
+  }
 
   // Show new-role fields if __new__ is already selected (e.g. no roles exist → only option)
   if (roleSelect.value === "__new__") {
@@ -314,6 +324,7 @@ function wireProviderDropdown(app, state) {
       newProviderFields.classList.add("hidden");
       app.querySelector("#wizModelContainer").classList.add("hidden");
     }
+    updateSubmitButton(app);
   });
 }
 
@@ -563,6 +574,9 @@ async function handleCreateProvider(app, state) {
     // Hide new-provider fields and model
     app.querySelector("#wizNewProviderFields").classList.add("hidden");
     app.querySelector("#wizModelContainer").classList.add("hidden");
+
+    // Enable submit button now that a saved provider is selected
+    updateSubmitButton(app);
   } catch (err) {
     errorEl.textContent = err.message || "Failed to create provider";
   } finally {
@@ -643,6 +657,27 @@ function collectCredentialData(app) {
 }
 
 // --- Validation ---
+
+function updateSubmitButton(app) {
+  const roleSelect = app.querySelector("#wizRoleSelect");
+  const providerSelect = app.querySelector("#wizProviderSelect");
+  const btn = app.querySelector("#wizardSubmitBtn");
+  if (!btn) return;
+
+  // Role must be selected (existing) or __new__ with a non-empty name
+  let roleOk = false;
+  if (roleSelect.value && roleSelect.value !== "__new__") {
+    roleOk = true;
+  } else if (roleSelect.value === "__new__") {
+    const name = app.querySelector("#wizRoleName")?.value?.trim();
+    roleOk = !!name;
+  }
+
+  // Provider must be an existing (saved) provider — not placeholder, not __new__
+  const providerOk = providerSelect.value && providerSelect.value !== "" && providerSelect.value !== "__new__";
+
+  btn.disabled = !(roleOk && providerOk);
+}
 
 function validateForm(app) {
   let valid = true;

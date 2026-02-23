@@ -669,16 +669,14 @@ test.describe("Startup Wizard", () => {
       await page.locator("#startProjectBtn").click();
       await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
 
-      await test.step("Submit without provider shows error", async () => {
-        // Provider placeholder is selected — submit should fail
-        await page.locator("#wizardSubmitBtn").click();
-        await expect(page.locator("#wizardGlobalError")).toContainText("select an AI provider");
+      await test.step("Submit button disabled without provider", async () => {
+        // Provider placeholder is selected — button should be disabled
+        await expect(page.locator("#wizardSubmitBtn")).toBeDisabled();
       });
 
-      await test.step("Select new provider, submit without creating shows error", async () => {
+      await test.step("Submit button still disabled with __new__ provider", async () => {
         await page.locator("#wizProviderSelect").selectOption("__new__");
-        await page.locator("#wizardSubmitBtn").click();
-        await expect(page.locator("#wizardGlobalError")).toContainText("create the AI provider first");
+        await expect(page.locator("#wizardSubmitBtn")).toBeDisabled();
       });
 
       await test.step("Create credential with missing API key shows error", async () => {
@@ -698,6 +696,7 @@ test.describe("Startup Wizard", () => {
         await page.locator("#wizProvLabel").fill("Retry Provider");
         await page.locator("#wizCreateProviderBtn").click();
         await expect(page.locator("#wizNewProviderFields")).toBeHidden({ timeout: 5_000 });
+        await expect(page.locator("#wizardSubmitBtn")).toBeEnabled();
         await page.locator("#wizardSubmitBtn").click();
         await expect(page.locator(".chat-container")).toBeVisible({ timeout: 10_000 });
       });
