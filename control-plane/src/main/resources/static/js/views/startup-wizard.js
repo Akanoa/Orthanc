@@ -250,9 +250,9 @@ function updateProviderDropdown(app, state) {
     // New role → show ALL existing providers
     filtered = state.providers;
   } else {
-    // Existing role → show only providers whose role_ids includes this role
+    // Existing role → show only providers whose roles[] includes this role
     filtered = state.providers.filter((p) =>
-      (p.role_ids || []).includes(roleValue)
+      (p.roles || []).some((r) => r.id === roleValue)
     );
   }
 
@@ -496,8 +496,8 @@ async function handleSubmit(app, projectId, readiness, onComplete) {
     } else {
       // Step 4: Link role to existing provider if needed
       const provider = readiness.providers.find((p) => p.id === providerId);
-      if (provider && !(provider.role_ids || []).includes(roleId)) {
-        const updatedRoleIds = [...(provider.role_ids || []), roleId];
+      if (provider && !(provider.roles || []).some((r) => r.id === roleId)) {
+        const updatedRoleIds = [...(provider.roles || []).map((r) => r.id), roleId];
         await updateAiProvider(projectId, providerId, {
           role_ids: updatedRoleIds,
         });

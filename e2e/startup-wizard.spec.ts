@@ -267,7 +267,8 @@ test.describe("Startup Wizard", () => {
       await test.step("Select __new__ role shows name input", async () => {
         await page.locator("#wizRoleSelect").selectOption("__new__");
         await expect(page.locator("#wizNewRoleFields")).toBeVisible();
-        await expect(page.locator("#wizRoleName")).toHaveValue("Analyst");
+        // Name input is empty (placeholder only, no pre-fill to avoid clash with seeded roles)
+        await expect(page.locator("#wizRoleName")).toHaveValue("");
       });
 
       await test.step("Provider dropdown shows all providers for new role", async () => {
