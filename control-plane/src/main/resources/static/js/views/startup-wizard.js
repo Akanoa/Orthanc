@@ -119,9 +119,9 @@ function renderForm(app, tenantId, projectId, readiness, onComplete) {
           </select>
           <span></span>
         </div>
-        <div id="wizNewProviderFields" class="hidden">
+        <div id="wizNewProviderFields" class="hidden" style="margin-top:.75rem">
           <div class="repo-form-grid">
-            <label class="repo-form-label" for="wizProvLabel">Label</label>
+            <label class="repo-form-label" for="wizProvLabel">AI Provider label</label>
             <input type="text" id="wizProvLabel" placeholder="e.g. My Provider">
             <span></span>
             <label class="repo-form-label" for="wizProvCredential">Credential</label>
@@ -130,7 +130,7 @@ function renderForm(app, tenantId, projectId, readiness, onComplete) {
             </select>
             <span></span>
           </div>
-          <div id="wizNewCredFields" class="hidden">
+          <div id="wizNewCredFields" class="hidden" style="margin-top:.75rem">
             <div class="repo-form-grid">
               <label class="repo-form-label" for="wizCredLabel">Credential label</label>
               <input type="text" id="wizCredLabel" placeholder="e.g. My Anthropic Key">
