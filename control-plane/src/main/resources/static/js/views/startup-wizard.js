@@ -355,16 +355,16 @@ async function handleGenerateToken(app, state) {
     if (tokenResult) {
       tokenResult.classList.remove("hidden");
       tokenResult.innerHTML = `
-        <div style="background:var(--bg-warning, #332b00);border:1px solid var(--border-warning, #665500);border-radius:6px;padding:.75rem">
-          <div style="color:var(--text-warning, #ffcc00);font-size:.85em;margin-bottom:.5rem">This token secret will only be shown once. Copy it now.</div>
+        <div style="background:#1a2332;border:1px solid #2d4a6f;border-radius:6px;padding:.75rem">
+          <div style="color:#f0c040;font-size:.85em;margin-bottom:.5rem">This token secret will only be shown once. Copy it now.</div>
           <div style="margin-bottom:.5rem">
-            <label style="font-size:.8em;color:var(--text-muted, #888)">Token Secret</label>
-            <code style="display:block;word-break:break-all;padding:.25rem .5rem;background:var(--bg-code, #1a1a1a);border-radius:4px;font-size:.85em" id="wizTokenSecret">${escapeHtml(result.tokenSecret)}</code>
+            <label style="font-size:.8em;color:#94a3b8">Token Secret</label>
+            <code style="display:block;word-break:break-all;padding:.25rem .5rem;background:#0f1923;border:1px solid #2d4a6f;border-radius:4px;font-size:.85em;color:#e2e8f0" id="wizTokenSecret">${escapeHtml(result.tokenSecret)}</code>
           </div>
           <div>
-            <label style="font-size:.8em;color:var(--text-muted, #888)">Enrollment Command</label>
+            <label style="font-size:.8em;color:#94a3b8">Enrollment Command</label>
             <div style="display:flex;align-items:center;gap:.5rem">
-              <code style="flex:1;word-break:break-all;padding:.25rem .5rem;background:var(--bg-code, #1a1a1a);border-radius:4px;font-size:.85em" id="wizEnrollCommand">${escapeHtml(enrollCommand)}</code>
+              <code style="flex:1;word-break:break-all;padding:.25rem .5rem;background:#0f1923;border:1px solid #2d4a6f;border-radius:4px;font-size:.85em;color:#e2e8f0" id="wizEnrollCommand">${escapeHtml(enrollCommand)}</code>
               <button class="small" id="wizCopyCommandBtn">Copy</button>
             </div>
           </div>
