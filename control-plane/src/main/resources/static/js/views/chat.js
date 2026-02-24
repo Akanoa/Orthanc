@@ -1,7 +1,7 @@
 // Chat view — IRC-style messaging between user and agent
 // This IS the project page. Default agent: Analyst.
 
-import { getMessages, sendMessage, listAgentRoles, listAiCredentials, listAiProviders } from "/js/api.js";
+import { getMessages, sendMessage, listAgentRoles, listAiCredentials, listAiProviders, listEnrolledNodes } from "/js/api.js";
 import { connectStream } from "/js/chat-mock.js";
 import { renderMarkdown } from "/js/markdown.js";
 import { navigate } from "/js/router.js";
@@ -26,13 +26,14 @@ export function renderChat(app, params) {
       listAiCredentials(projectId),
       listAiProviders(projectId),
       listAgentRoles(projectId),
-    ]).then(([credentials, providers, roles]) => {
-      renderStartupWizard(app, params, { credentials, providers, roles }, () => {
+      listEnrolledNodes(projectId),
+    ]).then(([credentials, providers, roles, nodes]) => {
+      renderStartupWizard(app, params, { credentials, providers, roles, nodes }, () => {
         renderChat(app, params);
       });
     }).catch(() => {
       // If readiness check fails, show wizard with empty state
-      renderStartupWizard(app, params, { credentials: [], providers: [], roles: [] }, () => {
+      renderStartupWizard(app, params, { credentials: [], providers: [], roles: [], nodes: [] }, () => {
         renderChat(app, params);
       });
     });

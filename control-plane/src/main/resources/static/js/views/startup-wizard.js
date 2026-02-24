@@ -8,6 +8,8 @@ import {
   addAgentRole,
   updateAiProvider,
   fetchAiCredentialModels,
+  createProjectEnrollmentToken,
+  listEnrolledNodes,
 } from "/js/api.js";
 
 // --- AI Provider Config (duplicated from nodes.js — 2 uses, below 3-use extraction threshold) ---
@@ -28,6 +30,12 @@ if (typeof window !== "undefined") {
     localStorage.removeItem(`orthanc-started-${projectId}`);
   window.__orthanc_test.setStartupComplete = (projectId) =>
     localStorage.setItem(`orthanc-started-${projectId}`, "true");
+  window.__orthanc_test.skipEnrollmentCheck = false;
+  window.__orthanc_test.injectEnrolledNodes = (projectId) => {
+    // Programmatically set enrollment to complete state for e2e tests
+    // that cannot perform real gRPC node enrollment
+    window.__orthanc_test.skipEnrollmentCheck = true;
+  };
 }
 
 // --- Public API ---
@@ -70,7 +78,13 @@ function renderCta(app, tenantId, projectId, readiness, onComplete) {
 // --- Form Rendering ---
 
 function renderForm(app, tenantId, projectId, readiness, onComplete) {
-  const { credentials, providers, roles } = readiness;
+  const { credentials, providers, roles, nodes } = readiness;
+
+  // Check if enrollment step can be skipped (test helper or ACTIVE nodes)
+  const skipEnrollment = window.__orthanc_test?.skipEnrollmentCheck === true;
+  const activeNodes = (nodes || []).filter((n) => n.status === "ACTIVE");
+  const staleNodes = (nodes || []).filter((n) => n.status === "STALE");
+  const hasActiveNode = activeNodes.length > 0 || skipEnrollment;
 
   // Build role options
   const sortedRoles = [...roles].sort((a, b) => a.label.localeCompare(b.label));
@@ -90,8 +104,20 @@ function renderForm(app, tenantId, projectId, readiness, onComplete) {
     <div class="startup-form">
       <div class="repo-form-title">Set up your project</div>
 
+      <!-- Enrollment Section -->
+      <div class="startup-section" id="enrollmentSection">
+        <div class="repo-form-grid">
+          <label class="repo-form-label">Node</label>
+          <div id="enrollmentStatus"></div>
+          <span></span>
+        </div>
+        <div id="wizTokenResult" class="hidden" style="margin-top:.75rem"></div>
+        <div class="startup-error" id="enrollmentError"></div>
+        <div id="enrollmentActions" style="margin-top:.5rem"></div>
+      </div>
+
       <!-- Role Section -->
-      <div class="startup-section" id="roleSection">
+      <div class="startup-section${hasActiveNode ? "" : " hidden"}" id="roleSection">
         <div class="repo-form-grid">
           <label class="repo-form-label" for="wizRoleSelect">Chat as</label>
           <select id="wizRoleSelect">
@@ -187,18 +213,34 @@ function renderForm(app, tenantId, projectId, readiness, onComplete) {
   app.innerHTML = formHtml;
 
   // --- Store readiness data for wiring ---
-  const state = { credentials, providers, roles, projectId };
+  const state = { credentials, providers, roles, nodes: nodes || [], projectId, enrollmentComplete: hasActiveNode, pollIntervalId: null };
+
+  // --- Initialize enrollment section ---
+  if (hasActiveNode) {
+    // Pre-existing ACTIVE nodes → mark enrollment complete (T012)
+    onNodeDetected(app, state, activeNodes);
+  } else if (staleNodes.length > 0) {
+    // STALE nodes only → show warning + generate button + start polling (T013)
+    renderStaleNodes(app, state, staleNodes);
+    startEnrollmentPolling(app, state);
+  } else {
+    // No nodes → show generate token button
+    renderEnrollmentPrompt(app, state);
+  }
 
   // --- Navigation ---
   app.querySelector("#wizardBackBtn").addEventListener("click", () => {
+    cleanupPolling(state);
     window.location.hash = `#/tenants/${tenantId}/projects`;
   });
   app.querySelector("#wizardSettingsBtn").addEventListener("click", () => {
+    cleanupPolling(state);
     window.location.hash = `#/tenants/${tenantId}/projects/${projectId}/settings`;
   });
 
   // --- Cancel ---
   app.querySelector("#wizardCancelBtn").addEventListener("click", () => {
+    cleanupPolling(state);
     renderCta(app, tenantId, projectId, readiness, onComplete);
   });
 
@@ -215,7 +257,9 @@ function renderForm(app, tenantId, projectId, readiness, onComplete) {
   wireCredentialTypeDropdown(app);
 
   // --- Populate provider dropdown for initial role selection ---
-  updateProviderDropdown(app, state);
+  if (hasActiveNode) {
+    updateProviderDropdown(app, state);
+  }
 
   // --- Create Credential button ---
   app.querySelector("#wizCreateCredBtn").addEventListener("click", () => {
@@ -229,11 +273,153 @@ function renderForm(app, tenantId, projectId, readiness, onComplete) {
 
   // --- Submit ---
   app.querySelector("#wizardSubmitBtn").addEventListener("click", () => {
+    cleanupPolling(state);
     handleSubmit(app, state, onComplete);
   });
 
   // --- Initial submit button state ---
-  updateSubmitButton(app);
+  updateSubmitButton(app, state);
+}
+
+// --- Enrollment Section ---
+
+function renderEnrollmentPrompt(app, state) {
+  const statusEl = app.querySelector("#enrollmentStatus");
+  const actionsEl = app.querySelector("#enrollmentActions");
+  statusEl.innerHTML = `<span style="color:var(--text-muted, #888)">No nodes enrolled</span>`;
+  actionsEl.innerHTML = `<div class="repo-form-actions"><button class="primary" id="wizGenTokenBtn">Generate enrollment token</button></div>`;
+  app.querySelector("#wizGenTokenBtn").addEventListener("click", () => {
+    handleGenerateToken(app, state);
+  });
+}
+
+function renderStaleNodes(app, state, staleNodes) {
+  const statusEl = app.querySelector("#enrollmentStatus");
+  const actionsEl = app.querySelector("#enrollmentActions");
+  const nodeList = staleNodes.map((n) =>
+    `<span class="badge badge-stale">${escapeHtml(n.hostname)} \u2014 STALE</span>`
+  ).join(" ");
+  statusEl.innerHTML = `${nodeList}<div style="margin-top:.25rem;color:var(--text-muted, #888);font-size:.85em">Waiting for node to reconnect\u2026</div>`;
+  actionsEl.innerHTML = `<div class="repo-form-actions"><button class="primary" id="wizGenTokenBtn">Generate new token</button></div>`;
+  app.querySelector("#wizGenTokenBtn").addEventListener("click", () => {
+    handleGenerateToken(app, state);
+  });
+}
+
+function onNodeDetected(app, state, activeNodes) {
+  cleanupPolling(state);
+  state.enrollmentComplete = true;
+
+  const statusEl = app.querySelector("#enrollmentStatus");
+  const tokenResult = app.querySelector("#wizTokenResult");
+  const actionsEl = app.querySelector("#enrollmentActions");
+  const enrollSection = app.querySelector("#enrollmentSection");
+
+  if (statusEl) {
+    const node = activeNodes[0] || {};
+    statusEl.innerHTML = `<span class="badge badge-active">${escapeHtml(node.hostname || "Node")}</span> <span class="enroll-complete" style="color:var(--success-color, #4a4)">&#10003; Enrolled</span>`;
+  }
+  if (tokenResult) tokenResult.classList.add("hidden");
+  if (actionsEl) actionsEl.innerHTML = "";
+
+  // Reveal role and provider sections
+  const roleSection = app.querySelector("#roleSection");
+  const providerSection = app.querySelector("#providerSection");
+  if (roleSection) roleSection.classList.remove("hidden");
+
+  updateSubmitButton(app, state);
+
+  // Trigger provider dropdown population if role section just became visible
+  if (providerSection && roleSection && !roleSection.classList.contains("hidden")) {
+    updateProviderDropdown(app, state);
+  }
+}
+
+async function handleGenerateToken(app, state) {
+  const errorEl = app.querySelector("#enrollmentError");
+  const tokenResult = app.querySelector("#wizTokenResult");
+  const btn = app.querySelector("#wizGenTokenBtn");
+  if (errorEl) errorEl.textContent = "";
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Generating\u2026";
+  }
+
+  try {
+    const result = await createProjectEnrollmentToken(state.projectId);
+    const grpcPort = 9090;
+    const controlPlaneUrl = `http://${window.location.hostname}:${grpcPort}`;
+    const enrollCommand = `orthanc-agent enroll --control-plane-url ${controlPlaneUrl} --token ${result.tokenSecret} --credential-dir ~/.orthanc/credentials`;
+
+    if (tokenResult) {
+      tokenResult.classList.remove("hidden");
+      tokenResult.innerHTML = `
+        <div style="background:#1a2332;border:1px solid #2d4a6f;border-radius:6px;padding:.75rem">
+          <div style="color:#f0c040;font-size:.85em;margin-bottom:.5rem">This token secret will only be shown once. Copy it now.</div>
+          <div style="margin-bottom:.5rem">
+            <label style="font-size:.8em;color:#94a3b8">Token Secret</label>
+            <code style="display:block;word-break:break-all;padding:.25rem .5rem;background:#0f1923;border:1px solid #2d4a6f;border-radius:4px;font-size:.85em;color:#e2e8f0" id="wizTokenSecret">${escapeHtml(result.tokenSecret)}</code>
+          </div>
+          <div>
+            <label style="font-size:.8em;color:#94a3b8">Enrollment Command</label>
+            <div style="display:flex;align-items:center;gap:.5rem">
+              <code style="flex:1;word-break:break-all;padding:.25rem .5rem;background:#0f1923;border:1px solid #2d4a6f;border-radius:4px;font-size:.85em;color:#e2e8f0" id="wizEnrollCommand">${escapeHtml(enrollCommand)}</code>
+              <button class="small" id="wizCopyCommandBtn">Copy</button>
+            </div>
+          </div>
+        </div>
+        <div id="wizPollingIndicator" style="margin-top:.75rem;color:var(--text-muted, #888);font-size:.85em">Waiting for node enrollment\u2026</div>
+      `;
+
+      // Wire copy button
+      const copyBtn = app.querySelector("#wizCopyCommandBtn");
+      if (copyBtn) {
+        copyBtn.addEventListener("click", () => {
+          navigator.clipboard.writeText(enrollCommand).then(() => {
+            copyBtn.textContent = "Copied!";
+            setTimeout(() => { copyBtn.textContent = "Copy"; }, 2000);
+          }).catch(() => {
+            copyBtn.textContent = "Failed";
+            setTimeout(() => { copyBtn.textContent = "Copy"; }, 2000);
+          });
+        });
+      }
+    }
+
+    // Start polling for enrolled nodes
+    startEnrollmentPolling(app, state);
+  } catch (err) {
+    if (errorEl) errorEl.textContent = err.message || "Failed to generate enrollment token";
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Generate enrollment token";
+    }
+  }
+}
+
+function startEnrollmentPolling(app, state) {
+  cleanupPolling(state);
+  state.pollIntervalId = setInterval(async () => {
+    try {
+      const nodes = await listEnrolledNodes(state.projectId);
+      const active = nodes.filter((n) => n.status === "ACTIVE");
+      if (active.length > 0) {
+        state.nodes = nodes;
+        onNodeDetected(app, state, active);
+      }
+    } catch (_) {
+      // Silently continue polling on transient errors
+    }
+  }, 5000);
+}
+
+function cleanupPolling(state) {
+  if (state.pollIntervalId) {
+    clearInterval(state.pollIntervalId);
+    state.pollIntervalId = null;
+  }
 }
 
 // --- Role Dropdown Wiring ---
@@ -250,13 +436,13 @@ function wireRoleDropdown(app, state) {
     }
     // Update provider dropdown when role changes
     updateProviderDropdown(app, state);
-    updateSubmitButton(app);
+    updateSubmitButton(app, state);
   });
 
   // Track role name input for __new__ role
   const roleName = app.querySelector("#wizRoleName");
   if (roleName) {
-    roleName.addEventListener("input", () => updateSubmitButton(app));
+    roleName.addEventListener("input", () => updateSubmitButton(app, state));
   }
 
   // Show new-role fields if __new__ is already selected (e.g. no roles exist → only option)
@@ -324,7 +510,7 @@ function wireProviderDropdown(app, state) {
       newProviderFields.classList.add("hidden");
       app.querySelector("#wizModelContainer").classList.add("hidden");
     }
-    updateSubmitButton(app);
+    updateSubmitButton(app, state);
   });
 }
 
@@ -581,7 +767,7 @@ async function handleCreateProvider(app, state) {
     app.querySelector("#wizModelContainer").classList.add("hidden");
 
     // Enable submit button now that a saved provider is selected
-    updateSubmitButton(app);
+    updateSubmitButton(app, state);
   } catch (err) {
     errorEl.textContent = err.message || "Failed to create provider";
   } finally {
@@ -663,11 +849,14 @@ function collectCredentialData(app) {
 
 // --- Validation ---
 
-function updateSubmitButton(app) {
+function updateSubmitButton(app, state) {
   const roleSelect = app.querySelector("#wizRoleSelect");
   const providerSelect = app.querySelector("#wizProviderSelect");
   const btn = app.querySelector("#wizardSubmitBtn");
   if (!btn) return;
+
+  // Enrollment must be complete (ACTIVE node or test bypass)
+  const enrollOk = state?.enrollmentComplete || !!app.querySelector(".enroll-complete");
 
   // Role must be selected (existing) or __new__ with a non-empty name
   let roleOk = false;
@@ -681,7 +870,7 @@ function updateSubmitButton(app) {
   // Provider must be an existing (saved) provider — not placeholder, not __new__
   const providerOk = providerSelect.value && providerSelect.value !== "" && providerSelect.value !== "__new__";
 
-  btn.disabled = !(roleOk && providerOk);
+  btn.disabled = !(enrollOk && roleOk && providerOk);
 }
 
 function validateForm(app) {
