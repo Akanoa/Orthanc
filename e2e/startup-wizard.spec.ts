@@ -146,6 +146,30 @@ async function resetStartupState(page: Page, projectId: string) {
   );
 }
 
+async function createEnrollmentTokenViaApi(
+  request: any,
+  cookie: string,
+  projectId: string,
+): Promise<{ tokenId: string; tokenSecret: string }> {
+  const res = await request.post(
+    `/api/v1/projects/${projectId}/enrollment-tokens`,
+    {
+      headers: { Cookie: `session=${cookie}` },
+      data: {},
+    },
+  );
+  expect(res.status()).toBe(201);
+  const body = await res.json();
+  return { tokenId: body.id, tokenSecret: body.tokenSecret };
+}
+
+/** Bypass the enrollment gate for tests that focus on role/provider steps. */
+async function bypassEnrollmentGate(page: Page) {
+  await page.evaluate(() => {
+    (window as any).__orthanc_test.skipEnrollmentCheck = true;
+  });
+}
+
 // ===========================================================================
 // Startup Wizard Tests — Sequential Role → Provider → Model Flow
 // ===========================================================================
@@ -193,6 +217,7 @@ test.describe("Startup Wizard", () => {
       });
 
       await test.step("Form shows role and provider dropdowns", async () => {
+        await bypassEnrollmentGate(page);
         await page.locator("#startProjectBtn").click();
         await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
         await expect(page.locator("#wizRoleSelect")).toBeVisible();
@@ -261,6 +286,7 @@ test.describe("Startup Wizard", () => {
       await resetStartupState(page, projectId);
       await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
       await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
+      await bypassEnrollmentGate(page);
       await page.locator("#startProjectBtn").click();
       await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
 
@@ -317,6 +343,7 @@ test.describe("Startup Wizard", () => {
       await resetStartupState(page, projectId);
       await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
       await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
+      await bypassEnrollmentGate(page);
       await page.locator("#startProjectBtn").click();
       await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
 
@@ -383,6 +410,7 @@ test.describe("Startup Wizard", () => {
       await resetStartupState(page, projectId);
       await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
       await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
+      await bypassEnrollmentGate(page);
       await page.locator("#startProjectBtn").click();
       await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
 
@@ -457,6 +485,7 @@ test.describe("Startup Wizard", () => {
       await resetStartupState(page, projectId);
       await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
       await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
+      await bypassEnrollmentGate(page);
       await page.locator("#startProjectBtn").click();
       await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
 
@@ -551,6 +580,7 @@ test.describe("Startup Wizard", () => {
       await resetStartupState(page, projectId);
       await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
       await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
+      await bypassEnrollmentGate(page);
       await page.locator("#startProjectBtn").click();
       await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
 
@@ -679,6 +709,7 @@ test.describe("Startup Wizard", () => {
       await resetStartupState(page, projectId);
       await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
       await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
+      await bypassEnrollmentGate(page);
       await page.locator("#startProjectBtn").click();
       await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
 
@@ -716,6 +747,165 @@ test.describe("Startup Wizard", () => {
         await expect(page.locator("#wizardSubmitBtn")).toBeEnabled();
         await page.locator("#wizardSubmitBtn").click();
         await expect(page.locator(".chat-container")).toBeVisible({ timeout: 10_000 });
+      });
+    } finally {
+      await cleanup(cdpSession, authenticatorId);
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // 10. Enrollment: shows enrollment section with generate token button
+  // -------------------------------------------------------------------------
+  test("Enrollment — shows enrollment section with generate token button when no nodes exist", async ({
+    page,
+    request,
+  }) => {
+    const healthRes = await request.get("/health");
+    expect(healthRes.ok()).toBeTruthy();
+
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+
+    try {
+      const cookie = await getSessionCookie(page);
+      expect(cookie).toBeTruthy();
+
+      const tenantId = await createTenantViaApi(request, cookie!, "WizEnrollOrg");
+      const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizEnrollProject");
+
+      await resetStartupState(page, projectId);
+      await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
+      await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
+
+      // Do NOT bypass enrollment — this test verifies enrollment UI
+      await page.locator("#startProjectBtn").click();
+      await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
+
+      await test.step("Enrollment section visible with generate token button", async () => {
+        await expect(page.locator("#enrollmentSection")).toBeVisible();
+        await expect(page.locator("#wizGenTokenBtn")).toBeVisible();
+        await expect(page.locator("#enrollmentStatus")).toContainText("No nodes enrolled");
+      });
+
+      await test.step("Role and provider sections are hidden", async () => {
+        await expect(page.locator("#roleSection")).toBeHidden();
+        await expect(page.locator("#providerSection")).toBeHidden();
+      });
+
+      await test.step("Submit button is disabled", async () => {
+        await expect(page.locator("#wizardSubmitBtn")).toBeDisabled();
+      });
+    } finally {
+      await cleanup(cdpSession, authenticatorId);
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // 11. Enrollment: generates token and displays command with copy button
+  // -------------------------------------------------------------------------
+  test("Enrollment — generates token and displays enrollment command", async ({
+    page,
+    request,
+  }) => {
+    const healthRes = await request.get("/health");
+    expect(healthRes.ok()).toBeTruthy();
+
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+
+    try {
+      const cookie = await getSessionCookie(page);
+      expect(cookie).toBeTruthy();
+
+      const tenantId = await createTenantViaApi(request, cookie!, "WizTokenOrg");
+      const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizTokenProject");
+
+      await resetStartupState(page, projectId);
+      await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
+      await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
+
+      // Do NOT bypass enrollment
+      await page.locator("#startProjectBtn").click();
+      await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
+
+      await test.step("Click generate token", async () => {
+        await page.locator("#wizGenTokenBtn").click();
+        // Wait for token result to appear
+        await expect(page.locator("#wizTokenResult")).toBeVisible({ timeout: 10_000 });
+      });
+
+      await test.step("Token secret and enrollment command displayed", async () => {
+        await expect(page.locator("#wizTokenSecret")).toBeVisible();
+        const tokenSecret = await page.locator("#wizTokenSecret").textContent();
+        expect(tokenSecret).toBeTruthy();
+        expect(tokenSecret!.length).toBeGreaterThan(0);
+
+        const enrollCommand = await page.locator("#wizEnrollCommand").textContent();
+        expect(enrollCommand).toContain("orthanc-agent enroll");
+        expect(enrollCommand).toContain("--token");
+        expect(enrollCommand).toContain("--control-plane-url");
+      });
+
+      await test.step("Copy button and waiting indicator visible", async () => {
+        await expect(page.locator("#wizCopyCommandBtn")).toBeVisible();
+        await expect(page.locator("#wizPollingIndicator")).toBeVisible();
+        await expect(page.locator("#wizPollingIndicator")).toContainText("Waiting for node enrollment");
+      });
+
+      await test.step("Submit button still disabled (no enrolled node)", async () => {
+        await expect(page.locator("#wizardSubmitBtn")).toBeDisabled();
+      });
+    } finally {
+      await cleanup(cdpSession, authenticatorId);
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // 12. Enrollment: submit disabled without enrolled nodes despite valid role/provider
+  // -------------------------------------------------------------------------
+  test("Enrollment gate — submit disabled without enrolled nodes even with seeded role and provider", async ({
+    page,
+    request,
+  }) => {
+    const healthRes = await request.get("/health");
+    expect(healthRes.ok()).toBeTruthy();
+
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+
+    try {
+      const cookie = await getSessionCookie(page);
+      expect(cookie).toBeTruthy();
+
+      const tenantId = await createTenantViaApi(request, cookie!, "WizGateOrg");
+      const projectId = await createProjectViaApi(request, cookie!, tenantId, "WizGateProject");
+
+      // Seed: role + credential + provider (but NO nodes)
+      const role = await findRoleByLabel(request, cookie!, projectId, "Analyst");
+      const cred = await createCredentialViaApi(request, cookie!, projectId, {
+        label: "gate-cred",
+        provider_type: "ollama",
+        endpoint_url: "http://localhost:11434",
+      });
+      await createProviderViaApi(request, cookie!, projectId, {
+        label: "gate-provider",
+        credential_id: cred.id,
+        role_ids: [role.id],
+      });
+
+      await resetStartupState(page, projectId);
+      await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
+      await expect(page.locator(".startup-cta")).toBeVisible({ timeout: 10_000 });
+
+      // Do NOT bypass enrollment — verify the gate works
+      await page.locator("#startProjectBtn").click();
+      await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
+
+      await test.step("Enrollment section shown, role/provider hidden", async () => {
+        await expect(page.locator("#enrollmentSection")).toBeVisible();
+        await expect(page.locator("#roleSection")).toBeHidden();
+        await expect(page.locator("#providerSection")).toBeHidden();
+      });
+
+      await test.step("Submit button disabled despite valid role/provider data existing", async () => {
+        await expect(page.locator("#wizardSubmitBtn")).toBeDisabled();
       });
     } finally {
       await cleanup(cdpSession, authenticatorId);

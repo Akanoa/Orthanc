@@ -29,6 +29,14 @@ Auto-generated from all feature plans. Last updated: 2026-02-11
 - PostgreSQL (new migration V022), Flyway (055-agent-roles)
 - PostgreSQL (new Flyway migration V023 for spawn permissions table) (056-seed-project-roles)
 - PostgreSQL (new `platform_permissions` table, new `project_agent_role_permissions` join table, Flyway V024) (057-role-permissions)
+- Rust stable (node-agent only — no control-plane changes) + tokio 1.x (async runtime, signals, channels), tonic 0.14 (gRPC), clap 4 (CLI) (058-enroll-credential-reload)
+- Filesystem (`~/.orthanc/credentials/` directory tree, PID file) (058-enroll-credential-reload)
+- Vanilla JavaScript ES2020+ (matching existing frontend), CSS3 + marked 17.x (markdown rendering, ESM), DOMPurify 3.x (XSS sanitization, ESM), Prism.js 1.29+ (syntax highlighting, CDN autoloader) (059-agent-chat-ui)
+- In-memory mock store (client-side); localStorage for UI state persistence (059-agent-chat-ui)
+- Vanilla JavaScript ES2020+ (frontend), TypeScript (e2e tests) + None new — uses existing marked 17.x, DOMPurify 3.x; Playwright 1.x (e2e) (060-project-startup-wizard)
+- localStorage (CTA visibility state); PostgreSQL via existing API (entity persistence) (060-project-startup-wizard)
+- Vanilla JavaScript ES2020+ (frontend), TypeScript (e2e tests) + None new — uses existing `api.js` functions (`createProjectEnrollmentToken`, `listEnrolledNodes`) (061-wizard-node-enrollment)
+- localStorage (existing wizard state flag); PostgreSQL via existing APIs (no schema changes) (061-wizard-node-enrollment)
 
 - Scala 3.5+/JVM 21 (control plane) + Rust stable (node agent) + sysinfo crate (RAM detection), Flyway V015 (NUMERIC CPU columns), pekko-grpc 1.1.1 (039-enrollment-resource-quota)
 - PostgreSQL (ALTER COLUMN INTEGER → NUMERIC(10,2) on enrollment_tokens.requested_cpu_cores, node_registrations.reserved_cpu_cores) (039-enrollment-resource-quota)
@@ -54,9 +62,9 @@ cargo test; cargo clippy
 Rust (stable) for node agents (ADR-0002); Scala 3.5+/JVM 21 for control-plane side (ADR-0002): Follow standard conventions
 
 ## Recent Changes
-- 057-role-permissions: Added Scala 3.5+ / JVM 21 (control plane), vanilla JavaScript ES2020+ (frontend) + Pekko HTTP 1.1.0, Tapir 1.11.11, Circe (JSON), ScalikeJDBC 4.3.2
-- 056-seed-project-roles: Added Scala 3.5+ / JVM 21 (control plane), vanilla JavaScript ES2020+ (frontend) + Pekko HTTP 1.1.0, Tapir 1.11.11, Circe (JSON), ScalikeJDBC 4.3.2
-- 055-agent-roles: Added Scala 3.5+ / JVM 21 (control plane), vanilla JavaScript ES2020+ (frontend) + Pekko HTTP 1.1.0, Tapir 1.11.11, Circe (JSON), ScalikeJDBC 4.3.2
+- 061-wizard-node-enrollment: Added Vanilla JavaScript ES2020+ (frontend), TypeScript (e2e tests) + None new — uses existing `api.js` functions (`createProjectEnrollmentToken`, `listEnrolledNodes`)
+- 060-project-startup-wizard: Added Vanilla JavaScript ES2020+ (frontend), TypeScript (e2e tests) + None new — uses existing marked 17.x, DOMPurify 3.x; Playwright 1.x (e2e)
+- 059-agent-chat-ui: Added Vanilla JavaScript ES2020+ (matching existing frontend), CSS3 + marked 17.x (markdown rendering, ESM), DOMPurify 3.x (XSS sanitization, ESM), Prism.js 1.29+ (syntax highlighting, CDN autoloader)
 
 
 
