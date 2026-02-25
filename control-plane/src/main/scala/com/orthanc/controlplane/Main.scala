@@ -9,6 +9,7 @@ import org.apache.pekko.http.scaladsl.model.{
   HttpResponse,
   StatusCodes
 }
+import org.apache.pekko.http.scaladsl.settings.ServerSettings
 import org.apache.pekko.http.scaladsl.server.{Directives, Route}
 import Directives.*
 import com.orthanc.controlplane.api.{
@@ -40,6 +41,7 @@ import com.orthanc.controlplane.auth.{
   WebAuthnService
 }
 import com.orthanc.controlplane.grpc.{
+  ChatExecutionServiceImpl,
   GrpcRoutes,
   GrpcSessionInterceptor,
   HeartbeatServiceImpl,
@@ -72,6 +74,7 @@ import com.orthanc.controlplane.service.{
   AiModelQuery,
   AiProviderService,
   CertificateService,
+  ChatNodeManager,
   ChatService,
   ChatStreamManager,
   EncryptionService,
@@ -87,6 +90,7 @@ import com.orthanc.controlplane.service.{
 import com.orthanc.controlplane.actor.StalenessSweepActor
 import com.orthanc.controlplane.config.AppConfig
 import com.orthanc.controlplane.model.HealthStatus
+import org.apache.pekko.http.scaladsl.model.sse.ServerSentEvent
 import com.typesafe.scalalogging.LazyLogging
 import org.apache.pekko.cluster.typed.{ClusterSingleton, SingletonActor}
 import org.flywaydb.core.Flyway
@@ -272,6 +276,7 @@ object Main extends LazyLogging:
     val conversationRepository = ConversationRepository()
     val conversationMessageRepository = ConversationMessageRepository()
     val chatStreamManager = ChatStreamManager()
+    val chatNodeManager = ChatNodeManager()
     val testMode = sys.props.getOrElse("orthanc.test.mockAi", "false").toBoolean
     val aiChatService = AiChatService(encryptionService, testMode)
     val chatService = ChatService(
@@ -279,9 +284,11 @@ object Main extends LazyLogging:
       conversationMessageRepository,
       aiChatService,
       chatStreamManager,
+      chatNodeManager,
       aiProviderRepository,
       agentRoleRepository,
-      nodeRegistrationRepository
+      nodeRegistrationRepository,
+      encryptionService
     )
 
     // Staleness sweep (Cluster Singleton — exactly one instance across all nodes)
@@ -307,8 +314,29 @@ object Main extends LazyLogging:
       grpcSessionInterceptor
     )
     val heartbeatGrpcImpl = HeartbeatServiceImpl(heartbeatService)
+    val chatGrpcImpl = ChatExecutionServiceImpl(
+      chatNodeManager,
+      chatStreamManager,
+      conversationMessageRepository,
+      chatService.activeConversations
+    )
+
+    // Configure timeout callback: when a chat task receives no tokens for 60s,
+    // publish an error to the user and release the concurrency guard
+    chatNodeManager.onTaskTimeout { task =>
+      val errorJson = io.circe.Json
+        .obj(
+          "error" -> io.circe.Json.fromString("AI provider timed out — no response received"),
+          "retryable" -> io.circe.Json.fromBoolean(true)
+        )
+        .noSpaces
+      val sseEvent = ServerSentEvent(data = errorJson, eventType = Some("chat_error"))
+      chatStreamManager.publish(task.projectId, task.roleId, sseEvent)
+      chatService.activeConversations.remove(task.conversationId)
+    }
+    chatNodeManager.startTimeoutSweep()
     val grpcNativeHandler =
-      GrpcRoutes.nativeHandler(enrollmentGrpcImpl, heartbeatGrpcImpl)
+      GrpcRoutes.nativeHandler(enrollmentGrpcImpl, heartbeatGrpcImpl, chatGrpcImpl)
     val enrollmentHandler = GrpcRoutes.enrollmentHandler(enrollmentGrpcImpl)
 
     // Endpoints
@@ -433,8 +461,14 @@ object Main extends LazyLogging:
       engine
     })
 
+    // Disable idle-timeout for gRPC: long-lived bidirectional streams (chat channel)
+    // sit idle between user messages and must not be killed by pekko-http's default 60s timeout.
+    val grpcServerSettings = ServerSettings(system.classicSystem)
+      .mapTimeouts(_.withIdleTimeout(scala.concurrent.duration.Duration.Inf))
+
     Http()
       .newServerAt(config.grpc.host, config.grpc.port)
+      .withSettings(grpcServerSettings)
       .enableHttps(httpsContext)
       .bind(grpcNativeHandler)
       .onComplete {
@@ -460,6 +494,7 @@ object Main extends LazyLogging:
     ) { () =>
       logger.info("Shutting down Orthanc control-plane...")
       healthStatus.set(HealthStatus.ShuttingDown)
+      chatNodeManager.stopTimeoutSweep()
       Future.successful(org.apache.pekko.Done)
     }
 
