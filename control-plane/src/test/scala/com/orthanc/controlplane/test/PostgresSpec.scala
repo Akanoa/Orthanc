@@ -84,7 +84,8 @@ trait PostgresSpec
           """TRUNCATE audit_entries, invitations, projects,
              tenant_memberships, tenants, credentials, accounts,
              node_credentials, node_registrations, enrollment_tokens,
-             project_repositories, project_ai_providers, system_settings
+             project_repositories, project_ai_providers, system_settings,
+             conversation_messages, project_conversations
              CASCADE"""
         )
         .execute

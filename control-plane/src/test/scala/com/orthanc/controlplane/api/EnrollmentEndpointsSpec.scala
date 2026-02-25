@@ -47,7 +47,8 @@ class EnrollmentEndpointsSpec
       SQL(
         """TRUNCATE audit_entries, invitations, projects,
            tenant_memberships, tenants, credentials, accounts,
-           node_credentials, node_registrations, enrollment_tokens
+           node_credentials, node_registrations, enrollment_tokens,
+           conversation_messages, project_conversations
            CASCADE"""
       ).execute.apply()
     }

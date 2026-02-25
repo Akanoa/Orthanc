@@ -1,10 +1,17 @@
 package com.orthanc.controlplane.repository
 
-import com.orthanc.controlplane.model.{AiProviderEntity, AiProviderWithCredential}
+import com.orthanc.controlplane.model.{AiCredentialEntity, AiProviderEntity, AiProviderWithCredential}
 import scalikejdbc.*
 
 import java.time.Instant
 import java.util.UUID
+
+/** Provider + credential with encrypted API key for chat use. */
+final case class AiProviderWithCredentialAndKey(
+    provider: AiProviderEntity,
+    credential: AiCredentialEntity,
+    encryptedApiKey: Option[Array[Byte]]
+)
 
 class AiProviderRepository:
 
@@ -104,6 +111,40 @@ class AiProviderRepository:
     sql"""DELETE FROM project_ai_providers WHERE id = ${id.toString}::uuid"""
       .update
       .apply()
+
+  /** Find the first provider linked to a role, with full credential data including encrypted API key. */
+  def findByRoleId(projectId: UUID, roleId: UUID)(implicit session: DBSession): Option[AiProviderWithCredentialAndKey] =
+    sql"""SELECT p.id, p.project_id, p.label, p.credential_id, p.default_model,
+                 p.updated_by, p.created_at, p.updated_at,
+                 c.id AS cred_id, c.project_id AS cred_project_id, c.label AS credential_label,
+                 c.provider_type, c.endpoint_url, c.encrypted_api_key,
+                 c.updated_by AS cred_updated_by, c.created_at AS cred_created_at, c.updated_at AS cred_updated_at
+          FROM project_ai_providers p
+          JOIN project_ai_provider_roles pr ON pr.provider_id = p.id
+          JOIN project_ai_credentials c ON p.credential_id = c.id
+          WHERE pr.role_id = ${roleId.toString}::uuid
+            AND p.project_id = ${projectId.toString}::uuid
+          ORDER BY p.created_at
+          LIMIT 1"""
+      .map(toProviderWithCredentialAndKey)
+      .single
+      .apply()
+
+  private def toProviderWithCredentialAndKey(rs: WrappedResultSet): AiProviderWithCredentialAndKey =
+    AiProviderWithCredentialAndKey(
+      provider = toEntity(rs),
+      credential = AiCredentialEntity(
+        id = UUID.fromString(rs.string("cred_id")),
+        projectId = UUID.fromString(rs.string("cred_project_id")),
+        label = rs.string("credential_label"),
+        providerType = rs.string("provider_type"),
+        endpointUrl = rs.string("endpoint_url"),
+        updatedBy = UUID.fromString(rs.string("cred_updated_by")),
+        createdAt = rs.timestampOpt("cred_created_at").map(_.toInstant).getOrElse(Instant.now()),
+        updatedAt = rs.timestampOpt("cred_updated_at").map(_.toInstant).getOrElse(Instant.now())
+      ),
+      encryptedApiKey = rs.bytesOpt("encrypted_api_key")
+    )
 
   private def toEntity(rs: WrappedResultSet): AiProviderEntity =
     AiProviderEntity(

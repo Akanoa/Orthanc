@@ -64,6 +64,9 @@ object AuthEndpointSecurity:
           oneOfVariantValueMatcher(StatusCode.Conflict, jsonBody[ErrorResponse]) {
             case ErrorResponse(409, _, _) => true
           },
+          oneOfVariantValueMatcher(StatusCode.ServiceUnavailable, jsonBody[ErrorResponse]) {
+            case ErrorResponse(503, _, _) => true
+          },
           oneOfVariantValueMatcher(StatusCode.InternalServerError, jsonBody[ErrorResponse]) {
             case ErrorResponse(500, _, _) => true
           },
