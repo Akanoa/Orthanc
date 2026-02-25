@@ -61,10 +61,7 @@ pub fn escape_json(s: &str) -> String {
 
 /// Format conversation messages as a JSON array string for providers that use
 /// the OpenAI-style `messages` format (OpenAI, Ollama, Azure, OpenAI-compatible).
-pub fn format_openai_messages(
-    system_prompt: &str,
-    messages: &[(String, String)],
-) -> String {
+pub fn format_openai_messages(system_prompt: &str, messages: &[(String, String)]) -> String {
     let mut parts = Vec::new();
     if !system_prompt.is_empty() {
         parts.push(format!(

@@ -33,8 +33,14 @@ mod anthropic {
         let adapter = AnthropicAdapter;
         let headers = adapter.build_auth_headers("sk-test-key");
         assert_eq!(headers.len(), 2);
-        assert_eq!(headers[0], ("x-api-key".to_string(), "sk-test-key".to_string()));
-        assert_eq!(headers[1], ("anthropic-version".to_string(), "2023-06-01".to_string()));
+        assert_eq!(
+            headers[0],
+            ("x-api-key".to_string(), "sk-test-key".to_string())
+        );
+        assert_eq!(
+            headers[1],
+            ("anthropic-version".to_string(), "2023-06-01".to_string())
+        );
     }
 
     #[test]
@@ -57,7 +63,10 @@ mod anthropic {
             adapter.parse_token_from_line(r#"data: {"delta":{"text":"Hello"}}"#),
             Some("Hello".to_string())
         );
-        assert_eq!(adapter.parse_token_from_line("event: content_block_start"), None);
+        assert_eq!(
+            adapter.parse_token_from_line("event: content_block_start"),
+            None
+        );
         assert_eq!(adapter.parse_token_from_line(""), None);
     }
 
@@ -92,7 +101,10 @@ mod openai {
         assert_eq!(headers.len(), 1);
         assert_eq!(
             headers[0],
-            ("Authorization".to_string(), "Bearer sk-openai-key".to_string())
+            (
+                "Authorization".to_string(),
+                "Bearer sk-openai-key".to_string()
+            )
         );
     }
 
@@ -112,9 +124,7 @@ mod openai {
     fn token_parsing() {
         let adapter = OpenAiAdapter;
         assert_eq!(
-            adapter.parse_token_from_line(
-                r#"data: {"choices":[{"delta":{"content":"world"}}]}"#
-            ),
+            adapter.parse_token_from_line(r#"data: {"choices":[{"delta":{"content":"world"}}]}"#),
             Some("world".to_string())
         );
         assert_eq!(adapter.parse_token_from_line("data: [DONE]"), None);
@@ -149,7 +159,10 @@ mod gemini {
         let adapter = GeminiAdapter;
         let headers = adapter.build_auth_headers("AIza-key");
         assert_eq!(headers.len(), 1);
-        assert_eq!(headers[0], ("x-goog-api-key".to_string(), "AIza-key".to_string()));
+        assert_eq!(
+            headers[0],
+            ("x-goog-api-key".to_string(), "AIza-key".to_string())
+        );
     }
 
     #[test]
@@ -184,9 +197,7 @@ mod gemini {
         assert!(adapter.is_done(
             r#"data: {"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"done"}]}}]}"#
         ));
-        assert!(!adapter.is_done(
-            r#"data: {"candidates":[{"content":{"parts":[{"text":"hi"}]}}]}"#
-        ));
+        assert!(!adapter.is_done(r#"data: {"candidates":[{"content":{"parts":[{"text":"hi"}]}}]}"#));
     }
 }
 
@@ -262,7 +273,10 @@ mod azure {
         let adapter = AzureOpenAiAdapter;
         let headers = adapter.build_auth_headers("azure-key-123");
         assert_eq!(headers.len(), 1);
-        assert_eq!(headers[0], ("api-key".to_string(), "azure-key-123".to_string()));
+        assert_eq!(
+            headers[0],
+            ("api-key".to_string(), "azure-key-123".to_string())
+        );
     }
 
     #[test]
@@ -278,9 +292,7 @@ mod azure {
     fn token_parsing_same_as_openai() {
         let adapter = AzureOpenAiAdapter;
         assert_eq!(
-            adapter.parse_token_from_line(
-                r#"data: {"choices":[{"delta":{"content":"ok"}}]}"#
-            ),
+            adapter.parse_token_from_line(r#"data: {"choices":[{"delta":{"content":"ok"}}]}"#),
             Some("ok".to_string())
         );
         assert_eq!(adapter.parse_token_from_line("data: [DONE]"), None);
@@ -312,9 +324,7 @@ mod openai_compat {
         assert_eq!(headers[0].0, "Authorization");
         // Parsing
         assert_eq!(
-            adapter.parse_token_from_line(
-                r#"data: {"choices":[{"delta":{"content":"yes"}}]}"#
-            ),
+            adapter.parse_token_from_line(r#"data: {"choices":[{"delta":{"content":"yes"}}]}"#),
             Some("yes".to_string())
         );
         // Done

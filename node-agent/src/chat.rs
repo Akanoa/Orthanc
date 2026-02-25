@@ -10,8 +10,8 @@ use crate::credential::ProjectCredential;
 use crate::heartbeat::backoff_duration;
 use crate::proto::uruk::{
     chat_execution_service_client::ChatExecutionServiceClient, control_plane_chat_event,
-    node_chat_event, ChatComplete, ChatError, ChatToken, ChatTaskAssignment,
-    ControlPlaneChatEvent, NodeChatEvent, NodeReady,
+    node_chat_event, ChatComplete, ChatError, ChatTaskAssignment, ChatToken, ControlPlaneChatEvent,
+    NodeChatEvent, NodeReady,
 };
 use crate::shutdown::ShutdownSignal;
 
@@ -38,8 +38,7 @@ pub async fn chat_channel_loop(
             break;
         }
 
-        let channel = match connection::create_mtls_channel(&credential, &control_plane_url).await
-        {
+        let channel = match connection::create_mtls_channel(&credential, &control_plane_url).await {
             Ok(ch) => ch,
             Err(e) => {
                 retry_count += 1;
@@ -208,10 +207,7 @@ async fn execute_chat_task(assignment: ChatTaskAssignment, tx: mpsc::Sender<Node
             send_error(
                 &tx,
                 &task_id,
-                &format!(
-                    "Unsupported AI provider type: {}",
-                    assignment.provider_type
-                ),
+                &format!("Unsupported AI provider type: {}", assignment.provider_type),
                 false,
             )
             .await;
@@ -226,8 +222,7 @@ async fn execute_chat_task(assignment: ChatTaskAssignment, tx: mpsc::Sender<Node
         .iter()
         .map(|m| (m.role.clone(), m.content.clone()))
         .collect();
-    let body =
-        adapter.build_request_body(&assignment.model, &assignment.system_prompt, &messages);
+    let body = adapter.build_request_body(&assignment.model, &assignment.system_prompt, &messages);
 
     // Build HTTP request
     let client = match reqwest::Client::builder()
@@ -276,9 +271,7 @@ async fn execute_chat_task(assignment: ChatTaskAssignment, tx: mpsc::Sender<Node
     let status = response.status();
     if !status.is_success() {
         let msg = match status.as_u16() {
-            401 | 403 => {
-                "AI provider authentication failed — check your API key".to_string()
-            }
+            401 | 403 => "AI provider authentication failed — check your API key".to_string(),
             429 => "AI provider rate limit exceeded — please wait and try again".to_string(),
             code => format!("AI provider returned an error (HTTP {})", code),
         };
@@ -367,9 +360,7 @@ async fn stream_response(
                 let _ = tx
                     .send(NodeChatEvent {
                         task_id: task_id.to_string(),
-                        event: Some(node_chat_event::Event::Token(ChatToken {
-                            token,
-                        })),
+                        event: Some(node_chat_event::Event::Token(ChatToken { token })),
                     })
                     .await;
             }
