@@ -116,6 +116,7 @@ export async function renderNodes(app, params) {
                   <option value="anthropic">Anthropic</option>
                   <option value="azure_openai">Azure OpenAI</option>
                   <option value="gemini">Gemini</option>
+                  <option value="openai_compatible">OpenAI Compatible</option>
                 </select>
                 <div></div>
               </div>
@@ -213,6 +214,7 @@ export async function renderNodes(app, params) {
                     <option value="anthropic">Anthropic</option>
                     <option value="azure_openai">Azure OpenAI</option>
                     <option value="gemini">Gemini</option>
+                    <option value="openai_compatible">OpenAI Compatible</option>
                   </select>
                   <div></div>
                 </div>
@@ -904,6 +906,7 @@ const AI_PROVIDER_CONFIG = {
   anthropic: { showUrl: false, urlPlaceholder: "", defaultUrl: "https://api.anthropic.com", keyLabel: "API Key", keyPlaceholder: "sk-ant-...", keyRequired: true },
   azure_openai: { showUrl: true, urlPlaceholder: "https://{resource}.openai.azure.com", defaultUrl: "", keyLabel: "API Key", keyPlaceholder: "Your Azure API key", keyRequired: true },
   gemini: { showUrl: false, urlPlaceholder: "", defaultUrl: "https://generativelanguage.googleapis.com", keyLabel: "API Key", keyPlaceholder: "AIzaSy...", keyRequired: true },
+  openai_compatible: { showUrl: true, urlPlaceholder: "https://your-provider.example.com", defaultUrl: "", keyLabel: "API Key", keyPlaceholder: "Your API key", keyRequired: true },
 };
 
 function applyCredentialFormConfig(app, providerType, prefix = "cred") {

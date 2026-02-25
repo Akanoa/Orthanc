@@ -126,6 +126,22 @@ object OllamaAdapter extends AiChatAdapter:
       json.hcursor.downField("done").as[Boolean].getOrElse(false)
     }
 
+object OpenAiCompatibleAdapter extends AiChatAdapter:
+  def buildRequestBody(messages: List[ChatMessage], systemPrompt: String, model: String): String =
+    OpenAiAdapter.buildRequestBody(messages, systemPrompt, model)
+
+  def buildUrl(endpointUrl: String, model: String): String =
+    OpenAiAdapter.buildUrl(endpointUrl, model)
+
+  def buildAuthHeaders(apiKey: Option[String]): List[(String, String)] =
+    OpenAiAdapter.buildAuthHeaders(apiKey)
+
+  def parseTokenFromLine(line: String): Option[String] =
+    OpenAiAdapter.parseTokenFromLine(line)
+
+  def isDone(line: String): Boolean =
+    OpenAiAdapter.isDone(line)
+
 object AzureOpenAiAdapter extends AiChatAdapter:
   def buildRequestBody(messages: List[ChatMessage], systemPrompt: String, model: String): String =
     // Same body format as OpenAI
@@ -161,7 +177,8 @@ class AiChatService(
     "openai" -> OpenAiAdapter,
     "gemini" -> GeminiAdapter,
     "ollama" -> OllamaAdapter,
-    "azure_openai" -> AzureOpenAiAdapter
+    "azure_openai" -> AzureOpenAiAdapter,
+    "openai_compatible" -> OpenAiCompatibleAdapter
   )
 
   private val httpClient: HttpClient = HttpClient.newBuilder()

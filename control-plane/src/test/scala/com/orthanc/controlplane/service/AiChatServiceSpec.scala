@@ -202,6 +202,53 @@ class AiChatServiceSpec extends AnyWordSpec with Matchers:
     }
   }
 
+  // --- OpenAiCompatibleAdapter ---
+
+  "OpenAiCompatibleAdapter.buildUrl" should {
+    "append /v1/chat/completions to custom endpoint" in {
+      OpenAiCompatibleAdapter.buildUrl("https://oai.endpoints.kepler.ai.cloud.ovh.net", "Mistral-7B") shouldBe
+        "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions"
+    }
+
+    "strip trailing slash from custom endpoint" in {
+      OpenAiCompatibleAdapter.buildUrl("https://api.together.xyz/", "mistral-7b") shouldBe
+        "https://api.together.xyz/v1/chat/completions"
+    }
+  }
+
+  "OpenAiCompatibleAdapter.buildAuthHeaders" should {
+    "use Bearer token (same as OpenAI)" in {
+      val headers = OpenAiCompatibleAdapter.buildAuthHeaders(Some("custom-key"))
+      headers shouldBe List(("Authorization", "Bearer custom-key"))
+    }
+
+    "return empty list when no key" in {
+      OpenAiCompatibleAdapter.buildAuthHeaders(None) shouldBe empty
+    }
+  }
+
+  "OpenAiCompatibleAdapter.buildRequestBody" should {
+    "produce same format as OpenAI adapter" in {
+      val messages = List(ChatMessage("user", "test"))
+      val compatible = OpenAiCompatibleAdapter.buildRequestBody(messages, "sys", "model-x")
+      val openai = OpenAiAdapter.buildRequestBody(messages, "sys", "model-x")
+      compatible shouldBe openai
+    }
+  }
+
+  "OpenAiCompatibleAdapter.parseTokenFromLine" should {
+    "delegate to OpenAI adapter" in {
+      val line = """data: {"choices":[{"delta":{"content":"hello"}}]}"""
+      OpenAiCompatibleAdapter.parseTokenFromLine(line) shouldBe Some("hello")
+    }
+  }
+
+  "OpenAiCompatibleAdapter.isDone" should {
+    "detect [DONE] signal (same as OpenAI)" in {
+      OpenAiCompatibleAdapter.isDone("data: [DONE]") shouldBe true
+    }
+  }
+
   // --- AiChatService test mode ---
 
   "AiChatService in test mode" should {
