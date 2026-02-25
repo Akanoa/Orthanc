@@ -227,7 +227,7 @@ e2e:webauthn:
         - e2e/**/*
 
 # ---------------------------------------------------------------------------
-# E2E: Chat UI (Playwright — mock data layer, no backend needed)
+# E2E: Chat UI (Playwright — real backend)
 # ---------------------------------------------------------------------------
 
 e2e:chat:
