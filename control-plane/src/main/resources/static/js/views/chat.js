@@ -140,10 +140,18 @@ export function renderChat(app, params) {
     isProcessing = true;
     inputEl.disabled = true;
 
+    // Append user message optimistically so it appears before any SSE agent response
+    const optimisticMsg = {
+      sender_type: "user",
+      sender_name: "You",
+      content: content,
+      timestamp: new Date().toISOString(),
+    };
+    appendMessage(messagesEl, optimisticMsg);
+    scrollToBottom(messagesEl);
+
     try {
-      const msg = await sendMessage(projectId, currentRole, content);
-      appendMessage(messagesEl, msg);
-      scrollToBottom(messagesEl);
+      await sendMessage(projectId, currentRole, content);
     } catch (err) {
       isProcessing = false;
       inputEl.disabled = false;
