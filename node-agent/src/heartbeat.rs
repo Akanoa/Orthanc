@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::config::AgentConfig;
 use crate::connection;
 use crate::credential::{CredentialDiff, CredentialStore, ProjectCredential};
-use crate::proto::observability::{
+use crate::proto::uruk::{
     observability_service_client::ObservabilityServiceClient, DirectiveType, HeartbeatRequest,
     HeartbeatResponse,
 };
@@ -193,7 +193,7 @@ async fn heartbeat_loop(
             uruk_id: String::new(),
             task_id: String::new(),
             fencing_token: 0,
-            current_state: crate::proto::observability::UrukState::Idle.into(),
+            current_state: crate::proto::uruk::UrukState::Idle.into(),
             timestamp: Some(prost_types::Timestamp::from(std::time::SystemTime::now())),
             resource_usage: None,
             project_id: project_id.to_string(),
@@ -306,6 +306,14 @@ fn spawn_heartbeat_loop(
     let sig = signal.clone();
     let cred_dir = config.credential_dir.clone();
     let (reload_tx, reload_rx) = watch::channel(false);
+
+    // Spawn chat channel alongside heartbeat (same credentials, same shutdown signal)
+    let chat_cred = cred.clone();
+    let chat_url = url.clone();
+    let chat_sig = signal.clone();
+    tokio::spawn(crate::chat::chat_channel_loop(
+        chat_cred, chat_url, chat_sig,
+    ));
 
     join_set.spawn(heartbeat_loop(
         cred, url, interval, sig, reload_rx, cred_dir,

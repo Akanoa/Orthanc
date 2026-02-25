@@ -5,6 +5,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &[
                 "../proto/orthanc/enrollment/v1/node_enrollment.proto",
                 "../proto/orthanc/uruk/v1/uruk_observability.proto",
+                "../proto/orthanc/uruk/v1/uruk_chat.proto",
             ],
             &["../proto"],
         )?;

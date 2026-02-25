@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use orthanc_agent::heartbeat::{backoff_duration, process_directives, HeartbeatAction};
-use orthanc_agent::proto::observability::{Directive, DirectiveType, HeartbeatResponse};
+use orthanc_agent::proto::uruk::{Directive, DirectiveType, HeartbeatResponse};
 
 fn response_with_directives(directives: Vec<Directive>) -> HeartbeatResponse {
     HeartbeatResponse {

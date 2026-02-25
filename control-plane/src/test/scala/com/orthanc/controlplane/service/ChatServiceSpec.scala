@@ -26,6 +26,7 @@ class ChatServiceSpec extends PostgresSpec:
   private val encryptionService = EncryptionService(testKeyBase64)
   private val aiChatService = AiChatService(encryptionService, testMode = true)
   private val chatStreamManager = ChatStreamManager()
+  private val chatNodeManager = ChatNodeManager()
 
   private given scala.concurrent.ExecutionContext =
     scala.concurrent.ExecutionContext.global
@@ -35,9 +36,11 @@ class ChatServiceSpec extends PostgresSpec:
     messageRepository,
     aiChatService,
     chatStreamManager,
+    chatNodeManager,
     aiProviderRepository,
     agentRoleRepository,
-    nodeRegistrationRepository
+    nodeRegistrationRepository,
+    encryptionService
   )
 
   private def setupProject(): (UUID, UUID, UUID) =
