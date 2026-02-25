@@ -3,11 +3,13 @@ package com.orthanc.controlplane.service
 import com.orthanc.controlplane.model.{ConversationMessageResponse, MessageEntity, MessagesResponse}
 import com.orthanc.controlplane.repository.{
   AiProviderRepository,
+  AiProviderWithCredentialAndKey,
   AgentRoleRepository,
   ConversationMessageRepository,
   ConversationRepository,
   NodeRegistrationRepository
 }
+import com.orthanc.uruk.v1.{ChatTaskAssignment, ConversationMessage}
 import com.typesafe.scalalogging.LazyLogging
 import io.circe.Json
 import io.circe.syntax.*
@@ -22,14 +24,17 @@ class ChatService(
     messageRepository: ConversationMessageRepository,
     aiChatService: AiChatService,
     chatStreamManager: ChatStreamManager,
+    chatNodeManager: ChatNodeManager,
     aiProviderRepository: AiProviderRepository,
     agentRoleRepository: AgentRoleRepository,
-    nodeRegistrationRepository: NodeRegistrationRepository
+    nodeRegistrationRepository: NodeRegistrationRepository,
+    encryptionService: EncryptionService
 )(using ec: ExecutionContext)
     extends LazyLogging:
 
-  // Track in-flight AI calls per conversation to prevent concurrent streaming
-  private val activeConversations =
+  // Track in-flight AI calls per conversation to prevent concurrent streaming.
+  // Exposed so ChatExecutionServiceImpl can release the guard on completion/error.
+  val activeConversations: java.util.concurrent.ConcurrentHashMap.KeySetView[UUID, java.lang.Boolean] =
     java.util.concurrent.ConcurrentHashMap.newKeySet[UUID]()
 
   def sendMessage(
@@ -74,7 +79,7 @@ class ChatService(
       conversationRepository.findOrCreate(projectId, roleId, accountId)
     }
 
-    // Check for in-flight AI call
+    // Check for in-flight AI call (FR-011: per-conversation concurrency guard)
     if !activeConversations.add(conversation.id) then
       return Left("Agent is already processing a message")
 
@@ -108,7 +113,73 @@ class ChatService(
         }
     }
 
-    // 8. Trigger async AI call
+    // 8. Route through node agent if a chat-capable node is connected,
+    //    otherwise fall back to direct AI call from the control plane.
+    if chatNodeManager.hasConnectedNodes(projectId) then
+      routeThroughNode(
+        projectId, roleId, roleName, conversation.id,
+        pwc, model, systemPrompt, history
+      )
+    else
+      routeDirectly(
+        projectId, roleId, roleName, conversation.id,
+        pwc, model, systemPrompt, history
+      )
+
+    // 9. Return user message response
+    Right(toResponse(userMessage))
+
+  /** Route chat task through a connected node agent via gRPC bidirectional stream. */
+  private def routeThroughNode(
+      projectId: UUID,
+      roleId: UUID,
+      roleName: String,
+      conversationId: UUID,
+      pwc: AiProviderWithCredentialAndKey,
+      model: String,
+      systemPrompt: String,
+      history: List[ChatMessage]
+  ): Unit =
+    val taskId = UUID.randomUUID()
+
+    // Decrypt API key for transmission to node (transient — never logged)
+    val apiKey = pwc.encryptedApiKey.map(encryptionService.decryptString).getOrElse("")
+
+    val assignment = ChatTaskAssignment(
+      taskId = taskId.toString,
+      conversationId = conversationId.toString,
+      providerType = pwc.credential.providerType,
+      endpointUrl = pwc.credential.endpointUrl,
+      apiKey = apiKey,
+      model = model,
+      systemPrompt = systemPrompt,
+      messages = history.map(m => ConversationMessage(role = m.role, content = m.content))
+    )
+
+    logger.debug(s"Routing chat task through node: task=$taskId project=$projectId")
+
+    chatNodeManager.assignTask(projectId, roleId, roleName, taskId, assignment) match
+      case Right(nodeId) =>
+        logger.debug(s"Chat task assigned: task=$taskId node=$nodeId project=$projectId provider=${pwc.credential.providerType} model=$model")
+      case Left(error) =>
+        // Node routing failed — fall back to direct call
+        logger.warn(s"Node routing failed ($error), falling back to direct AI call: task=$taskId")
+        activeConversations.remove(conversationId)
+        // Re-add the concurrency guard for direct routing
+        if activeConversations.add(conversationId) then
+          routeDirectly(projectId, roleId, roleName, conversationId, pwc, model, systemPrompt, history)
+
+  /** Fall back: call the AI provider directly from the control plane. */
+  private def routeDirectly(
+      projectId: UUID,
+      roleId: UUID,
+      roleName: String,
+      conversationId: UUID,
+      pwc: AiProviderWithCredentialAndKey,
+      model: String,
+      systemPrompt: String,
+      history: List[ChatMessage]
+  ): Unit =
     Future {
       try
         aiChatService.streamResponse(
@@ -129,12 +200,12 @@ class ChatService(
           onDone = fullResponse =>
             val agentMessage = DB.autoCommit { implicit session =>
               val msg = messageRepository.insert(
-                conversation.id,
+                conversationId,
                 "agent",
                 roleName,
                 fullResponse
               )
-              conversationRepository.updateTimestamp(conversation.id)
+              conversationRepository.updateTimestamp(conversationId)
               msg
             }
             import com.orthanc.controlplane.model.ConversationMessageResponse.given
@@ -144,9 +215,9 @@ class ChatService(
               eventType = Some("message")
             )
             chatStreamManager.publish(projectId, roleId, event)
-            activeConversations.remove(conversation.id)
+            activeConversations.remove(conversationId)
             logger.debug(
-              s"AI response completed for conversation ${conversation.id}"
+              s"AI response completed for conversation $conversationId"
             ),
           onError = errorMsg =>
             val errorJson = Json
@@ -162,28 +233,25 @@ class ChatService(
             chatStreamManager.publish(projectId, roleId, event)
             DB.autoCommit { implicit session =>
               messageRepository.insert(
-                conversation.id,
+                conversationId,
                 "system",
                 "System",
                 errorMsg
               )
             }
-            activeConversations.remove(conversation.id)
+            activeConversations.remove(conversationId)
             logger.warn(
-              s"AI provider error for conversation ${conversation.id}: $errorMsg"
+              s"AI provider error for conversation $conversationId: $errorMsg"
             )
         )
       catch
         case e: Exception =>
-          activeConversations.remove(conversation.id)
+          activeConversations.remove(conversationId)
           logger.error(
-            s"Unexpected error in AI streaming for conversation ${conversation.id}",
+            s"Unexpected error in AI streaming for conversation $conversationId",
             e
           )
     }
-
-    // 9. Return user message response
-    Right(toResponse(userMessage))
 
   def getMessages(
       projectId: UUID,

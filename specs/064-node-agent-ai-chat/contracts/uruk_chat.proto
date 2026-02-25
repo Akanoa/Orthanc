@@ -1,0 +1,82 @@
+syntax = "proto3";
+
+package orthanc.uruk.v1;
+
+option java_package = "com.orthanc.uruk.v1";
+option java_multiple_files = true;
+
+// ChatExecutionService: bidirectional streaming between node agents and control plane.
+// Node agents initiate the connection (node→CP direction) and maintain a persistent
+// chat channel. The CP pushes task assignments; the node pushes tokens and results back.
+service ChatExecutionService {
+  // Bidirectional stream: node connects, sends Ready + token events;
+  // CP pushes task assignments and cancellations.
+  rpc ChatChannel(stream NodeChatEvent) returns (stream ControlPlaneChatEvent);
+}
+
+// --- Node → Control Plane messages ---
+
+message NodeChatEvent {
+  string task_id = 1;  // Empty for Ready event, set for all others
+
+  oneof event {
+    NodeReady ready = 2;
+    ChatToken token = 3;
+    ChatComplete complete = 4;
+    ChatError error = 5;
+  }
+}
+
+// Sent once when the node opens the chat channel.
+message NodeReady {
+  string node_id = 1;
+  string project_id = 2;
+}
+
+// A single token from the AI provider response.
+message ChatToken {
+  string token = 1;
+}
+
+// The AI provider has finished generating. Includes the full assembled response.
+message ChatComplete {
+  string full_response = 1;
+}
+
+// An error occurred during AI provider call or node-side processing.
+message ChatError {
+  string error_message = 1;
+  bool retryable = 2;
+}
+
+// --- Control Plane → Node messages ---
+
+message ControlPlaneChatEvent {
+  oneof event {
+    ChatTaskAssignment assignment = 1;
+    ChatTaskCancellation cancellation = 2;
+  }
+}
+
+// A chat task to execute: call the AI provider and stream tokens back.
+message ChatTaskAssignment {
+  string task_id = 1;
+  string conversation_id = 2;
+  string provider_type = 3;     // anthropic, openai, gemini, ollama, azure_openai, openai_compatible
+  string endpoint_url = 4;
+  string api_key = 5;           // Decrypted API key (transient — never persist or log)
+  string model = 6;
+  string system_prompt = 7;
+  repeated ConversationMessage messages = 8;  // Conversation history for multi-turn context
+}
+
+message ConversationMessage {
+  string role = 1;      // "user" or "assistant"
+  string content = 2;
+}
+
+// Cancel an in-flight chat task.
+message ChatTaskCancellation {
+  string task_id = 1;
+  string reason = 2;
+}

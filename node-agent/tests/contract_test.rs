@@ -6,7 +6,7 @@ use prost::Message;
 use orthanc_agent::proto::enrollment::{
     EnrollNodeRequest, EnrollNodeResponse, NodeCapacityDeclaration,
 };
-use orthanc_agent::proto::observability::{
+use orthanc_agent::proto::uruk::{
     Directive, DirectiveType, HeartbeatRequest, HeartbeatResponse, UrukState,
 };
 
