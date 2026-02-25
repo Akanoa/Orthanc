@@ -20,6 +20,7 @@ const AI_PROVIDER_CONFIG = {
   anthropic: { showUrl: false, urlPlaceholder: "", defaultUrl: "https://api.anthropic.com", keyLabel: "API Key", keyPlaceholder: "sk-ant-...", keyRequired: true },
   azure_openai: { showUrl: true, urlPlaceholder: "https://{resource}.openai.azure.com", defaultUrl: "", keyLabel: "API Key", keyPlaceholder: "Your Azure API key", keyRequired: true },
   gemini: { showUrl: false, urlPlaceholder: "", defaultUrl: "https://generativelanguage.googleapis.com", keyLabel: "API Key", keyPlaceholder: "AIzaSy...", keyRequired: true },
+  openai_compatible: { showUrl: true, urlPlaceholder: "https://your-provider.example.com", defaultUrl: "", keyLabel: "API Key", keyPlaceholder: "Your API key", keyRequired: true },
 };
 
 // --- Test helpers ---
@@ -168,6 +169,7 @@ function renderForm(app, tenantId, projectId, readiness, onComplete) {
                 <option value="gemini">Gemini</option>
                 <option value="ollama">Ollama</option>
                 <option value="azure_openai">Azure OpenAI</option>
+                <option value="openai_compatible">OpenAI Compatible</option>
               </select>
               <span></span>
               <label class="repo-form-label" for="wizCredApiKey" id="wizCredApiKeyLabel">API Key</label>
