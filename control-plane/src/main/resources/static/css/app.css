@@ -1049,6 +1049,31 @@ button.small {
   margin-bottom: 0;
 }
 
+/* Streaming message — blinking cursor animation */
+
+.message-streaming .message-content::after {
+  content: "\25CB";
+  animation: blink 1s step-end infinite;
+  margin-left: 2px;
+  opacity: 0.7;
+}
+
+@keyframes blink {
+  50% { opacity: 0; }
+}
+
+.message-streaming .message-bubble {
+  opacity: 0.9;
+}
+
+/* Error messages */
+
+.message-error .message-bubble {
+  border-left: 3px solid #e74c3c;
+  background: #2c1a1a;
+  color: #e8c0c0;
+}
+
 /* Input area */
 
 .chat-input-area {

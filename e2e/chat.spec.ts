@@ -1,0 +1,450 @@
+import { test, expect, Page } from "@playwright/test";
+
+// --- Helpers (same pattern as startup-wizard.spec.ts) ---
+
+async function setupAndRegister(page: Page) {
+  const cdpSession = await page.context().newCDPSession(page);
+  await cdpSession.send("WebAuthn.enable");
+  const { authenticatorId } = await cdpSession.send(
+    "WebAuthn.addVirtualAuthenticator",
+    {
+      options: {
+        protocol: "ctap2",
+        transport: "internal",
+        hasResidentKey: true,
+        hasUserVerification: true,
+        isUserVerified: true,
+      },
+    },
+  );
+
+  await page.goto("/");
+  await page.locator("#registerBtn").click();
+  await expect(page.locator("h1")).toContainText("My Tenants", {
+    timeout: 15_000,
+  });
+
+  return { cdpSession, authenticatorId };
+}
+
+async function cleanup(cdpSession: any, authenticatorId: string) {
+  await cdpSession.send("WebAuthn.removeVirtualAuthenticator", {
+    authenticatorId,
+  });
+  await cdpSession.detach();
+}
+
+async function getSessionCookie(page: Page): Promise<string | undefined> {
+  const cookies = await page.context().cookies();
+  return cookies.find((c) => c.name === "session")?.value;
+}
+
+async function createTenantViaApi(
+  request: any,
+  cookie: string,
+  name: string,
+): Promise<string> {
+  const res = await request.post("/api/v1/tenants", {
+    headers: { Cookie: `session=${cookie}` },
+    data: { name },
+  });
+  expect(res.ok()).toBeTruthy();
+  const body = await res.json();
+  return body.id;
+}
+
+async function createProjectViaApi(
+  request: any,
+  cookie: string,
+  tenantId: string,
+  name: string,
+): Promise<string> {
+  const res = await request.post(`/api/v1/tenants/${tenantId}/projects`, {
+    headers: { Cookie: `session=${cookie}` },
+    data: { name },
+  });
+  expect(res.ok()).toBeTruthy();
+  const body = await res.json();
+  return body.id;
+}
+
+async function createCredentialViaApi(
+  request: any,
+  cookie: string,
+  projectId: string,
+  data: {
+    label: string;
+    provider_type: string;
+    endpoint_url: string;
+    api_key?: string;
+  },
+): Promise<{ id: string; [key: string]: any }> {
+  const res = await request.post(
+    `/api/v1/projects/${projectId}/ai-credentials`,
+    {
+      headers: { Cookie: `session=${cookie}` },
+      data,
+    },
+  );
+  expect(res.status()).toBe(201);
+  return await res.json();
+}
+
+async function listRolesViaApi(
+  request: any,
+  cookie: string,
+  projectId: string,
+): Promise<{ id: string; label: string; [key: string]: any }[]> {
+  const res = await request.get(
+    `/api/v1/projects/${projectId}/agent-roles`,
+    { headers: { Cookie: `session=${cookie}` } },
+  );
+  expect(res.ok()).toBeTruthy();
+  return await res.json();
+}
+
+async function findRoleByLabel(
+  request: any,
+  cookie: string,
+  projectId: string,
+  label: string,
+): Promise<{ id: string; label: string; [key: string]: any }> {
+  const roles = await listRolesViaApi(request, cookie, projectId);
+  const match = roles.find((r) => r.label === label);
+  expect(match).toBeTruthy();
+  return match!;
+}
+
+async function createProviderViaApi(
+  request: any,
+  cookie: string,
+  projectId: string,
+  data: {
+    label: string;
+    credential_id: string;
+    default_model?: string;
+    role_ids?: string[];
+  },
+): Promise<{ id: string; [key: string]: any }> {
+  const res = await request.post(
+    `/api/v1/projects/${projectId}/ai-providers`,
+    {
+      headers: { Cookie: `session=${cookie}` },
+      data,
+    },
+  );
+  expect(res.status()).toBe(201);
+  return await res.json();
+}
+
+/** Mark project as started in localStorage so wizard is bypassed. */
+async function markProjectStarted(page: Page, projectId: string) {
+  await page.evaluate(
+    (id) => localStorage.setItem("orthanc-started-" + id, "true"),
+    projectId,
+  );
+}
+
+// ===========================================================================
+// Agent Chat Tests
+// ===========================================================================
+
+test.describe("Agent Chat", () => {
+  // -------------------------------------------------------------------------
+  // 1. Chat UI renders with empty state
+  // -------------------------------------------------------------------------
+  test("Chat UI renders with empty state for new conversation", async ({
+    page,
+    request,
+  }) => {
+    const healthRes = await request.get("/health");
+    expect(healthRes.ok()).toBeTruthy();
+
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+
+    try {
+      const cookie = await getSessionCookie(page);
+      expect(cookie).toBeTruthy();
+
+      const tenantId = await createTenantViaApi(request, cookie!, "ChatEmptyOrg");
+      const projectId = await createProjectViaApi(request, cookie!, tenantId, "ChatEmptyProject");
+
+      // Seed credential + provider linked to Analyst role
+      const role = await findRoleByLabel(request, cookie!, projectId, "Analyst");
+      const cred = await createCredentialViaApi(request, cookie!, projectId, {
+        label: "chat-cred",
+        provider_type: "ollama",
+        endpoint_url: "http://localhost:11434",
+      });
+      await createProviderViaApi(request, cookie!, projectId, {
+        label: "chat-provider",
+        credential_id: cred.id,
+        role_ids: [role.id],
+      });
+
+      await markProjectStarted(page, projectId);
+      await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
+
+      await test.step("Chat container is visible", async () => {
+        await expect(page.locator(".chat-container")).toBeVisible({ timeout: 10_000 });
+      });
+
+      await test.step("Empty state shown", async () => {
+        await expect(page.locator(".empty-state")).toBeVisible({ timeout: 5_000 });
+        await expect(page.locator(".empty-state")).toContainText("No messages yet");
+      });
+
+      await test.step("Agent selector has Analyst selected", async () => {
+        const select = page.locator("#agentSelect");
+        await expect(select).toBeVisible();
+        const selectedText = await select.locator("option:checked").textContent();
+        expect(selectedText).toBe("Analyst");
+      });
+
+      await test.step("Chat input and send button are visible", async () => {
+        await expect(page.locator("#chatInput")).toBeVisible();
+        await expect(page.locator("#sendBtn")).toBeVisible();
+      });
+
+      await test.step("Connection status shows connected", async () => {
+        await expect(page.locator("#statusLabel")).toContainText("Connected", { timeout: 10_000 });
+      });
+    } finally {
+      await cleanup(cdpSession, authenticatorId);
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // 2. Sending message without active nodes shows error
+  // -------------------------------------------------------------------------
+  test("Error — sending message without active nodes returns 503", async ({
+    page,
+    request,
+  }) => {
+    const healthRes = await request.get("/health");
+    expect(healthRes.ok()).toBeTruthy();
+
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+
+    try {
+      const cookie = await getSessionCookie(page);
+      expect(cookie).toBeTruthy();
+
+      const tenantId = await createTenantViaApi(request, cookie!, "ChatNoNodeOrg");
+      const projectId = await createProjectViaApi(request, cookie!, tenantId, "ChatNoNodeProject");
+
+      // Seed role + provider but NO node
+      const role = await findRoleByLabel(request, cookie!, projectId, "Analyst");
+      const cred = await createCredentialViaApi(request, cookie!, projectId, {
+        label: "no-node-cred",
+        provider_type: "ollama",
+        endpoint_url: "http://localhost:11434",
+      });
+      await createProviderViaApi(request, cookie!, projectId, {
+        label: "no-node-provider",
+        credential_id: cred.id,
+        role_ids: [role.id],
+      });
+
+      await markProjectStarted(page, projectId);
+      await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
+      await expect(page.locator(".chat-container")).toBeVisible({ timeout: 10_000 });
+
+      await test.step("Send message via API returns 503", async () => {
+        const res = await request.post(
+          `/api/v1/projects/${projectId}/chat/${role.id}/messages`,
+          {
+            headers: { Cookie: `session=${cookie}` },
+            data: { content: "Hello" },
+          },
+        );
+        expect(res.status()).toBe(503);
+        const body = await res.json();
+        expect(body.message).toContain("No active nodes");
+      });
+    } finally {
+      await cleanup(cdpSession, authenticatorId);
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // 3. Role switching resets chat
+  // -------------------------------------------------------------------------
+  test("Role switching — clears messages and reconnects", async ({
+    page,
+    request,
+  }) => {
+    const healthRes = await request.get("/health");
+    expect(healthRes.ok()).toBeTruthy();
+
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+
+    try {
+      const cookie = await getSessionCookie(page);
+      expect(cookie).toBeTruthy();
+
+      const tenantId = await createTenantViaApi(request, cookie!, "ChatRoleSwitchOrg");
+      const projectId = await createProjectViaApi(request, cookie!, tenantId, "ChatRoleSwitchProject");
+
+      // Seed 2 roles with providers
+      const roleAnalyst = await findRoleByLabel(request, cookie!, projectId, "Analyst");
+      const roleDev = await findRoleByLabel(request, cookie!, projectId, "Developer");
+      const cred = await createCredentialViaApi(request, cookie!, projectId, {
+        label: "switch-cred",
+        provider_type: "ollama",
+        endpoint_url: "http://localhost:11434",
+      });
+      await createProviderViaApi(request, cookie!, projectId, {
+        label: "switch-prov-analyst",
+        credential_id: cred.id,
+        role_ids: [roleAnalyst.id],
+      });
+      await createProviderViaApi(request, cookie!, projectId, {
+        label: "switch-prov-dev",
+        credential_id: cred.id,
+        role_ids: [roleDev.id],
+      });
+
+      await markProjectStarted(page, projectId);
+      await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
+      await expect(page.locator(".chat-container")).toBeVisible({ timeout: 10_000 });
+
+      await test.step("Initial role is Analyst with empty state", async () => {
+        await expect(page.locator(".empty-state")).toBeVisible({ timeout: 5_000 });
+        const avatarText = await page.locator("#chatAvatar").textContent();
+        expect(avatarText).toBe("AN");
+      });
+
+      await test.step("Switch to Developer clears chat and updates avatar", async () => {
+        await page.locator("#agentSelect").selectOption(roleDev.id);
+        // Wait for messages to reload
+        await expect(page.locator(".empty-state")).toBeVisible({ timeout: 5_000 });
+        const avatarText = await page.locator("#chatAvatar").textContent();
+        expect(avatarText).toBe("DE");
+      });
+
+      await test.step("Switch back to Analyst", async () => {
+        await page.locator("#agentSelect").selectOption(roleAnalyst.id);
+        await expect(page.locator(".empty-state")).toBeVisible({ timeout: 5_000 });
+        const avatarText = await page.locator("#chatAvatar").textContent();
+        expect(avatarText).toBe("AN");
+      });
+    } finally {
+      await cleanup(cdpSession, authenticatorId);
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // 4. GET messages API returns correct responses
+  // -------------------------------------------------------------------------
+  test("API — GET messages returns empty for new conversation", async ({
+    page,
+    request,
+  }) => {
+    const healthRes = await request.get("/health");
+    expect(healthRes.ok()).toBeTruthy();
+
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+
+    try {
+      const cookie = await getSessionCookie(page);
+      expect(cookie).toBeTruthy();
+
+      const tenantId = await createTenantViaApi(request, cookie!, "ChatApiOrg");
+      const projectId = await createProjectViaApi(request, cookie!, tenantId, "ChatApiProject");
+
+      const role = await findRoleByLabel(request, cookie!, projectId, "Analyst");
+
+      await test.step("GET messages returns empty array", async () => {
+        const res = await request.get(
+          `/api/v1/projects/${projectId}/chat/${role.id}/messages`,
+          { headers: { Cookie: `session=${cookie}` } },
+        );
+        expect(res.ok()).toBeTruthy();
+        const body = await res.json();
+        expect(body.messages).toEqual([]);
+        expect(body.has_more).toBe(false);
+      });
+    } finally {
+      await cleanup(cdpSession, authenticatorId);
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // 5. POST message validation
+  // -------------------------------------------------------------------------
+  test("API — POST message validation errors", async ({
+    page,
+    request,
+  }) => {
+    const healthRes = await request.get("/health");
+    expect(healthRes.ok()).toBeTruthy();
+
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+
+    try {
+      const cookie = await getSessionCookie(page);
+      expect(cookie).toBeTruthy();
+
+      const tenantId = await createTenantViaApi(request, cookie!, "ChatValidOrg");
+      const projectId = await createProjectViaApi(request, cookie!, tenantId, "ChatValidProject");
+
+      const role = await findRoleByLabel(request, cookie!, projectId, "Analyst");
+
+      await test.step("Empty content returns 400", async () => {
+        // First need nodes + provider for this test to reach content validation
+        // Without nodes, we get 503 first, so test that path
+        const res = await request.post(
+          `/api/v1/projects/${projectId}/chat/${role.id}/messages`,
+          {
+            headers: { Cookie: `session=${cookie}` },
+            data: { content: "" },
+          },
+        );
+        expect(res.status()).toBe(400);
+      });
+
+      await test.step("Unauthorized without session returns 401", async () => {
+        const res = await request.post(
+          `/api/v1/projects/${projectId}/chat/${role.id}/messages`,
+          { data: { content: "hello" } },
+        );
+        expect(res.status()).toBe(401);
+      });
+    } finally {
+      await cleanup(cdpSession, authenticatorId);
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // 6. SSE stream endpoint authentication
+  // -------------------------------------------------------------------------
+  test("API — SSE stream requires authentication", async ({
+    page,
+    request,
+  }) => {
+    const healthRes = await request.get("/health");
+    expect(healthRes.ok()).toBeTruthy();
+
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+
+    try {
+      const cookie = await getSessionCookie(page);
+      expect(cookie).toBeTruthy();
+
+      const tenantId = await createTenantViaApi(request, cookie!, "ChatSSEOrg");
+      const projectId = await createProjectViaApi(request, cookie!, tenantId, "ChatSSEProject");
+
+      const role = await findRoleByLabel(request, cookie!, projectId, "Analyst");
+
+      await test.step("SSE stream without auth returns 401", async () => {
+        const res = await request.get(
+          `/api/v1/projects/${projectId}/chat/${role.id}/stream`,
+        );
+        expect(res.status()).toBe(401);
+      });
+    } finally {
+      await cleanup(cdpSession, authenticatorId);
+    }
+  });
+});

@@ -2,16 +2,16 @@
 // This IS the project page. Default agent: Analyst.
 
 import { getMessages, sendMessage, listAgentRoles, listAiCredentials, listAiProviders, listEnrolledNodes } from "/js/api.js";
-import { connectStream } from "/js/chat-mock.js";
 import { renderMarkdown } from "/js/markdown.js";
 import { navigate } from "/js/router.js";
 import { renderStartupWizard, isProjectStarted } from "/js/views/startup-wizard.js";
 
-const DEFAULT_AGENT_ROLE = "analyst";
-
 let activeStream = null;
 let currentRole = null;
 let cleanupHashListener = null;
+let streamingBubble = null;
+let isStreaming = false;
+let isProcessing = false;
 
 export function renderChat(app, params) {
   cleanup();
@@ -40,9 +40,9 @@ export function renderChat(app, params) {
     return;
   }
 
-  currentRole = DEFAULT_AGENT_ROLE;
-  const roleName = capitalize(currentRole);
-  const initials = roleName.slice(0, 2).toUpperCase();
+  currentRole = null;
+  const roleName = "Agent";
+  const initials = "AG";
 
   app.innerHTML = `
     <div class="toolbar">
@@ -55,7 +55,7 @@ export function renderChat(app, params) {
           <div class="chat-avatar" id="chatAvatar">${initials}</div>
           <div class="chat-header-info">
             <select class="chat-agent-select" id="agentSelect">
-              <option value="${DEFAULT_AGENT_ROLE}" selected>${roleName}</option>
+              <option value="" disabled selected>${roleName}</option>
             </select>
             <div class="chat-header-role">Agent</div>
           </div>
@@ -97,16 +97,23 @@ export function renderChat(app, params) {
   const agentSelect = app.querySelector("#agentSelect");
   const avatarEl = app.querySelector("#chatAvatar");
 
-  // --- Load available agent roles into the dropdown ---
-  loadAgentRoles(agentSelect, projectId);
+  // --- Load available agent roles into the dropdown (also loads messages + connects SSE) ---
+  loadAgentRoles(agentSelect, projectId, messagesEl, statusDot, statusLabel);
 
   // --- Agent selector ---
   agentSelect.addEventListener("change", () => {
     currentRole = agentSelect.value;
-    const name = capitalize(currentRole);
+    const selectedOption = agentSelect.options[agentSelect.selectedIndex];
+    const name = selectedOption ? selectedOption.textContent : "Agent";
     avatarEl.textContent = name.slice(0, 2).toUpperCase();
-    // Reconnect stream and reload messages for the new agent
+    // Reset streaming state and reconnect for the new role
+    streamingBubble = null;
+    isStreaming = false;
+    isProcessing = false;
+    inputEl.disabled = false;
+    sendBtn.disabled = false;
     cleanup();
+    messagesEl.innerHTML = "";
     loadMessages(messagesEl, projectId, currentRole);
     connectToStream(projectId, currentRole, messagesEl, statusDot, statusLabel);
   });
@@ -125,15 +132,23 @@ export function renderChat(app, params) {
   // --- Send message ---
   async function handleSend() {
     const content = inputEl.value.trim();
-    if (!content) return;
+    if (!content || isProcessing || isStreaming) return;
 
     inputEl.value = "";
     inputEl.style.height = "auto";
     sendBtn.disabled = true;
+    isProcessing = true;
+    inputEl.disabled = true;
 
-    const msg = await sendMessage(projectId, currentRole, content);
-    appendMessage(messagesEl, msg);
-    scrollToBottom(messagesEl);
+    try {
+      const msg = await sendMessage(projectId, currentRole, content);
+      appendMessage(messagesEl, msg);
+      scrollToBottom(messagesEl);
+    } catch (err) {
+      isProcessing = false;
+      inputEl.disabled = false;
+      sendBtn.disabled = false;
+    }
   }
 
   sendBtn.addEventListener("click", handleSend);
@@ -143,12 +158,6 @@ export function renderChat(app, params) {
       handleSend();
     }
   });
-
-  // --- Load history ---
-  loadMessages(messagesEl, projectId, currentRole);
-
-  // --- Connect SSE stream ---
-  connectToStream(projectId, currentRole, messagesEl, statusDot, statusLabel);
 
   // --- Cleanup on navigation away ---
   function onHashChange() {
@@ -165,27 +174,27 @@ export function renderChat(app, params) {
 
 // --- Agent role loading ---
 
-async function loadAgentRoles(selectEl, projectId) {
+async function loadAgentRoles(selectEl, projectId, messagesEl, statusDot, statusLabel) {
   try {
     const roles = await listAgentRoles(projectId);
     if (roles.length === 0) return;
 
-    // Build option list, keeping default selected
+    // Build option list using role IDs as values
     selectEl.innerHTML = roles
       .map(
-        (r) =>
-          `<option value="${escapeAttr(r.label)}"${r.label.toLowerCase() === DEFAULT_AGENT_ROLE ? " selected" : ""}>${escapeHtml(r.label)}</option>`,
+        (r, i) =>
+          `<option value="${escapeAttr(r.id)}"${i === 0 ? " selected" : ""}>${escapeHtml(r.label)}</option>`,
       )
       .join("");
 
-    // If no Analyst role exists, select the first one and trigger switch
-    const hasDefault = roles.some(
-      (r) => r.label.toLowerCase() === DEFAULT_AGENT_ROLE,
-    );
-    if (!hasDefault && roles.length > 0) {
-      selectEl.value = roles[0].label;
-      selectEl.dispatchEvent(new Event("change"));
-    }
+    // Set currentRole to the first role's ID and load its data
+    currentRole = roles[0].id;
+    const name = roles[0].label;
+    const avatarEl = document.querySelector("#chatAvatar");
+    if (avatarEl) avatarEl.textContent = name.slice(0, 2).toUpperCase();
+
+    loadMessages(messagesEl, projectId, currentRole);
+    connectToStream(projectId, currentRole, messagesEl, statusDot, statusLabel);
   } catch (_) {
     // Keep the default option if API fails
   }
@@ -193,27 +202,108 @@ async function loadAgentRoles(selectEl, projectId) {
 
 // --- Stream connection ---
 
-function connectToStream(projectId, agentRole, messagesEl, statusDot, statusLabel) {
-  activeStream = connectStream(projectId, agentRole, {
-    onMessage(msg) {
-      const wasAtBottom = isNearBottom(messagesEl);
-      appendMessage(messagesEl, msg);
-      if (wasAtBottom) {
-        scrollToBottom(messagesEl);
-      }
-    },
-    onOpen() {
-      updateConnectionStatus(statusDot, statusLabel, "connected");
-    },
-    onError() {
-      updateConnectionStatus(statusDot, statusLabel, "disconnected");
-      setTimeout(() => {
-        if (activeStream) {
-          updateConnectionStatus(statusDot, statusLabel, "connecting");
-        }
-      }, 500);
-    },
+function connectToStream(projectId, roleId, messagesEl, statusDot, statusLabel) {
+  if (activeStream) {
+    activeStream.close();
+    activeStream = null;
+  }
+
+  const inputEl = document.querySelector("#chatInput");
+  const sendBtn = document.querySelector("#sendBtn");
+  const stream = new EventSource(`/api/v1/projects/${projectId}/chat/${roleId}/stream`);
+
+  // Token-by-token streaming (T017)
+  stream.addEventListener("token", (e) => {
+    const data = JSON.parse(e.data);
+    const wasAtBottom = isNearBottom(messagesEl);
+
+    if (!streamingBubble) {
+      // First token — create a streaming message bubble
+      isStreaming = true;
+      isProcessing = false;
+      const el = document.createElement("div");
+      el.className = "message message-agent message-streaming";
+      el.innerHTML = `
+        <div class="message-bubble message-bubble-agent">
+          <div class="message-sender">Agent</div>
+          <div class="message-content"></div>
+        </div>
+      `;
+      messagesEl.appendChild(el);
+      streamingBubble = el.querySelector(".message-content");
+    }
+
+    // Append token text
+    streamingBubble.textContent += data.token;
+
+    if (wasAtBottom) {
+      scrollToBottom(messagesEl);
+    }
   });
+
+  // Finalized agent message (T018) — replace streaming bubble with rendered markdown
+  stream.addEventListener("message", (e) => {
+    const wasAtBottom = isNearBottom(messagesEl);
+
+    if (streamingBubble) {
+      // Remove the streaming bubble
+      const streamingEl = streamingBubble.closest(".message-streaming");
+      if (streamingEl) streamingEl.remove();
+      streamingBubble = null;
+    }
+
+    appendMessage(messagesEl, JSON.parse(e.data));
+    isStreaming = false;
+    isProcessing = false;
+    if (inputEl) inputEl.disabled = false;
+    if (sendBtn) sendBtn.disabled = false;
+
+    if (wasAtBottom) {
+      scrollToBottom(messagesEl);
+    }
+  });
+
+  // Error events (T027)
+  stream.addEventListener("chat_error", (e) => {
+    const data = JSON.parse(e.data);
+    const wasAtBottom = isNearBottom(messagesEl);
+
+    if (streamingBubble) {
+      const streamingEl = streamingBubble.closest(".message-streaming");
+      if (streamingEl) streamingEl.remove();
+      streamingBubble = null;
+    }
+
+    // Show error as a system message
+    const el = document.createElement("div");
+    el.className = "message message-system message-error";
+    el.innerHTML = `<div class="message-bubble message-bubble-system">${escapeHtml(data.error)}</div>`;
+    messagesEl.appendChild(el);
+
+    isStreaming = false;
+    isProcessing = false;
+    if (inputEl) inputEl.disabled = false;
+    if (sendBtn) sendBtn.disabled = false;
+
+    if (wasAtBottom) {
+      scrollToBottom(messagesEl);
+    }
+  });
+
+  stream.onopen = () => {
+    updateConnectionStatus(statusDot, statusLabel, "connected");
+  };
+
+  stream.onerror = () => {
+    updateConnectionStatus(statusDot, statusLabel, "disconnected");
+    setTimeout(() => {
+      if (activeStream) {
+        updateConnectionStatus(statusDot, statusLabel, "connecting");
+      }
+    }, 500);
+  };
+
+  activeStream = stream;
 }
 
 // --- Message loading ---
@@ -239,22 +329,24 @@ async function loadMessages(container, projectId, agentRole) {
 // --- Message rendering ---
 
 function appendMessage(container, msg) {
+  const senderType = msg.sender_type;
+  const senderName = msg.sender_name;
   const el = document.createElement("div");
-  el.className = `message message-${msg.senderType}`;
+  el.className = `message message-${senderType}`;
 
   const time = formatTime(msg.timestamp);
 
-  if (msg.senderType === "system") {
+  if (senderType === "system") {
     el.innerHTML = `<div class="message-bubble message-bubble-system">${escapeHtml(msg.content)}</div>`;
   } else {
     const contentHtml =
-      msg.senderType === "agent"
+      senderType === "agent"
         ? renderMarkdown(msg.content)
         : escapeHtml(msg.content);
 
     el.innerHTML = `
-      <div class="message-bubble message-bubble-${msg.senderType}">
-        <div class="message-sender">${escapeHtml(msg.senderName)}</div>
+      <div class="message-bubble message-bubble-${senderType}">
+        <div class="message-sender">${escapeHtml(senderName)}</div>
         <div class="message-content">${contentHtml}</div>
         <div class="message-meta">${time}</div>
       </div>
@@ -300,10 +392,6 @@ function cleanup() {
 }
 
 // --- Helpers ---
-
-function capitalize(s) {
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
 
 function formatTime(isoString) {
   const d = new Date(isoString);

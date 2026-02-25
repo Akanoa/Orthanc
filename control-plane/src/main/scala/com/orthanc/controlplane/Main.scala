@@ -15,6 +15,7 @@ import com.orthanc.controlplane.api.{
   AccountEndpoints,
   ApiRoutes,
   AuditEndpoints,
+  ChatEndpoints,
   HealthEndpoint,
   InvitationEndpoints,
   EnrollmentEndpoints,
@@ -47,6 +48,8 @@ import com.orthanc.controlplane.grpc.{
 import com.orthanc.controlplane.repository.{
   AccountRepository,
   AuditRepository,
+  ConversationMessageRepository,
+  ConversationRepository,
   CredentialRepository,
   EnrollmentTokenRepository,
   InvitationRepository,
@@ -64,10 +67,13 @@ import com.orthanc.controlplane.repository.{
 import com.orthanc.controlplane.service.{
   AccountService,
   AgentRoleService,
+  AiChatService,
   AiCredentialService,
   AiModelQuery,
   AiProviderService,
   CertificateService,
+  ChatService,
+  ChatStreamManager,
   EncryptionService,
   EnrollmentScopeService,
   EnrollmentService,
@@ -86,6 +92,7 @@ import org.apache.pekko.cluster.typed.{ClusterSingleton, SingletonActor}
 import org.flywaydb.core.Flyway
 import scalikejdbc.{ConnectionPool, ConnectionPoolSettings}
 
+import org.apache.pekko.stream.Materializer
 import scalikejdbc.DB
 import java.util.concurrent.atomic.AtomicReference
 import scala.concurrent.{Await, ExecutionContext, Future}
@@ -97,6 +104,7 @@ object Main extends LazyLogging:
     val system = ActorSystem[Nothing](Behaviors.empty, "orthanc-control-plane")
     given ActorSystem[Nothing] = system
     given ExecutionContext = system.executionContext
+    given Materializer = Materializer(system)
 
     val config = AppConfig.load(system.settings.config)
     logger.info(
@@ -260,6 +268,22 @@ object Main extends LazyLogging:
       agentRoleRepository
     )
 
+    // Chat services
+    val conversationRepository = ConversationRepository()
+    val conversationMessageRepository = ConversationMessageRepository()
+    val chatStreamManager = ChatStreamManager()
+    val testMode = sys.props.getOrElse("orthanc.test.mockAi", "false").toBoolean
+    val aiChatService = AiChatService(encryptionService, testMode)
+    val chatService = ChatService(
+      conversationRepository,
+      conversationMessageRepository,
+      aiChatService,
+      chatStreamManager,
+      aiProviderRepository,
+      agentRoleRepository,
+      nodeRegistrationRepository
+    )
+
     // Staleness sweep (Cluster Singleton — exactly one instance across all nodes)
     val stalenessService = StalenessService(nodeRegistrationRepository, auditRepository, projectRepository)
     ClusterSingleton(system).init(
@@ -331,6 +355,8 @@ object Main extends LazyLogging:
       AuditEndpoints(auditRepository, sessionManager, authorizationService)
     val permissionEndpoints =
       PermissionEndpoints(agentRoleRepository, sessionManager)
+    val chatEndpoints =
+      ChatEndpoints(chatService, chatStreamManager, projectService, sessionManager, authorizationService)
 
     // Collect all endpoint definitions (for OpenAPI doc generation and Swagger UI)
     val coreEndpoints = List(
@@ -343,6 +369,7 @@ object Main extends LazyLogging:
       ++ agentRoleEndpoints.endpoints ++ permissionEndpoints.endpoints
       ++ aiCredentialEndpoints.endpoints ++ aiProviderEndpoints.endpoints
       ++ enrollmentEndpoints.endpoints ++ auditEndpoints.endpoints
+      ++ chatEndpoints.endpoints
 
     // OpenAPI doc endpoints (include themselves in the spec for self-documentation)
     val openApiEndpoints = OpenApiEndpoints(coreEndpoints)
@@ -358,13 +385,14 @@ object Main extends LazyLogging:
       ++ agentRoleEndpoints.routes ++ permissionEndpoints.routes
       ++ aiCredentialEndpoints.routes ++ aiProviderEndpoints.routes
       ++ enrollmentEndpoints.routes ++ auditEndpoints.routes
+      ++ chatEndpoints.routes
 
     // Static file serving for the PoC HTML page
     val staticRoute = pathEndOrSingleSlash {
       getFromResource("static/index.html")
     } ~ getFromResourceDirectory("static")
 
-    val restRoute = staticRoute ~ ApiRoutes.create(
+    val restRoute = staticRoute ~ chatEndpoints.sseRoute ~ ApiRoutes.create(
       allRoutes,
       allEndpoints,
       openApiEndpoints.routes
