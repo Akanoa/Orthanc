@@ -9,6 +9,7 @@ import org.apache.pekko.http.scaladsl.model.{
   HttpResponse,
   StatusCodes
 }
+import org.apache.pekko.http.scaladsl.settings.ServerSettings
 import org.apache.pekko.http.scaladsl.server.{Directives, Route}
 import Directives.*
 import com.orthanc.controlplane.api.{
@@ -460,8 +461,14 @@ object Main extends LazyLogging:
       engine
     })
 
+    // Disable idle-timeout for gRPC: long-lived bidirectional streams (chat channel)
+    // sit idle between user messages and must not be killed by pekko-http's default 60s timeout.
+    val grpcServerSettings = ServerSettings(system.classicSystem)
+      .mapTimeouts(_.withIdleTimeout(scala.concurrent.duration.Duration.Inf))
+
     Http()
       .newServerAt(config.grpc.host, config.grpc.port)
+      .withSettings(grpcServerSettings)
       .enableHttps(httpsContext)
       .bind(grpcNativeHandler)
       .onComplete {
