@@ -193,6 +193,8 @@ class AiChatService(
     val body = adapter.buildRequestBody(messages, systemPrompt, model)
     val authHeaders = adapter.buildAuthHeaders(apiKey)
 
+    logger.info(s"AI request: $providerType POST $url (model=$model)")
+
     try
       val requestBuilder = HttpRequest.newBuilder()
         .uri(URI.create(url))
@@ -208,17 +210,15 @@ class AiChatService(
       val response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream())
       val statusCode = response.statusCode()
 
-      if statusCode == 401 || statusCode == 403 then
-        onError("AI provider authentication failed — check your API key")
-        return
-      if statusCode == 429 then
-        onError("AI provider rate limit exceeded — please wait and try again")
-        return
-      if statusCode >= 500 then
-        onError(s"AI provider returned an error (HTTP $statusCode)")
-        return
       if statusCode >= 400 then
-        onError(s"AI provider returned an error (HTTP $statusCode)")
+        val errorReader = new BufferedReader(new InputStreamReader(response.body()))
+        val responseBody = try errorReader.lines().toArray.mkString("\n").take(500) finally errorReader.close()
+        logger.warn(s"AI provider HTTP $statusCode from $url: $responseBody")
+        val detail = statusCode match
+          case 401 | 403 => "AI provider authentication failed — check your API key"
+          case 429       => "AI provider rate limit exceeded — please wait and try again"
+          case _         => s"AI provider returned an error (HTTP $statusCode)"
+        onError(detail)
         return
 
       val reader = new BufferedReader(new InputStreamReader(response.body()))
