@@ -153,7 +153,8 @@ class ChatService(
       apiKey = apiKey,
       model = model,
       systemPrompt = systemPrompt,
-      messages = history.map(m => ConversationMessage(role = m.role, content = m.content))
+      messages = history.map(m => ConversationMessage(role = m.role, content = m.content)),
+      capabilityWhitelist = Seq("git_read", "git_commit", "file_write", "shell_exec", "spawn_child")
     )
 
     logger.debug(s"Routing chat task through node: task=$taskId project=$projectId")

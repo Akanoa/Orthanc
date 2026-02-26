@@ -5,6 +5,42 @@ pub mod ollama;
 pub mod openai;
 pub mod openai_compat;
 
+use crate::capability::ToolDefinition;
+
+/// Provider-agnostic conversation message for tool-aware methods.
+#[derive(Debug, Clone)]
+pub enum ConversationMessage {
+    Text { role: String, content: String },
+    ToolUse { id: String, name: String, input: serde_json::Value },
+    ToolResult { tool_call_id: String, content: String, is_error: bool },
+}
+
+/// A tool call assembled from streaming parse events.
+#[derive(Debug, Clone)]
+pub struct ToolCall {
+    pub id: String,
+    pub name: String,
+    pub arguments: serde_json::Value,
+}
+
+/// Result of executing a tool call, sent back to the AI.
+#[derive(Debug, Clone)]
+pub struct ToolResult {
+    pub tool_call_id: String,
+    pub content: String,
+    pub is_error: bool,
+}
+
+/// Streaming parse events emitted line-by-line during response streaming.
+#[derive(Debug, Clone)]
+pub enum ToolCallParseEvent {
+    Start { id: String, name: String },
+    ArgumentsDelta { id: String, delta: String },
+    End { id: String },
+    TextDelta { content: String },
+    Done,
+}
+
 /// Trait for AI provider adapters. Each adapter knows how to build requests
 /// and parse streaming responses for a specific AI provider.
 pub trait AiAdapter: Send + Sync {
@@ -28,6 +64,21 @@ pub trait AiAdapter: Send + Sync {
 
     /// Check if the given line signals that the AI provider is done generating.
     fn is_done(&self, line: &str) -> bool;
+
+    /// Build a JSON request body that includes tool definitions.
+    fn build_request_body_with_tools(
+        &self,
+        model: &str,
+        system_prompt: &str,
+        messages: &[ConversationMessage],
+        tools: &[ToolDefinition],
+    ) -> String;
+
+    /// Parse a streaming response line for tool call events.
+    fn parse_tool_calls(&self, line: &str) -> Option<ToolCallParseEvent>;
+
+    /// Format tool results as conversation messages for the next turn.
+    fn format_tool_results(&self, results: &[ToolResult]) -> Vec<ConversationMessage>;
 }
 
 /// Get the appropriate adapter for a provider type string.

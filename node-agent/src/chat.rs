@@ -1,10 +1,13 @@
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::time::Duration;
 
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use tonic::Streaming;
 
-use crate::ai;
+use crate::ai::{self, ConversationMessage, ToolCall, ToolCallParseEvent, ToolResult};
+use crate::capability::register_builtins;
 use crate::connection;
 use crate::credential::ProjectCredential;
 use crate::heartbeat::backoff_duration;
@@ -14,6 +17,16 @@ use crate::proto::uruk::{
     NodeChatEvent, NodeReady,
 };
 use crate::shutdown::ShutdownSignal;
+
+const MAX_ITERATIONS: usize = 20;
+
+const DEFAULT_WHITELIST: &[&str] = &[
+    "git_read",
+    "git_commit",
+    "file_write",
+    "shell_exec",
+    "spawn_child",
+];
 
 /// Run the chat channel loop for a project. Connects to the CP ChatExecutionService,
 /// sends NodeReady, and processes incoming task assignments.
@@ -186,7 +199,7 @@ async fn process_stream(
     }
 }
 
-/// Execute a single chat task: call the AI provider and stream tokens back.
+/// Execute a single chat task with multi-turn tool support.
 async fn execute_chat_task(assignment: ChatTaskAssignment, tx: mpsc::Sender<NodeChatEvent>) {
     let task_id = assignment.task_id.clone();
     let start = std::time::Instant::now();
@@ -195,7 +208,6 @@ async fn execute_chat_task(assignment: ChatTaskAssignment, tx: mpsc::Sender<Node
         task_id = %task_id,
         provider_type = %assignment.provider_type,
         model = %assignment.model,
-        // Credentials redacted — MUST NOT log api_key (FR-006)
         endpoint = %assignment.endpoint_url,
         message_count = assignment.messages.len(),
         "executing chat task"
@@ -215,16 +227,30 @@ async fn execute_chat_task(assignment: ChatTaskAssignment, tx: mpsc::Sender<Node
         }
     };
 
-    let url = adapter.build_url(&assignment.endpoint_url, &assignment.model);
-    let auth_headers = adapter.build_auth_headers(&assignment.api_key);
-    let messages: Vec<(String, String)> = assignment
+    // Build capability registry and resolve whitelist
+    let registry = register_builtins();
+    let whitelist: Vec<String> = if assignment.capability_whitelist.is_empty() {
+        DEFAULT_WHITELIST.iter().map(|s| s.to_string()).collect()
+    } else {
+        assignment.capability_whitelist.clone()
+    };
+    tracing::info!(task_id = %task_id, whitelist = ?whitelist, "effective capability whitelist");
+
+    let tool_defs = registry.tool_definitions(&whitelist);
+
+    // Convert proto messages to ConversationMessage
+    let mut messages: Vec<ConversationMessage> = assignment
         .messages
         .iter()
-        .map(|m| (m.role.clone(), m.content.clone()))
+        .map(|m| ConversationMessage::Text {
+            role: m.role.clone(),
+            content: m.content.clone(),
+        })
         .collect();
-    let body = adapter.build_request_body(&assignment.model, &assignment.system_prompt, &messages);
 
-    // Build HTTP request
+    let url = adapter.build_url(&assignment.endpoint_url, &assignment.model);
+    let auth_headers = adapter.build_auth_headers(&assignment.api_key);
+
     let client = match reqwest::Client::builder()
         .timeout(Duration::from_secs(300))
         .connect_timeout(Duration::from_secs(10))
@@ -232,66 +258,246 @@ async fn execute_chat_task(assignment: ChatTaskAssignment, tx: mpsc::Sender<Node
     {
         Ok(c) => c,
         Err(e) => {
-            send_error(
-                &tx,
-                &task_id,
-                &format!("Failed to create HTTP client: {}", e),
-                false,
-            )
-            .await;
+            send_error(&tx, &task_id, &format!("Failed to create HTTP client: {}", e), false).await;
             return;
         }
     };
 
-    let mut request = client
-        .post(&url)
-        .header("Content-Type", "application/json")
-        .body(body);
+    let mut stuck_detector = StuckLoopDetector::new();
 
-    for (key, value) in &auth_headers {
-        request = request.header(key, value);
-    }
+    // Multi-turn conversation loop
+    for iteration in 0..MAX_ITERATIONS {
+        tracing::debug!(task_id = %task_id, iteration, "multi-turn loop iteration");
 
-    let response = match request.send().await {
-        Ok(r) => r,
-        Err(e) => {
-            let msg = if e.is_connect() {
-                format!("Cannot reach AI provider at {}", url)
-            } else if e.is_timeout() {
-                "AI provider timed out".to_string()
-            } else {
-                format!("AI provider stream interrupted: {}", e)
-            };
-            send_error(&tx, &task_id, &msg, true).await;
-            return;
+        let body = adapter.build_request_body_with_tools(
+            &assignment.model,
+            &assignment.system_prompt,
+            &messages,
+            &tool_defs,
+        );
+
+        let mut request = client
+            .post(&url)
+            .header("Content-Type", "application/json")
+            .body(body);
+
+        for (key, value) in &auth_headers {
+            request = request.header(key, value);
         }
-    };
 
-    // Check HTTP status
-    let status = response.status();
-    if !status.is_success() {
-        let msg = match status.as_u16() {
-            401 | 403 => "AI provider authentication failed — check your API key".to_string(),
-            429 => "AI provider rate limit exceeded — please wait and try again".to_string(),
-            code => format!("AI provider returned an error (HTTP {})", code),
+        let response = match request.send().await {
+            Ok(r) => r,
+            Err(e) => {
+                let msg = if e.is_connect() {
+                    format!("Cannot reach AI provider at {}", url)
+                } else if e.is_timeout() {
+                    "AI provider timed out".to_string()
+                } else {
+                    format!("AI provider stream interrupted: {}", e)
+                };
+                send_error(&tx, &task_id, &msg, true).await;
+                return;
+            }
         };
-        send_error(&tx, &task_id, &msg, status.as_u16() == 429).await;
-        return;
+
+        let status = response.status();
+        if !status.is_success() {
+            let msg = match status.as_u16() {
+                401 | 403 => "AI provider authentication failed — check your API key".to_string(),
+                429 => "AI provider rate limit exceeded — please wait and try again".to_string(),
+                code => format!("AI provider returned an error (HTTP {})", code),
+            };
+            send_error(&tx, &task_id, &msg, status.as_u16() == 429).await;
+            return;
+        }
+
+        // Stream response, accumulating text and tool calls
+        let stream_result =
+            stream_with_tool_calls(adapter.as_ref(), response, &tx, &task_id, start).await;
+
+        let (full_text, tool_calls) = match stream_result {
+            Ok(r) => r,
+            Err(err_msg) => {
+                send_error(&tx, &task_id, &err_msg, true).await;
+                return;
+            }
+        };
+
+        // If no tool calls, send final text and exit
+        if tool_calls.is_empty() {
+            let elapsed = start.elapsed();
+            tracing::debug!(
+                task_id = %task_id,
+                duration_ms = elapsed.as_millis() as u64,
+                response_len = full_text.len(),
+                iterations = iteration + 1,
+                "chat task complete (text-only response)"
+            );
+            let _ = tx
+                .send(NodeChatEvent {
+                    task_id: task_id.clone(),
+                    event: Some(node_chat_event::Event::Complete(ChatComplete {
+                        full_response: full_text,
+                    })),
+                })
+                .await;
+            return;
+        }
+
+        // Process tool calls
+        let mut tool_results = Vec::new();
+        let mut task_completed = false;
+
+        for tc in &tool_calls {
+            // Add tool use to conversation
+            messages.push(ConversationMessage::ToolUse {
+                id: tc.id.clone(),
+                name: tc.name.clone(),
+                input: tc.arguments.clone(),
+            });
+
+            // Check whitelist (task_complete is always allowed)
+            if tc.name != "task_complete" && !whitelist.contains(&tc.name) {
+                let available: Vec<&str> = whitelist.iter().map(|s| s.as_str()).collect();
+                let err = format!(
+                    "Capability '{}' is not in your whitelist. Available capabilities: {:?}",
+                    tc.name, available
+                );
+                tool_results.push(ToolResult {
+                    tool_call_id: tc.id.clone(),
+                    content: err,
+                    is_error: true,
+                });
+                continue;
+            }
+
+            // Validate args
+            if let Err(validation_error) = registry.validate_args(&tc.name, &tc.arguments) {
+                stuck_detector.push(&tc.name, &tc.arguments);
+                if stuck_detector.is_stuck() {
+                    send_error(
+                        &tx,
+                        &task_id,
+                        "Stuck loop detected: same invalid tool call arguments 3 consecutive times",
+                        false,
+                    )
+                    .await;
+                    return;
+                }
+                let err_json = serde_json::to_string(&validation_error).unwrap_or_default();
+                tool_results.push(ToolResult {
+                    tool_call_id: tc.id.clone(),
+                    content: err_json,
+                    is_error: true,
+                });
+                continue;
+            }
+
+            // Reset stuck detector on valid call
+            stuck_detector.clear();
+
+            // task_complete → exit loop
+            if tc.name == "task_complete" {
+                let summary = tc
+                    .arguments
+                    .get("summary")
+                    .and_then(|s| s.as_str())
+                    .unwrap_or("Task completed");
+                let elapsed = start.elapsed();
+                tracing::info!(
+                    task_id = %task_id,
+                    duration_ms = elapsed.as_millis() as u64,
+                    summary = %summary,
+                    iterations = iteration + 1,
+                    "task_complete signaled"
+                );
+                let _ = tx
+                    .send(NodeChatEvent {
+                        task_id: task_id.clone(),
+                        event: Some(node_chat_event::Event::Complete(ChatComplete {
+                            full_response: serde_json::to_string(&tc.arguments).unwrap_or_default(),
+                        })),
+                    })
+                    .await;
+                task_completed = true;
+                break;
+            }
+
+            // Dispatch to capability (stubs return Permanent error)
+            match registry.get(&tc.name) {
+                Some(cap) => {
+                    let ctx = crate::capability::CapabilityContext {
+                        task_id: task_id.clone(),
+                        fencing_token: 0,
+                    };
+                    match cap.execute(tc.arguments.clone(), &ctx).await {
+                        Ok(result) => {
+                            tool_results.push(ToolResult {
+                                tool_call_id: tc.id.clone(),
+                                content: serde_json::to_string(&result).unwrap_or_default(),
+                                is_error: false,
+                            });
+                        }
+                        Err(e) => {
+                            let msg = match e {
+                                crate::capability::CapabilityError::Permanent { message } => message,
+                                crate::capability::CapabilityError::Transient { message, .. } => message,
+                                crate::capability::CapabilityError::InvalidInput { message } => message,
+                                crate::capability::CapabilityError::Cancelled => "Cancelled".to_string(),
+                            };
+                            tool_results.push(ToolResult {
+                                tool_call_id: tc.id.clone(),
+                                content: msg,
+                                is_error: true,
+                            });
+                        }
+                    }
+                }
+                None => {
+                    tool_results.push(ToolResult {
+                        tool_call_id: tc.id.clone(),
+                        content: format!("Unknown capability: {}", tc.name),
+                        is_error: true,
+                    });
+                }
+            }
+        }
+
+        if task_completed {
+            return;
+        }
+
+        // Append tool results to messages and continue loop
+        let result_messages = adapter.format_tool_results(&tool_results);
+        messages.extend(result_messages);
     }
 
-    // Stream response body line-by-line
-    stream_response(adapter.as_ref(), response, &tx, &task_id, start).await;
+    // Max iterations exceeded
+    send_error(
+        &tx,
+        &task_id,
+        &format!(
+            "Iteration budget exhausted: reached {} iterations without task_complete",
+            MAX_ITERATIONS
+        ),
+        false,
+    )
+    .await;
 }
 
-/// Stream the AI provider response, parsing tokens and sending them back to CP.
-async fn stream_response(
+/// Stream the AI provider response, accumulating text tokens and tool calls.
+/// Returns (full_text, tool_calls) on success, Err(message) on stream error.
+async fn stream_with_tool_calls(
     adapter: &dyn ai::AiAdapter,
     response: reqwest::Response,
     tx: &mpsc::Sender<NodeChatEvent>,
     task_id: &str,
     start: std::time::Instant,
-) {
-    let mut full_response = String::new();
+) -> Result<(String, Vec<ToolCall>), String> {
+    let mut full_text = String::new();
+    let mut tool_calls: Vec<ToolCall> = Vec::new();
+    let mut pending_tool_calls: std::collections::HashMap<String, (String, String)> =
+        std::collections::HashMap::new(); // id -> (name, accumulated_args)
     let mut first_token = true;
     let mut stream = response.bytes_stream();
     let mut buffer = String::new();
@@ -299,21 +505,11 @@ async fn stream_response(
     while let Some(chunk_result) = stream.next().await {
         let chunk = match chunk_result {
             Ok(c) => c,
-            Err(e) => {
-                send_error(
-                    tx,
-                    task_id,
-                    &format!("AI provider stream interrupted: {}", e),
-                    true,
-                )
-                .await;
-                return;
-            }
+            Err(e) => return Err(format!("AI provider stream interrupted: {}", e)),
         };
 
         buffer.push_str(&String::from_utf8_lossy(&chunk));
 
-        // Process complete lines from the buffer
         while let Some(newline_pos) = buffer.find('\n') {
             let line = buffer[..newline_pos].trim_end_matches('\r').to_string();
             buffer = buffer[newline_pos + 1..].to_string();
@@ -322,28 +518,85 @@ async fn stream_response(
                 continue;
             }
 
-            // Check done signal
-            if adapter.is_done(&line) {
-                let elapsed = start.elapsed();
-                tracing::debug!(
-                    task_id = %task_id,
-                    duration_ms = elapsed.as_millis() as u64,
-                    response_len = full_response.len(),
-                    "chat task complete"
-                );
-
-                let _ = tx
-                    .send(NodeChatEvent {
-                        task_id: task_id.to_string(),
-                        event: Some(node_chat_event::Event::Complete(ChatComplete {
-                            full_response,
-                        })),
-                    })
-                    .await;
-                return;
+            // Try tool call parsing first
+            if let Some(event) = adapter.parse_tool_calls(&line) {
+                match event {
+                    ToolCallParseEvent::Start { id, name } => {
+                        pending_tool_calls.insert(id, (name, String::new()));
+                    }
+                    ToolCallParseEvent::ArgumentsDelta { id, delta } => {
+                        // Find by exact id, or by any pending if id doesn't match
+                        if let Some((_name, args)) = pending_tool_calls.get_mut(&id) {
+                            args.push_str(&delta);
+                        } else if let Some((_k, (_name, args))) =
+                            pending_tool_calls.iter_mut().last()
+                        {
+                            args.push_str(&delta);
+                        }
+                    }
+                    ToolCallParseEvent::End { id } => {
+                        // Finalize: find the pending call and assemble
+                        let key = if pending_tool_calls.contains_key(&id) {
+                            Some(id)
+                        } else {
+                            pending_tool_calls.keys().last().cloned()
+                        };
+                        if let Some(key) = key {
+                            if let Some((name, args_str)) = pending_tool_calls.remove(&key) {
+                                let arguments: serde_json::Value =
+                                    serde_json::from_str(&args_str).unwrap_or(serde_json::json!({}));
+                                tool_calls.push(ToolCall {
+                                    id: key,
+                                    name,
+                                    arguments,
+                                });
+                            }
+                        }
+                    }
+                    ToolCallParseEvent::TextDelta { content } => {
+                        if first_token {
+                            let elapsed = start.elapsed();
+                            tracing::debug!(
+                                task_id = %task_id,
+                                first_token_ms = elapsed.as_millis() as u64,
+                                "first token received from AI provider"
+                            );
+                            first_token = false;
+                        }
+                        full_text.push_str(&content);
+                        let _ = tx
+                            .send(NodeChatEvent {
+                                task_id: task_id.to_string(),
+                                event: Some(node_chat_event::Event::Token(ChatToken {
+                                    token: content,
+                                })),
+                            })
+                            .await;
+                    }
+                    ToolCallParseEvent::Done => {
+                        // Finalize any remaining pending tool calls
+                        for (id, (name, args_str)) in pending_tool_calls.drain() {
+                            let arguments: serde_json::Value =
+                                serde_json::from_str(&args_str).unwrap_or(serde_json::json!({}));
+                            tool_calls.push(ToolCall { id, name, arguments });
+                        }
+                        return Ok((full_text, tool_calls));
+                    }
+                }
+                continue;
             }
 
-            // Try to parse a token
+            // Fall back to legacy token parsing
+            if adapter.is_done(&line) {
+                // Finalize any remaining pending tool calls
+                for (id, (name, args_str)) in pending_tool_calls.drain() {
+                    let arguments: serde_json::Value =
+                        serde_json::from_str(&args_str).unwrap_or(serde_json::json!({}));
+                    tool_calls.push(ToolCall { id, name, arguments });
+                }
+                return Ok((full_text, tool_calls));
+            }
+
             if let Some(token) = adapter.parse_token_from_line(&line) {
                 if first_token {
                     let elapsed = start.elapsed();
@@ -354,9 +607,7 @@ async fn stream_response(
                     );
                     first_token = false;
                 }
-
-                full_response.push_str(&token);
-
+                full_text.push_str(&token);
                 let _ = tx
                     .send(NodeChatEvent {
                         task_id: task_id.to_string(),
@@ -367,24 +618,54 @@ async fn stream_response(
         }
     }
 
-    // Stream ended without explicit done signal — send what we have
-    if !full_response.is_empty() {
-        let elapsed = start.elapsed();
-        tracing::debug!(
-            task_id = %task_id,
-            duration_ms = elapsed.as_millis() as u64,
-            "chat task complete (stream ended without done signal)"
-        );
-        let _ = tx
-            .send(NodeChatEvent {
-                task_id: task_id.to_string(),
-                event: Some(node_chat_event::Event::Complete(ChatComplete {
-                    full_response,
-                })),
-            })
-            .await;
-    } else {
-        send_error(tx, task_id, "AI provider returned empty response", false).await;
+    // Stream ended without done signal — finalize pending
+    for (id, (name, args_str)) in pending_tool_calls.drain() {
+        let arguments: serde_json::Value =
+            serde_json::from_str(&args_str).unwrap_or(serde_json::json!({}));
+        tool_calls.push(ToolCall { id, name, arguments });
+    }
+
+    Ok((full_text, tool_calls))
+}
+
+/// Detects when the AI is stuck producing the same invalid tool call repeatedly.
+struct StuckLoopDetector {
+    buffer: [(u64, u64); 3], // (name_hash, args_hash)
+    count: usize,
+}
+
+impl StuckLoopDetector {
+    fn new() -> Self {
+        Self {
+            buffer: [(0, 0); 3],
+            count: 0,
+        }
+    }
+
+    fn push(&mut self, name: &str, args: &serde_json::Value) {
+        let mut h1 = DefaultHasher::new();
+        name.hash(&mut h1);
+        let name_hash = h1.finish();
+
+        let mut h2 = DefaultHasher::new();
+        let args_str = serde_json::to_string(args).unwrap_or_default();
+        args_str.hash(&mut h2);
+        let args_hash = h2.finish();
+
+        let idx = self.count % 3;
+        self.buffer[idx] = (name_hash, args_hash);
+        self.count += 1;
+    }
+
+    fn is_stuck(&self) -> bool {
+        self.count >= 3
+            && self.buffer[0] == self.buffer[1]
+            && self.buffer[1] == self.buffer[2]
+    }
+
+    fn clear(&mut self) {
+        self.buffer = [(0, 0); 3];
+        self.count = 0;
     }
 }
 

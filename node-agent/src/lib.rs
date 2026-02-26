@@ -1,4 +1,5 @@
 pub mod ai;
+pub mod capability;
 pub mod chat;
 pub mod config;
 pub mod connection;
