@@ -198,78 +198,69 @@ class AiChatService(
   ): Unit =
     if testMode then
       streamTestResponse(onToken, onDone)
-      return
+    else
+      adapters.get(providerType) match
+        case None =>
+          onError(s"Unsupported AI provider type: $providerType")
+        case Some(adapter) =>
+          val apiKey = encryptedApiKey.map(encryptionService.decryptString)
+          val url = adapter.buildUrl(endpointUrl, model)
+          val body = adapter.buildRequestBody(messages, systemPrompt, model)
+          val authHeaders = adapter.buildAuthHeaders(apiKey)
 
-    val adapter = adapters.getOrElse(providerType, {
-      onError(s"Unsupported AI provider type: $providerType")
-      return
-    })
+          logger.info(s"AI request: $providerType POST $url (model=$model)")
 
-    val apiKey = encryptedApiKey.map(encryptionService.decryptString)
-    val url = adapter.buildUrl(endpointUrl, model)
-    val body = adapter.buildRequestBody(messages, systemPrompt, model)
-    val authHeaders = adapter.buildAuthHeaders(apiKey)
+          try
+            val requestBuilder = HttpRequest.newBuilder()
+              .uri(URI.create(url))
+              .timeout(Duration.ofSeconds(30))
+              .header("Content-Type", "application/json")
+              .POST(HttpRequest.BodyPublishers.ofString(body))
 
-    logger.info(s"AI request: $providerType POST $url (model=$model)")
+            authHeaders.foreach { (name, value) =>
+              requestBuilder.header(name, value)
+            }
 
-    try
-      val requestBuilder = HttpRequest.newBuilder()
-        .uri(URI.create(url))
-        .timeout(Duration.ofSeconds(30))
-        .header("Content-Type", "application/json")
-        .POST(HttpRequest.BodyPublishers.ofString(body))
+            val request = requestBuilder.build()
+            val response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream())
+            val statusCode = response.statusCode()
 
-      authHeaders.foreach { (name, value) =>
-        requestBuilder.header(name, value)
-      }
+            if statusCode >= 400 then
+              val errorReader = new BufferedReader(new InputStreamReader(response.body()))
+              val responseBody = try errorReader.lines().toArray.mkString("\n").take(500) finally errorReader.close()
+              logger.warn(s"AI provider HTTP $statusCode from $url: $responseBody")
+              val detail = statusCode match
+                case 401 | 403 => "AI provider authentication failed — check your API key"
+                case 429       => "AI provider rate limit exceeded — please wait and try again"
+                case _         => s"AI provider returned an error (HTTP $statusCode)"
+              onError(detail)
+            else
+              val reader = new BufferedReader(new InputStreamReader(response.body()))
+              val accumulated = new StringBuilder()
 
-      val request = requestBuilder.build()
-      val response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream())
-      val statusCode = response.statusCode()
-
-      if statusCode >= 400 then
-        val errorReader = new BufferedReader(new InputStreamReader(response.body()))
-        val responseBody = try errorReader.lines().toArray.mkString("\n").take(500) finally errorReader.close()
-        logger.warn(s"AI provider HTTP $statusCode from $url: $responseBody")
-        val detail = statusCode match
-          case 401 | 403 => "AI provider authentication failed — check your API key"
-          case 429       => "AI provider rate limit exceeded — please wait and try again"
-          case _         => s"AI provider returned an error (HTTP $statusCode)"
-        onError(detail)
-        return
-
-      val reader = new BufferedReader(new InputStreamReader(response.body()))
-      val accumulated = new StringBuilder()
-
-      try
-        var line = reader.readLine()
-        while line != null do
-          if adapter.isDone(line) then
-            onDone(accumulated.toString())
-            line = null // exit loop
-          else
-            adapter.parseTokenFromLine(line) match
-              case Some(token) =>
-                accumulated.append(token)
-                onToken(token)
-              case None => // skip non-token lines (comments, empty, event type lines)
-            if line != null then line = reader.readLine()
-      finally
-        reader.close()
-
-      // If we exited the loop without calling onDone (stream ended without done signal)
-      if accumulated.nonEmpty then
-        // onDone may have already been called above; this is a safety net
-        // The caller should handle deduplication
-        ()
-    catch
-      case e: java.net.ConnectException =>
-        onError(s"Cannot reach AI provider at $url")
-      case e: java.net.http.HttpTimeoutException =>
-        onError("AI provider timed out")
-      case NonFatal(e) =>
-        logger.error(s"AI provider stream error: ${e.getMessage}", e)
-        onError("AI provider stream interrupted")
+              try
+                var line = reader.readLine()
+                while line != null do
+                  if adapter.isDone(line) then
+                    onDone(accumulated.toString())
+                    line = null // exit loop
+                  else
+                    adapter.parseTokenFromLine(line) match
+                      case Some(token) =>
+                        accumulated.append(token)
+                        onToken(token)
+                      case None => // skip non-token lines (comments, empty, event type lines)
+                    if line != null then line = reader.readLine()
+              finally
+                reader.close()
+          catch
+            case e: java.net.ConnectException =>
+              onError(s"Cannot reach AI provider at $url")
+            case e: java.net.http.HttpTimeoutException =>
+              onError("AI provider timed out")
+            case NonFatal(e) =>
+              logger.error(s"AI provider stream error: ${e.getMessage}", e)
+              onError("AI provider stream interrupted")
 
   private def streamTestResponse(onToken: String => Unit, onDone: String => Unit): Unit =
     val tokens = List("This", " is", " a", " test", " response.")
