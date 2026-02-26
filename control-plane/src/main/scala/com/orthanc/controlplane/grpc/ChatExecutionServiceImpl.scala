@@ -55,15 +55,35 @@ class ChatExecutionServiceImpl(
         case NodeChatEvent.Event.Ready(ready) =>
           val nodeId = UUID.fromString(ready.nodeId)
           val projectId = UUID.fromString(ready.projectId)
-          registeredNodeId = Some(nodeId)
-          registeredProjectId = Some(projectId)
 
-          chatNodeManager.registerNode(
-            nodeId,
-            projectId,
-            cpEvent => queue.offer(cpEvent)
-          )
-          logger.debug(s"Chat channel: node $nodeId registered for project $projectId")
+          // Validate claimed identity against peer certificate (FR-003)
+          val certNodeId = metadata.getText("x-peer-node-id")
+          val certProjectId = metadata.getText("x-peer-project-id")
+          val identityValid = (certNodeId, certProjectId) match
+            case (Some(cn), Some(cp)) =>
+              cn == ready.nodeId && cp == ready.projectId
+            case (None, None) =>
+              // No cert headers = non-mTLS port (e.g., enrollment). Allow.
+              true
+            case _ =>
+              false
+
+          if !identityValid then
+            logger.warn(
+              s"Chat channel identity mismatch: claimed node=${ready.nodeId} project=${ready.projectId}, " +
+                s"cert node=${certNodeId.getOrElse("?")} project=${certProjectId.getOrElse("?")}"
+            )
+            queue.complete()
+          else
+            registeredNodeId = Some(nodeId)
+            registeredProjectId = Some(projectId)
+
+            chatNodeManager.registerNode(
+              nodeId,
+              projectId,
+              cpEvent => queue.offer(cpEvent)
+            )
+            logger.debug(s"Chat channel: node $nodeId registered for project $projectId")
 
         case NodeChatEvent.Event.Token(token) =>
           handleToken(event.taskId, token)

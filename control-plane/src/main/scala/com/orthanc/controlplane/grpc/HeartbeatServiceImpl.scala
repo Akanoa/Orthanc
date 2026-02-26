@@ -1,6 +1,7 @@
 package com.orthanc.controlplane.grpc
 
 import com.orthanc.controlplane.service.{HeartbeatDirective, HeartbeatService}
+import com.typesafe.scalalogging.LazyLogging
 import io.grpc.Status
 import org.apache.pekko.NotUsed
 import org.apache.pekko.grpc.scaladsl.Metadata
@@ -18,12 +19,36 @@ import scala.concurrent.{ExecutionContext, Future}
 class HeartbeatServiceImpl(
     heartbeatService: HeartbeatService
 )(using ec: ExecutionContext)
-    extends ObservabilityServicePowerApi:
+    extends ObservabilityServicePowerApi
+    with LazyLogging:
 
   override def heartbeat(
       request: HeartbeatRequest,
       metadata: Metadata
   ): Future[HeartbeatResponse] =
+    // Validate claimed identity against peer certificate (FR-004)
+    val certNodeId = metadata.getText("x-peer-node-id")
+    val certProjectId = metadata.getText("x-peer-project-id")
+    val identityValid = (certNodeId, certProjectId) match
+      case (Some(cn), Some(cp)) =>
+        cn == request.nodeId && cp == request.projectId
+      case (None, None) =>
+        // No cert headers = non-mTLS context. Allow.
+        true
+      case _ =>
+        false
+
+    if !identityValid then
+      logger.warn(
+        s"Heartbeat identity mismatch: claimed node=${request.nodeId} project=${request.projectId}, " +
+          s"cert node=${certNodeId.getOrElse("?")} project=${certProjectId.getOrElse("?")}"
+      )
+      return Future.failed(
+        Status.PERMISSION_DENIED
+          .withDescription("Certificate identity does not match claimed identity")
+          .asRuntimeException()
+      )
+
     Future {
       val nodeId = UUID.fromString(request.nodeId)
       val projectId = UUID.fromString(request.projectId)

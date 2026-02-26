@@ -86,15 +86,28 @@ class ChatExecutionServiceSpec extends PostgresSpec:
     }
     (accountId, projectId)
 
+  /** Create metadata with peer certificate identity headers. */
+  private def metadataWithPeerIdentity(nodeId: UUID, projectId: UUID): Metadata =
+    val headers = Map(
+      "x-peer-node-id" -> nodeId.toString,
+      "x-peer-project-id" -> projectId.toString
+    )
+    new Metadata:
+      override val raw: Option[io.grpc.Metadata] = Some(new io.grpc.Metadata())
+      def getText(key: String): Option[String] = headers.get(key)
+      def getBinary(key: String): Option[ByteString] = None
+      def asMap: Map[String, List[MetadataEntry]] = Map.empty
+      def asList: List[(String, MetadataEntry)] = List.empty
+
   /** Open a bidirectional chat channel with controllable input. */
-  private def openChannel(): (
+  private def openChannel(md: Metadata = emptyMetadata): (
     SourceQueueWithComplete[NodeChatEvent],
     scala.concurrent.Future[Seq[ControlPlaneChatEvent]]
   ) =
     val (inQueue, inSource) = Source
       .queue[NodeChatEvent](64, OverflowStrategy.dropHead)
       .preMaterialize()
-    val out = service.chatChannel(inSource, emptyMetadata)
+    val out = service.chatChannel(inSource, md)
     val outFuture = out.runWith(Sink.seq)
     (inQueue, outFuture)
 
@@ -312,6 +325,70 @@ class ChatExecutionServiceSpec extends PostgresSpec:
       chatNodeManager.hasConnectedNodes(projectId) shouldBe false
       chatNodeManager.getActiveTask(taskId) shouldBe None
       activeConversations.contains(conversationId) shouldBe false
+    }
+
+    "accept NodeReady when cert identity matches claimed identity" in {
+      val projectId = UUID.randomUUID()
+      val nodeId = UUID.randomUUID()
+      val md = metadataWithPeerIdentity(nodeId, projectId)
+
+      val (inQueue, inSource) = Source
+        .queue[NodeChatEvent](64, OverflowStrategy.dropHead)
+        .preMaterialize()
+      val out = service.chatChannel(inSource, md)
+      val outFuture = out.runWith(Sink.seq)
+
+      inQueue.offer(NodeChatEvent(
+        event = NodeChatEvent.Event.Ready(NodeReady(nodeId.toString, projectId.toString))
+      ))
+      awaitCondition("node registered")(chatNodeManager.hasConnectedNodes(projectId))
+      chatNodeManager.hasConnectedNodes(projectId) shouldBe true
+
+      inQueue.complete()
+      Await.result(outFuture, 3.seconds)
+    }
+
+    "reject NodeReady when cert projectId does not match claimed projectId" in {
+      val certProjectId = UUID.randomUUID()
+      val claimedProjectId = UUID.randomUUID()
+      val nodeId = UUID.randomUUID()
+      val md = metadataWithPeerIdentity(nodeId, certProjectId)
+
+      val (inQueue, inSource) = Source
+        .queue[NodeChatEvent](64, OverflowStrategy.dropHead)
+        .preMaterialize()
+      val out = service.chatChannel(inSource, md)
+      val outFuture = out.runWith(Sink.seq)
+
+      inQueue.offer(NodeChatEvent(
+        event = NodeChatEvent.Event.Ready(NodeReady(nodeId.toString, claimedProjectId.toString))
+      ))
+
+      // Stream should close and node should NOT be registered
+      Await.result(outFuture, 3.seconds)
+      chatNodeManager.hasConnectedNodes(claimedProjectId) shouldBe false
+      chatNodeManager.hasConnectedNodes(certProjectId) shouldBe false
+    }
+
+    "reject NodeReady when cert nodeId does not match claimed nodeId" in {
+      val projectId = UUID.randomUUID()
+      val certNodeId = UUID.randomUUID()
+      val claimedNodeId = UUID.randomUUID()
+      val md = metadataWithPeerIdentity(certNodeId, projectId)
+
+      val (inQueue, inSource) = Source
+        .queue[NodeChatEvent](64, OverflowStrategy.dropHead)
+        .preMaterialize()
+      val out = service.chatChannel(inSource, md)
+      val outFuture = out.runWith(Sink.seq)
+
+      inQueue.offer(NodeChatEvent(
+        event = NodeChatEvent.Event.Ready(NodeReady(claimedNodeId.toString, projectId.toString))
+      ))
+
+      // Stream should close and node should NOT be registered
+      Await.result(outFuture, 3.seconds)
+      chatNodeManager.hasConnectedNodes(projectId) shouldBe false
     }
 
     "push task assignments through output stream" in {

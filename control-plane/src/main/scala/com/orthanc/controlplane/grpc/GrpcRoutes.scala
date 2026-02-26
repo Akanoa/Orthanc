@@ -3,6 +3,7 @@ package com.orthanc.controlplane.grpc
 import org.apache.pekko.actor.typed.ActorSystem
 import org.apache.pekko.grpc.scaladsl.ServiceHandler
 import org.apache.pekko.http.scaladsl.model.{HttpRequest, HttpResponse}
+import org.apache.pekko.http.scaladsl.model.headers.RawHeader
 import com.orthanc.enrollment.v1.{
   NodeEnrollmentService,
   NodeEnrollmentServicePowerApiHandler
@@ -23,13 +24,17 @@ object GrpcRoutes:
 
   /** Native gRPC handler for port 4040 (mTLS, HTTP/2). Serves both enrollment
     * and heartbeat over native gRPC.
+    *
+    * Wraps the inner handler to extract peer certificate identity from the
+    * SSL session and inject it as custom headers (x-peer-node-id, x-peer-project-id)
+    * so gRPC service implementations can validate via Metadata.
     */
   def nativeHandler(
       enrollmentImpl: NodeEnrollmentServiceImpl,
       heartbeatImpl: HeartbeatServiceImpl,
       chatImpl: ChatExecutionServiceImpl
   )(using system: ActorSystem[?]): HttpRequest => Future[HttpResponse] =
-    ServiceHandler.concatOrNotFound(
+    val inner = ServiceHandler.concatOrNotFound(
       NodeEnrollmentServicePowerApiHandler.partial(enrollmentImpl),
       ObservabilityServicePowerApiHandler.partial(heartbeatImpl),
       ChatExecutionServicePowerApiHandler.partial(chatImpl),
@@ -37,6 +42,14 @@ object GrpcRoutes:
         List(NodeEnrollmentService, ObservabilityService, ChatExecutionService)
       )
     )
+    (request: HttpRequest) =>
+      val enriched = PeerCertificateExtractor.extractPeerIdentity(request) match
+        case Some(identity) =>
+          request
+            .addHeader(RawHeader("x-peer-node-id", identity.nodeId.toString))
+            .addHeader(RawHeader("x-peer-project-id", identity.projectId.toString))
+        case None => request
+      inner(enriched)
 
   /** gRPC handler for port 8080 (behind HTTP/1.1 reverse proxy). Serves
     * enrollment only — heartbeat uses the mTLS port. Returns NotFound for
