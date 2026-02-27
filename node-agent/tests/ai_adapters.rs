@@ -1,4 +1,4 @@
-use orthanc_agent::ai::{self, AiAdapter};
+use orthanc_agent::ai::AiAdapter;
 
 fn sample_messages() -> Vec<(String, String)> {
     vec![
