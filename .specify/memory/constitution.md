@@ -1,26 +1,15 @@
 <!--
   Sync Impact Report
   ==================
-  Version change: 1.1.1 → 1.2.0 (MINOR — added OpenAPI documentation rule)
+  Version change: 1.2.0 → 1.2.1 (PATCH — added cargo fmt rule)
   Modified sections:
-    - Contract-First Design (Principle II) > Rules: added mandatory
-      OpenAPI documentation rule for all REST endpoints. Every endpoint
-      MUST have summary, description, request/response schemas, error
-      responses, and security requirements declared. The generated
-      OpenAPI document MUST pass validation against the OpenAPI 3.x
-      JSON Schema.
+    - Development Workflow: added "Code formatting" rule requiring
+      `cargo fmt` to be run on all Rust code before pushing.
   Added sections: None
   Removed sections: None
   Templates requiring updates:
-    - None (rule is enforced via endpoint code and OpenAPI validation)
-  Retroactive compliance notes:
-    - Feature 024-openapi-endpoint: this feature implements the rule
-      itself — bringing all 38 existing endpoints into compliance.
-    - All future features adding REST endpoints MUST include OpenAPI
-      annotations as part of the endpoint definition.
-  Follow-up TODOs:
-    - Complete 024-openapi-endpoint implementation to bring existing
-      endpoints into compliance with this new rule.
+    - None (rule is enforced at developer workflow level, not templates)
+  Follow-up TODOs: None
 -->
 
 # Orthanc Constitution
@@ -211,6 +200,8 @@ Rules:
   test tasks. Test sources MUST compile and pass before merge.
 - **Code review**: All changes MUST be reviewed before merging to main.
   Reviews MUST verify compliance with this constitution.
+- **Code formatting**: `cargo fmt` MUST be run on all Rust code before
+  pushing. Unformatted Rust code MUST NOT be pushed to the remote.
 - **Commit hygiene**: Commits MUST be atomic and descriptive. One
   logical change per commit. Squash-merge is acceptable for feature
   branches.
@@ -236,4 +227,4 @@ Compliance:
 - Complexity beyond what a principle permits MUST be justified in the
   plan's "Complexity Tracking" table.
 
-**Version**: 1.2.0 | **Ratified**: 2026-02-09 | **Last Amended**: 2026-02-17
+**Version**: 1.2.1 | **Ratified**: 2026-02-09 | **Last Amended**: 2026-02-27
