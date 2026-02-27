@@ -31,7 +31,7 @@ rustls-native-certs = "0.8"
 webpki-roots = "0.26"
 http-body-util = "0.1"
 tower = "0.5"
-reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls", "cookies"] }
 futures-util = "0.3"
 tokio-stream = "0.1"
 jsonschema = { version = "0.42", default-features = false }

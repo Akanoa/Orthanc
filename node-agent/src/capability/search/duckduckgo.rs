@@ -4,7 +4,7 @@ use scraper::{Html, Selector};
 use super::{SearchError, SearchProvider, SearchResponse, SearchResult};
 
 const DDG_URL: &str = "https://html.duckduckgo.com/html/";
-const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const TIMEOUT_SECS: u64 = 15;
 const MAX_TITLE_LEN: usize = 200;
 const MAX_SNIPPET_LEN: usize = 500;
@@ -25,6 +25,7 @@ impl DuckDuckGoProvider {
         let client = reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .timeout(std::time::Duration::from_secs(TIMEOUT_SECS))
+            .cookie_store(true)
             .build()
             .expect("failed to build reqwest client");
         Self { client }
@@ -91,8 +92,16 @@ impl SearchProvider for DuckDuckGoProvider {
     async fn search(&self, query: &str, max_results: usize) -> Result<SearchResponse, SearchError> {
         let response = self
             .client
-            .get(DDG_URL)
-            .query(&[("q", query)])
+            .post(DDG_URL)
+            .header(
+                "Accept",
+                "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            )
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .header("Referer", "https://html.duckduckgo.com/")
+            .header("Origin", "https://html.duckduckgo.com")
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .body(format!("q={}&b=", urlencod(query)))
             .send()
             .await
             .map_err(|e| {
@@ -199,6 +208,24 @@ fn urldecode(s: &str) -> String {
             result.push(' ');
         } else {
             result.push(b as char);
+        }
+    }
+    result
+}
+
+/// Percent-encode a string for use in application/x-www-form-urlencoded bodies.
+fn urlencod(s: &str) -> String {
+    let mut result = String::with_capacity(s.len() * 2);
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                result.push(b as char);
+            }
+            b' ' => result.push('+'),
+            _ => {
+                result.push('%');
+                result.push_str(&format!("{:02X}", b));
+            }
         }
     }
     result
