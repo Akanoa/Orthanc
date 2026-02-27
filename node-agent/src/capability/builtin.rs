@@ -1,0 +1,378 @@
+use async_trait::async_trait;
+use serde_json::{json, Value};
+
+use super::{Capability, CapabilityContext, CapabilityError, CapabilityRegistry};
+
+// ── git_read ──
+
+pub struct GitReadCapability;
+
+#[async_trait]
+impl Capability for GitReadCapability {
+    fn name(&self) -> &str {
+        "git_read"
+    }
+    fn description(&self) -> &str {
+        "Read the contents of a file from the git repository. You have read-only access to any file in the task's assigned repository. The file is read from the local workspace snapshot — it reflects the state at the last fetch, not necessarily the latest remote state. Use git_ref to read from a specific commit or tag."
+    }
+    fn input_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "file_path": {
+                    "type": "string",
+                    "description": "Path to the file within the repository, relative to the repository root (e.g., 'src/main.rs', 'docs/README.md')"
+                },
+                "git_ref": {
+                    "type": "string",
+                    "description": "Git reference to read from: branch name, commit SHA, or tag. Defaults to the current workspace HEAD if omitted.",
+                    "default": "HEAD"
+                }
+            },
+            "required": ["file_path"]
+        })
+    }
+    fn output_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "content": {
+                    "type": "string",
+                    "description": "The file contents. Text files are returned as UTF-8 strings. Binary files are base64-encoded."
+                },
+                "encoding": {
+                    "type": "string",
+                    "enum": ["utf-8", "base64"],
+                    "description": "Encoding of the content field. 'utf-8' for text files, 'base64' for binary files."
+                }
+            },
+            "required": ["content", "encoding"]
+        })
+    }
+    async fn execute(
+        &self,
+        _input: Value,
+        _ctx: &CapabilityContext,
+    ) -> Result<Value, CapabilityError> {
+        Err(CapabilityError::Permanent {
+            message: "Capability 'git_read' is not yet implemented".to_string(),
+        })
+    }
+}
+
+// ── git_commit ──
+
+pub struct GitCommitCapability;
+
+#[async_trait]
+impl Capability for GitCommitCapability {
+    fn name(&self) -> &str {
+        "git_commit"
+    }
+    fn description(&self) -> &str {
+        "Stage the specified files and create a commit on the task's assigned branch. The commit is automatically pushed to the remote. You can only modify files within your assigned file scope — attempts to commit out-of-scope files will be rejected. Provide a clear, descriptive commit message."
+    }
+    fn input_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "files": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "minItems": 1,
+                    "description": "File paths to stage for commit, relative to the repository root. All files must be within the task's allowed file scope."
+                },
+                "message": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Commit message summarizing the changes. Will be prefixed with '[orthanc]' and appended with task metadata automatically."
+                }
+            },
+            "required": ["files", "message"]
+        })
+    }
+    fn output_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "sha": {
+                    "type": "string",
+                    "description": "The SHA-1 hash of the created commit."
+                }
+            },
+            "required": ["sha"]
+        })
+    }
+    async fn execute(
+        &self,
+        _input: Value,
+        _ctx: &CapabilityContext,
+    ) -> Result<Value, CapabilityError> {
+        Err(CapabilityError::Permanent {
+            message: "Capability 'git_commit' is not yet implemented".to_string(),
+        })
+    }
+}
+
+// ── file_write ──
+
+pub struct FileWriteCapability;
+
+#[async_trait]
+impl Capability for FileWriteCapability {
+    fn name(&self) -> &str {
+        "file_write"
+    }
+    fn description(&self) -> &str {
+        "Write content to a file in the task's workspace. The file is created if it doesn't exist or overwritten if it does. This writes to the local workspace only — use git_commit afterward to commit and push the changes. You can only write to files within your assigned workspace scope."
+    }
+    fn input_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "File path relative to the workspace root (e.g., 'src/auth/login.rs'). Parent directories are created automatically if they don't exist."
+                },
+                "content": {
+                    "type": "string",
+                    "description": "The complete file content to write. For text files, provide the content as a UTF-8 string."
+                }
+            },
+            "required": ["path", "content"]
+        })
+    }
+    fn output_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "written_path": {
+                    "type": "string",
+                    "description": "The absolute path where the file was written."
+                },
+                "bytes_written": {
+                    "type": "integer",
+                    "description": "Number of bytes written to the file."
+                }
+            },
+            "required": ["written_path", "bytes_written"]
+        })
+    }
+    async fn execute(
+        &self,
+        _input: Value,
+        _ctx: &CapabilityContext,
+    ) -> Result<Value, CapabilityError> {
+        Err(CapabilityError::Permanent {
+            message: "Capability 'file_write' is not yet implemented".to_string(),
+        })
+    }
+}
+
+// ── shell_exec ──
+
+pub struct ShellExecCapability;
+
+#[async_trait]
+impl Capability for ShellExecCapability {
+    fn name(&self) -> &str {
+        "shell_exec"
+    }
+    fn description(&self) -> &str {
+        "Execute a shell command in a sandboxed environment. IMPORTANT CONSTRAINTS: (1) No network access — commands cannot make HTTP requests, DNS lookups, or any network calls. (2) Restricted filesystem — read-only access except within the task's workspace directory. (3) Configurable timeout — commands that exceed the timeout are killed. Use this for build commands (cargo build, npm install), test execution (cargo test, pytest), file manipulation (mkdir, cp, mv), and code analysis tools."
+    }
+    fn input_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "command": {
+                    "type": "string",
+                    "description": "The command to execute (e.g., 'cargo', 'npm', 'python', 'grep'). Must be an executable available in the sandbox PATH."
+                },
+                "args": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "Command-line arguments passed to the command.",
+                    "default": []
+                },
+                "timeout_seconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 600,
+                    "description": "Maximum execution time in seconds. The command is killed if it exceeds this limit.",
+                    "default": 30
+                },
+                "working_directory": {
+                    "type": "string",
+                    "description": "Working directory for the command, relative to the workspace root. Defaults to the workspace root if omitted."
+                }
+            },
+            "required": ["command"]
+        })
+    }
+    fn output_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "stdout": { "type": "string", "description": "Standard output captured from the command." },
+                "stderr": { "type": "string", "description": "Standard error output captured from the command." },
+                "exit_code": { "type": "integer", "description": "Process exit code. 0 indicates success, non-zero indicates failure." }
+            },
+            "required": ["stdout", "stderr", "exit_code"]
+        })
+    }
+    async fn execute(
+        &self,
+        _input: Value,
+        _ctx: &CapabilityContext,
+    ) -> Result<Value, CapabilityError> {
+        Err(CapabilityError::Permanent {
+            message: "Capability 'shell_exec' is not yet implemented".to_string(),
+        })
+    }
+}
+
+// ── spawn_child ──
+
+pub struct SpawnChildCapability;
+
+#[async_trait]
+impl Capability for SpawnChildCapability {
+    fn name(&self) -> &str {
+        "spawn_child"
+    }
+    fn description(&self) -> &str {
+        "Spawn child tasks to be executed by other agents. You can only use this tool if you are an organizer-grade agent (Architect, Analyst, or Merge Master). Each child task is assigned to a new Uruk with the specified role, task definition, and capability whitelist. Child results are delivered back to you when they complete. Child tasks count against the task tree quota — spawning beyond the limit will be rejected."
+    }
+    fn input_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "role": {
+                    "type": "string",
+                    "description": "The agent role for the child Uruk, from the role taxonomy (e.g., 'developer', 'architect', 'security_assessor', 'designer'). Determines the child's behavioral constraints and default capabilities."
+                },
+                "task_definition": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Natural language description of the work the child Uruk must accomplish. This becomes the child's task assignment."
+                },
+                "context_documents": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "path": {
+                                "type": "string",
+                                "description": "Label or file path for this document (e.g., 'src/auth/login.rs', 'spec: 004/spec.md')"
+                            },
+                            "type": {
+                                "type": "string",
+                                "enum": ["source", "spec", "adr", "test", "config", "other"],
+                                "description": "Document type, used for labeling in the child's prompt context."
+                            },
+                            "content": {
+                                "type": "string",
+                                "description": "The document content to include in the child's scoped context."
+                            }
+                        },
+                        "required": ["path", "type", "content"]
+                    },
+                    "description": "Scoped context documents to provide to the child Uruk. Executor-grade children receive only these documents as context."
+                },
+                "capability_whitelist": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "List of capability names the child Uruk is permitted to use (e.g., ['git_read', 'git_commit', 'file_write', 'shell_exec']). If omitted, the child receives the default whitelist for its role."
+                }
+            },
+            "required": ["role", "task_definition"]
+        })
+    }
+    fn output_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "child_task_ids": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "UUIDs of the created child tasks. Results will be delivered via child_result entries in working memory when the child completes."
+                }
+            },
+            "required": ["child_task_ids"]
+        })
+    }
+    async fn execute(
+        &self,
+        _input: Value,
+        _ctx: &CapabilityContext,
+    ) -> Result<Value, CapabilityError> {
+        Err(CapabilityError::Permanent {
+            message: "Capability 'spawn_child' is not yet implemented".to_string(),
+        })
+    }
+}
+
+// ── task_complete ──
+
+pub struct TaskCompleteCapability;
+
+#[async_trait]
+impl Capability for TaskCompleteCapability {
+    fn name(&self) -> &str {
+        "task_complete"
+    }
+    fn description(&self) -> &str {
+        "Signal that the task is complete. Call this tool when you have finished all required work. You MUST call this tool to end the task — simply stating \"I'm done\" in text is not sufficient. Use status \"success\" for full completion, \"partial\" if some work remains, or \"blocked\" if you cannot proceed."
+    }
+    fn input_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "summary": {
+                    "type": "string",
+                    "description": "A concise summary of the work completed."
+                },
+                "artifacts": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "List of artifacts produced (file paths, commit SHAs, etc.)."
+                },
+                "status": {
+                    "type": "string",
+                    "enum": ["success", "partial", "blocked"],
+                    "description": "Overall completion status."
+                },
+                "blockers": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "If status is 'partial' or 'blocked', what prevented full completion."
+                }
+            },
+            "required": ["summary", "status"]
+        })
+    }
+    fn output_schema(&self) -> Value {
+        Value::Null
+    }
+    async fn execute(
+        &self,
+        input: Value,
+        _ctx: &CapabilityContext,
+    ) -> Result<Value, CapabilityError> {
+        // task_complete signals completion — return the input as-is
+        Ok(input)
+    }
+}
+
+/// Create a registry with all 6 built-in capabilities registered.
+pub fn register_builtins() -> CapabilityRegistry {
+    let mut registry = CapabilityRegistry::new();
+    registry.register(Box::new(GitReadCapability));
+    registry.register(Box::new(GitCommitCapability));
+    registry.register(Box::new(FileWriteCapability));
+    registry.register(Box::new(ShellExecCapability));
+    registry.register(Box::new(SpawnChildCapability));
+    registry.register(Box::new(TaskCompleteCapability));
+    registry
+}

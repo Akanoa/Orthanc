@@ -68,6 +68,7 @@ message ChatTaskAssignment {
   string model = 6;
   string system_prompt = 7;
   repeated ConversationMessage messages = 8;  // Conversation history for multi-turn context
+  repeated string capability_whitelist = 9;   // Capability names the agent may use (empty = default all)
 }
 
 message ConversationMessage {

@@ -1,4 +1,11 @@
-use super::{escape_json, format_openai_messages, AiAdapter};
+use super::openai::{
+    build_openai_request_with_tools, format_openai_tool_results, parse_openai_tool_calls,
+};
+use super::{
+    escape_json, format_openai_messages, AiAdapter, ConversationMessage, ToolCallParseEvent,
+    ToolResult,
+};
+use crate::capability::ToolDefinition;
 
 pub struct AzureOpenAiAdapter;
 
@@ -47,5 +54,23 @@ impl AiAdapter for AzureOpenAiAdapter {
 
     fn is_done(&self, line: &str) -> bool {
         line == "data: [DONE]"
+    }
+
+    fn build_request_body_with_tools(
+        &self,
+        model: &str,
+        system_prompt: &str,
+        messages: &[ConversationMessage],
+        tools: &[ToolDefinition],
+    ) -> String {
+        build_openai_request_with_tools(model, system_prompt, messages, tools)
+    }
+
+    fn parse_tool_calls(&self, line: &str) -> Option<ToolCallParseEvent> {
+        parse_openai_tool_calls(line)
+    }
+
+    fn format_tool_results(&self, results: &[ToolResult]) -> Vec<ConversationMessage> {
+        format_openai_tool_results(results)
     }
 }

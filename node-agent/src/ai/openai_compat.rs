@@ -1,5 +1,6 @@
 use super::openai::OpenAiAdapter;
-use super::AiAdapter;
+use super::{AiAdapter, ConversationMessage, ToolCallParseEvent, ToolResult};
+use crate::capability::ToolDefinition;
 
 /// OpenAI-compatible adapter — delegates entirely to the OpenAI adapter.
 /// The endpoint URL is expected to be the base URL of the compatible service.
@@ -29,5 +30,23 @@ impl AiAdapter for OpenAiCompatibleAdapter {
 
     fn is_done(&self, line: &str) -> bool {
         OpenAiAdapter.is_done(line)
+    }
+
+    fn build_request_body_with_tools(
+        &self,
+        model: &str,
+        system_prompt: &str,
+        messages: &[ConversationMessage],
+        tools: &[ToolDefinition],
+    ) -> String {
+        OpenAiAdapter.build_request_body_with_tools(model, system_prompt, messages, tools)
+    }
+
+    fn parse_tool_calls(&self, line: &str) -> Option<ToolCallParseEvent> {
+        OpenAiAdapter.parse_tool_calls(line)
+    }
+
+    fn format_tool_results(&self, results: &[ToolResult]) -> Vec<ConversationMessage> {
+        OpenAiAdapter.format_tool_results(results)
     }
 }

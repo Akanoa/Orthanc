@@ -44,6 +44,8 @@ Auto-generated from all feature plans. Last updated: 2026-02-11
 - Scala 3.5+ / JVM 21 (control plane only — no Rust changes) + Pekko HTTP 1.1.0 (SSL session attribute), pekko-grpc 1.1.1 (Power API with Metadata), BouncyCastle 1.83 (existing — X.509 cert parsing) (065-grpc-cert-validation)
 - N/A (no database changes — purely in-memory identity validation) (065-grpc-cert-validation)
 - N/A — ADR document only (Markdown) + ADR-0015 (Capability Model), ADR-0019 (Uruk-AI Interaction), ADR-0021 (Agent-Git Interaction), ADR-0009 (AI Provider Integration) (066-uruk-tool-context)
+- Rust stable (node agent) + Scala 3.5+/JVM 21 (control plane, minimal change) + jsonschema 0.42 (new), serde_json 1 (existing), tokio 1 (existing), tonic 0.14 (existing), reqwest 0.12 (existing), async-trait (new) (067-tool-definition-inject)
+- N/A (no database changes) (067-tool-definition-inject)
 
 - Scala 3.5+/JVM 21 (control plane) + Rust stable (node agent) + sysinfo crate (RAM detection), Flyway V015 (NUMERIC CPU columns), pekko-grpc 1.1.1 (039-enrollment-resource-quota)
 - PostgreSQL (ALTER COLUMN INTEGER → NUMERIC(10,2) on enrollment_tokens.requested_cpu_cores, node_registrations.reserved_cpu_cores) (039-enrollment-resource-quota)
@@ -69,9 +71,9 @@ cargo test; cargo clippy
 Rust (stable) for node agents (ADR-0002); Scala 3.5+/JVM 21 for control-plane side (ADR-0002): Follow standard conventions
 
 ## Recent Changes
+- 067-tool-definition-inject: Added Rust stable (node agent) + Scala 3.5+/JVM 21 (control plane, minimal change) + jsonschema 0.42 (new), serde_json 1 (existing), tokio 1 (existing), tonic 0.14 (existing), reqwest 0.12 (existing), async-trait (new)
 - 066-uruk-tool-context: Added N/A — ADR document only (Markdown) + ADR-0015 (Capability Model), ADR-0019 (Uruk-AI Interaction), ADR-0021 (Agent-Git Interaction), ADR-0009 (AI Provider Integration)
 - 065-grpc-cert-validation: Added Scala 3.5+ / JVM 21 (control plane only — no Rust changes) + Pekko HTTP 1.1.0 (SSL session attribute), pekko-grpc 1.1.1 (Power API with Metadata), BouncyCastle 1.83 (existing — X.509 cert parsing)
-- 064-node-agent-ai-chat: Added Scala 3.5+ / JVM 21 (control plane) + Rust stable (node agent) + Pekko HTTP 1.1.0, pekko-grpc 1.1.1, Tapir 1.11.11, ScalikeJDBC 4.3.2, Circe (Scala); tonic 0.14, tonic-prost 0.14, reqwest (new), tokio 1.x, serde_json (Rust)
 
 
 

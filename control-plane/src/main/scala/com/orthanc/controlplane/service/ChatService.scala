@@ -93,9 +93,9 @@ class ChatService(
       )
     }
 
-    // 6. Look up role for system prompt
-    val role = DB.readOnly { implicit session =>
-      agentRoleRepository.findById(roleId)
+    // 6. Look up role for system prompt and permissions
+    val (role, rolePermissions) = DB.readOnly { implicit session =>
+      (agentRoleRepository.findById(roleId), agentRoleRepository.findPermissionsByRoleId(roleId))
     }
     val systemPrompt = role
       .flatMap(_.defaultContext)
@@ -118,7 +118,7 @@ class ChatService(
     if chatNodeManager.hasConnectedNodes(projectId) then
       routeThroughNode(
         projectId, roleId, roleName, conversation.id,
-        pwc, model, systemPrompt, history
+        pwc, model, systemPrompt, history, rolePermissions
       )
     else
       routeDirectly(
@@ -138,7 +138,8 @@ class ChatService(
       pwc: AiProviderWithCredentialAndKey,
       model: String,
       systemPrompt: String,
-      history: List[ChatMessage]
+      history: List[ChatMessage],
+      rolePermissions: List[String]
   ): Unit =
     val taskId = UUID.randomUUID()
 
@@ -153,7 +154,8 @@ class ChatService(
       apiKey = apiKey,
       model = model,
       systemPrompt = systemPrompt,
-      messages = history.map(m => ConversationMessage(role = m.role, content = m.content))
+      messages = history.map(m => ConversationMessage(role = m.role, content = m.content)),
+      capabilityWhitelist = rolePermissions
     )
 
     logger.debug(s"Routing chat task through node: task=$taskId project=$projectId")
