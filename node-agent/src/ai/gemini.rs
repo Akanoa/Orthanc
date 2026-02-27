@@ -96,10 +96,14 @@ impl AiAdapter for GeminiAdapter {
                         "parts": [{"functionCall": {"name": name, "args": input}}]
                     }));
                 }
-                ConversationMessage::ToolResult { tool_call_id: _, content, .. } => {
+                ConversationMessage::ToolResult {
+                    tool_call_id: _,
+                    content,
+                    ..
+                } => {
                     // Try to parse content as JSON for the response object
-                    let response_val: serde_json::Value =
-                        serde_json::from_str(content).unwrap_or(serde_json::json!({"result": content}));
+                    let response_val: serde_json::Value = serde_json::from_str(content)
+                        .unwrap_or(serde_json::json!({"result": content}));
                     contents.push(serde_json::json!({
                         "role": "function",
                         "parts": [{"functionResponse": {"name": "tool", "response": response_val}}]

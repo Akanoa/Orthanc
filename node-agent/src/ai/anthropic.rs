@@ -86,7 +86,11 @@ impl AiAdapter for AnthropicAdapter {
                         }]
                     }));
                 }
-                ConversationMessage::ToolResult { tool_call_id, content, is_error } => {
+                ConversationMessage::ToolResult {
+                    tool_call_id,
+                    content,
+                    is_error,
+                } => {
                     msgs.push(serde_json::json!({
                         "role": "user",
                         "content": [{

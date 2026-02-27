@@ -59,10 +59,7 @@ fn test_tool_definitions_full_whitelist() {
 fn test_ai_complete_never_in_tool_definitions() {
     let registry = register_builtins();
     // Even if explicitly in whitelist, ai_complete should never appear
-    let whitelist = vec![
-        "ai_complete".to_string(),
-        "git_read".to_string(),
-    ];
+    let whitelist = vec!["ai_complete".to_string(), "git_read".to_string()];
     let defs = registry.tool_definitions(&whitelist);
 
     let names: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
@@ -88,10 +85,7 @@ fn test_duplicate_registration_panics() {
 #[test]
 fn test_unrecognized_whitelist_name_omitted() {
     let registry = register_builtins();
-    let whitelist = vec![
-        "git_read".to_string(),
-        "nonexistent_tool".to_string(),
-    ];
+    let whitelist = vec!["git_read".to_string(), "nonexistent_tool".to_string()];
     let defs = registry.tool_definitions(&whitelist);
 
     let names: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
@@ -136,7 +130,9 @@ fn test_stub_schemas_match_adr0026() {
     let schema = spawn_child.input_schema();
     let required = schema.get("required").unwrap().as_array().unwrap();
     assert!(required.iter().any(|v| v.as_str() == Some("role")));
-    assert!(required.iter().any(|v| v.as_str() == Some("task_definition")));
+    assert!(required
+        .iter()
+        .any(|v| v.as_str() == Some("task_definition")));
 
     // task_complete: requires summary and status
     let task_complete = registry.get("task_complete").unwrap();
@@ -227,7 +223,11 @@ fn test_gemini_build_request_with_tools() {
     // Verify Gemini format: tools with functionDeclarations
     let tools_arr = parsed.get("tools").unwrap().as_array().unwrap();
     assert_eq!(tools_arr.len(), 1);
-    let func_decls = tools_arr[0].get("functionDeclarations").unwrap().as_array().unwrap();
+    let func_decls = tools_arr[0]
+        .get("functionDeclarations")
+        .unwrap()
+        .as_array()
+        .unwrap();
     assert_eq!(func_decls.len(), 1);
     assert_eq!(func_decls[0]["name"], "test_tool");
     assert_eq!(func_decls[0]["description"], "A test tool");
@@ -253,7 +253,10 @@ fn test_validate_git_read_missing_file_path() {
     assert_eq!(err.capability, "git_read");
     assert!(!err.violations.is_empty());
     // Should mention file_path is required
-    assert!(err.violations.iter().any(|v| v.message.contains("file_path") || v.message.contains("required")));
+    assert!(err
+        .violations
+        .iter()
+        .any(|v| v.message.contains("file_path") || v.message.contains("required")));
 }
 
 #[test]
@@ -437,15 +440,23 @@ fn test_custom_capability_in_whitelist() {
 
     #[async_trait]
     impl Capability for CustomCap {
-        fn name(&self) -> &str { "custom_tool" }
-        fn description(&self) -> &str { "A custom tool" }
+        fn name(&self) -> &str {
+            "custom_tool"
+        }
+        fn description(&self) -> &str {
+            "A custom tool"
+        }
         fn input_schema(&self) -> serde_json::Value {
             json!({"type": "object", "properties": {}})
         }
         fn output_schema(&self) -> serde_json::Value {
             json!({"type": "object"})
         }
-        async fn execute(&self, _input: serde_json::Value, _ctx: &CapabilityContext) -> Result<serde_json::Value, CapabilityError> {
+        async fn execute(
+            &self,
+            _input: serde_json::Value,
+            _ctx: &CapabilityContext,
+        ) -> Result<serde_json::Value, CapabilityError> {
             Ok(json!({}))
         }
     }
@@ -469,15 +480,23 @@ fn test_custom_capability_not_in_whitelist() {
 
     #[async_trait]
     impl Capability for CustomCap {
-        fn name(&self) -> &str { "custom_tool" }
-        fn description(&self) -> &str { "A custom tool" }
+        fn name(&self) -> &str {
+            "custom_tool"
+        }
+        fn description(&self) -> &str {
+            "A custom tool"
+        }
         fn input_schema(&self) -> serde_json::Value {
             json!({"type": "object", "properties": {}})
         }
         fn output_schema(&self) -> serde_json::Value {
             json!({"type": "object"})
         }
-        async fn execute(&self, _input: serde_json::Value, _ctx: &CapabilityContext) -> Result<serde_json::Value, CapabilityError> {
+        async fn execute(
+            &self,
+            _input: serde_json::Value,
+            _ctx: &CapabilityContext,
+        ) -> Result<serde_json::Value, CapabilityError> {
             Ok(json!({}))
         }
     }

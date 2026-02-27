@@ -1,4 +1,7 @@
-use super::{escape_json, format_openai_messages, AiAdapter, ConversationMessage, ToolCallParseEvent, ToolResult};
+use super::{
+    escape_json, format_openai_messages, AiAdapter, ConversationMessage, ToolCallParseEvent,
+    ToolResult,
+};
 use crate::capability::ToolDefinition;
 
 pub struct OpenAiAdapter;
@@ -97,7 +100,11 @@ pub fn build_openai_request_with_tools(
                     }]
                 }));
             }
-            ConversationMessage::ToolResult { tool_call_id, content, .. } => {
+            ConversationMessage::ToolResult {
+                tool_call_id,
+                content,
+                ..
+            } => {
                 msgs.push(serde_json::json!({
                     "role": "tool",
                     "tool_call_id": tool_call_id,
@@ -174,9 +181,7 @@ pub fn parse_openai_tool_calls(line: &str) -> Option<ToolCallParseEvent> {
     // Check finish_reason
     if let Some(finish) = choice.get("finish_reason").and_then(|f| f.as_str()) {
         if finish == "tool_calls" || finish == "stop" {
-            return Some(ToolCallParseEvent::End {
-                id: String::new(),
-            });
+            return Some(ToolCallParseEvent::End { id: String::new() });
         }
     }
 

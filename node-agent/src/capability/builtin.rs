@@ -49,8 +49,14 @@ impl Capability for GitReadCapability {
             "required": ["content", "encoding"]
         })
     }
-    async fn execute(&self, _input: Value, _ctx: &CapabilityContext) -> Result<Value, CapabilityError> {
-        Err(CapabilityError::Permanent { message: "Capability 'git_read' is not yet implemented".to_string() })
+    async fn execute(
+        &self,
+        _input: Value,
+        _ctx: &CapabilityContext,
+    ) -> Result<Value, CapabilityError> {
+        Err(CapabilityError::Permanent {
+            message: "Capability 'git_read' is not yet implemented".to_string(),
+        })
     }
 }
 
@@ -97,8 +103,14 @@ impl Capability for GitCommitCapability {
             "required": ["sha"]
         })
     }
-    async fn execute(&self, _input: Value, _ctx: &CapabilityContext) -> Result<Value, CapabilityError> {
-        Err(CapabilityError::Permanent { message: "Capability 'git_commit' is not yet implemented".to_string() })
+    async fn execute(
+        &self,
+        _input: Value,
+        _ctx: &CapabilityContext,
+    ) -> Result<Value, CapabilityError> {
+        Err(CapabilityError::Permanent {
+            message: "Capability 'git_commit' is not yet implemented".to_string(),
+        })
     }
 }
 
@@ -146,8 +158,14 @@ impl Capability for FileWriteCapability {
             "required": ["written_path", "bytes_written"]
         })
     }
-    async fn execute(&self, _input: Value, _ctx: &CapabilityContext) -> Result<Value, CapabilityError> {
-        Err(CapabilityError::Permanent { message: "Capability 'file_write' is not yet implemented".to_string() })
+    async fn execute(
+        &self,
+        _input: Value,
+        _ctx: &CapabilityContext,
+    ) -> Result<Value, CapabilityError> {
+        Err(CapabilityError::Permanent {
+            message: "Capability 'file_write' is not yet implemented".to_string(),
+        })
     }
 }
 
@@ -203,8 +221,14 @@ impl Capability for ShellExecCapability {
             "required": ["stdout", "stderr", "exit_code"]
         })
     }
-    async fn execute(&self, _input: Value, _ctx: &CapabilityContext) -> Result<Value, CapabilityError> {
-        Err(CapabilityError::Permanent { message: "Capability 'shell_exec' is not yet implemented".to_string() })
+    async fn execute(
+        &self,
+        _input: Value,
+        _ctx: &CapabilityContext,
+    ) -> Result<Value, CapabilityError> {
+        Err(CapabilityError::Permanent {
+            message: "Capability 'shell_exec' is not yet implemented".to_string(),
+        })
     }
 }
 
@@ -278,8 +302,14 @@ impl Capability for SpawnChildCapability {
             "required": ["child_task_ids"]
         })
     }
-    async fn execute(&self, _input: Value, _ctx: &CapabilityContext) -> Result<Value, CapabilityError> {
-        Err(CapabilityError::Permanent { message: "Capability 'spawn_child' is not yet implemented".to_string() })
+    async fn execute(
+        &self,
+        _input: Value,
+        _ctx: &CapabilityContext,
+    ) -> Result<Value, CapabilityError> {
+        Err(CapabilityError::Permanent {
+            message: "Capability 'spawn_child' is not yet implemented".to_string(),
+        })
     }
 }
 
@@ -325,7 +355,11 @@ impl Capability for TaskCompleteCapability {
     fn output_schema(&self) -> Value {
         Value::Null
     }
-    async fn execute(&self, input: Value, _ctx: &CapabilityContext) -> Result<Value, CapabilityError> {
+    async fn execute(
+        &self,
+        input: Value,
+        _ctx: &CapabilityContext,
+    ) -> Result<Value, CapabilityError> {
         // task_complete signals completion — return the input as-is
         Ok(input)
     }

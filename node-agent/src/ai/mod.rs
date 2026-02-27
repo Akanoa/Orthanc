@@ -10,9 +10,20 @@ use crate::capability::ToolDefinition;
 /// Provider-agnostic conversation message for tool-aware methods.
 #[derive(Debug, Clone)]
 pub enum ConversationMessage {
-    Text { role: String, content: String },
-    ToolUse { id: String, name: String, input: serde_json::Value },
-    ToolResult { tool_call_id: String, content: String, is_error: bool },
+    Text {
+        role: String,
+        content: String,
+    },
+    ToolUse {
+        id: String,
+        name: String,
+        input: serde_json::Value,
+    },
+    ToolResult {
+        tool_call_id: String,
+        content: String,
+        is_error: bool,
+    },
 }
 
 /// A tool call assembled from streaming parse events.

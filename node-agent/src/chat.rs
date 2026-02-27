@@ -258,7 +258,13 @@ async fn execute_chat_task(assignment: ChatTaskAssignment, tx: mpsc::Sender<Node
     {
         Ok(c) => c,
         Err(e) => {
-            send_error(&tx, &task_id, &format!("Failed to create HTTP client: {}", e), false).await;
+            send_error(
+                &tx,
+                &task_id,
+                &format!("Failed to create HTTP client: {}", e),
+                false,
+            )
+            .await;
             return;
         }
     };
@@ -440,10 +446,18 @@ async fn execute_chat_task(assignment: ChatTaskAssignment, tx: mpsc::Sender<Node
                         }
                         Err(e) => {
                             let msg = match e {
-                                crate::capability::CapabilityError::Permanent { message } => message,
-                                crate::capability::CapabilityError::Transient { message, .. } => message,
-                                crate::capability::CapabilityError::InvalidInput { message } => message,
-                                crate::capability::CapabilityError::Cancelled => "Cancelled".to_string(),
+                                crate::capability::CapabilityError::Permanent { message } => {
+                                    message
+                                }
+                                crate::capability::CapabilityError::Transient {
+                                    message, ..
+                                } => message,
+                                crate::capability::CapabilityError::InvalidInput { message } => {
+                                    message
+                                }
+                                crate::capability::CapabilityError::Cancelled => {
+                                    "Cancelled".to_string()
+                                }
                             };
                             tool_results.push(ToolResult {
                                 tool_call_id: tc.id.clone(),
@@ -543,8 +557,8 @@ async fn stream_with_tool_calls(
                         };
                         if let Some(key) = key {
                             if let Some((name, args_str)) = pending_tool_calls.remove(&key) {
-                                let arguments: serde_json::Value =
-                                    serde_json::from_str(&args_str).unwrap_or(serde_json::json!({}));
+                                let arguments: serde_json::Value = serde_json::from_str(&args_str)
+                                    .unwrap_or(serde_json::json!({}));
                                 tool_calls.push(ToolCall {
                                     id: key,
                                     name,
@@ -578,7 +592,11 @@ async fn stream_with_tool_calls(
                         for (id, (name, args_str)) in pending_tool_calls.drain() {
                             let arguments: serde_json::Value =
                                 serde_json::from_str(&args_str).unwrap_or(serde_json::json!({}));
-                            tool_calls.push(ToolCall { id, name, arguments });
+                            tool_calls.push(ToolCall {
+                                id,
+                                name,
+                                arguments,
+                            });
                         }
                         return Ok((full_text, tool_calls));
                     }
@@ -592,7 +610,11 @@ async fn stream_with_tool_calls(
                 for (id, (name, args_str)) in pending_tool_calls.drain() {
                     let arguments: serde_json::Value =
                         serde_json::from_str(&args_str).unwrap_or(serde_json::json!({}));
-                    tool_calls.push(ToolCall { id, name, arguments });
+                    tool_calls.push(ToolCall {
+                        id,
+                        name,
+                        arguments,
+                    });
                 }
                 return Ok((full_text, tool_calls));
             }
@@ -622,7 +644,11 @@ async fn stream_with_tool_calls(
     for (id, (name, args_str)) in pending_tool_calls.drain() {
         let arguments: serde_json::Value =
             serde_json::from_str(&args_str).unwrap_or(serde_json::json!({}));
-        tool_calls.push(ToolCall { id, name, arguments });
+        tool_calls.push(ToolCall {
+            id,
+            name,
+            arguments,
+        });
     }
 
     Ok((full_text, tool_calls))
@@ -658,9 +684,7 @@ impl StuckLoopDetector {
     }
 
     fn is_stuck(&self) -> bool {
-        self.count >= 3
-            && self.buffer[0] == self.buffer[1]
-            && self.buffer[1] == self.buffer[2]
+        self.count >= 3 && self.buffer[0] == self.buffer[1] && self.buffer[1] == self.buffer[2]
     }
 
     fn clear(&mut self) {

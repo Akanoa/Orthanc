@@ -19,9 +19,16 @@ pub struct CapabilityContext {
 /// Errors returned by capability execution.
 #[derive(Debug)]
 pub enum CapabilityError {
-    InvalidInput { message: String },
-    Transient { message: String, retry_after_ms: Option<u64> },
-    Permanent { message: String },
+    InvalidInput {
+        message: String,
+    },
+    Transient {
+        message: String,
+        retry_after_ms: Option<u64>,
+    },
+    Permanent {
+        message: String,
+    },
     Cancelled,
 }
 

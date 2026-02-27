@@ -1,5 +1,8 @@
-use super::{escape_json, format_openai_messages, AiAdapter, ConversationMessage, ToolCallParseEvent, ToolResult};
 use super::openai::{build_openai_request_with_tools, format_openai_tool_results};
+use super::{
+    escape_json, format_openai_messages, AiAdapter, ConversationMessage, ToolCallParseEvent,
+    ToolResult,
+};
 use crate::capability::ToolDefinition;
 
 pub struct OllamaAdapter;
@@ -82,14 +85,24 @@ impl AiAdapter for OllamaAdapter {
         }
 
         // Check done
-        if parsed.get("done").and_then(|d| d.as_bool()).unwrap_or(false) {
+        if parsed
+            .get("done")
+            .and_then(|d| d.as_bool())
+            .unwrap_or(false)
+        {
             return Some(ToolCallParseEvent::Done);
         }
 
         // Text content
-        if let Some(content) = parsed.get("message").and_then(|m| m.get("content")).and_then(|c| c.as_str()) {
+        if let Some(content) = parsed
+            .get("message")
+            .and_then(|m| m.get("content"))
+            .and_then(|c| c.as_str())
+        {
             if !content.is_empty() {
-                return Some(ToolCallParseEvent::TextDelta { content: content.to_string() });
+                return Some(ToolCallParseEvent::TextDelta {
+                    content: content.to_string(),
+                });
             }
         }
 

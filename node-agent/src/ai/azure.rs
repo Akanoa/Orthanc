@@ -1,5 +1,10 @@
-use super::{escape_json, format_openai_messages, AiAdapter, ConversationMessage, ToolCallParseEvent, ToolResult};
-use super::openai::{build_openai_request_with_tools, parse_openai_tool_calls, format_openai_tool_results};
+use super::openai::{
+    build_openai_request_with_tools, format_openai_tool_results, parse_openai_tool_calls,
+};
+use super::{
+    escape_json, format_openai_messages, AiAdapter, ConversationMessage, ToolCallParseEvent,
+    ToolResult,
+};
 use crate::capability::ToolDefinition;
 
 pub struct AzureOpenAiAdapter;
