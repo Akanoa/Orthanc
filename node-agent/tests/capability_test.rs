@@ -1,4 +1,11 @@
-use orthanc_agent::capability::{register_builtins, CapabilityRegistry, ToolDefinition};
+use orthanc_agent::capability::search::duckduckgo::DuckDuckGoProvider;
+use orthanc_agent::capability::search::{
+    SearchError, SearchProvider, SearchResponse, SearchResult,
+};
+use orthanc_agent::capability::{
+    register_builtins, Capability, CapabilityContext, CapabilityError, CapabilityRegistry,
+    ToolDefinition,
+};
 use serde_json::json;
 
 // ── T016: CapabilityRegistry tests ──
@@ -516,4 +523,421 @@ fn test_task_complete_always_included_even_when_not_in_whitelist() {
     let defs = registry.tool_definitions(&["git_read".to_string()]);
     let names: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
     assert!(names.contains(&"task_complete"));
+}
+
+// ── T010: DuckDuckGoProvider parses HTML fixture ──
+
+#[test]
+fn test_ddg_parse_html_basic() {
+    let html = r#"
+    <html><body>
+    <div class="result results_links web-result">
+      <div class="links_main result__body">
+        <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Ftokio.rs%2F&rut=abc">
+          Tokio - An asynchronous Rust runtime
+        </a>
+        <a class="result__snippet">
+          Tokio is an event-driven, non-blocking I/O platform for writing async apps...
+        </a>
+      </div>
+    </div>
+    <div class="result results_links web-result">
+      <div class="links_main result__body">
+        <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fasync-std.rs%2F&rut=def">
+          async-std - Async version of the Rust standard library
+        </a>
+        <a class="result__snippet">
+          async-std provides an async version of the standard library...
+        </a>
+      </div>
+    </div>
+    </body></html>
+    "#;
+
+    let results = DuckDuckGoProvider::parse_html(html, 10);
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0].title, "Tokio - An asynchronous Rust runtime");
+    assert_eq!(results[0].url, "https://tokio.rs/");
+    assert!(results[0].snippet.contains("Tokio is an event-driven"));
+    assert_eq!(
+        results[1].title,
+        "async-std - Async version of the Rust standard library"
+    );
+    assert_eq!(results[1].url, "https://async-std.rs/");
+}
+
+#[test]
+fn test_ddg_parse_html_strips_html_tags_from_snippet() {
+    let html = r#"
+    <html><body>
+    <div class="result results_links web-result">
+      <div class="links_main result__body">
+        <a class="result__a" href="https://example.com">
+          <b>Example</b> Title
+        </a>
+        <a class="result__snippet">
+          This has <b>bold</b> and <i>italic</i> text
+        </a>
+      </div>
+    </div>
+    </body></html>
+    "#;
+
+    let results = DuckDuckGoProvider::parse_html(html, 10);
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].title, "Example Title");
+    assert_eq!(results[0].snippet, "This has bold and italic text");
+}
+
+// ── T011: InternetSearchCapability output structure with mock provider ──
+
+struct MockSearchProvider {
+    results: Vec<SearchResult>,
+}
+
+#[async_trait::async_trait]
+impl SearchProvider for MockSearchProvider {
+    fn name(&self) -> &str {
+        "mock"
+    }
+    async fn search(&self, query: &str, max_results: usize) -> Result<SearchResponse, SearchError> {
+        let results: Vec<SearchResult> = self.results.iter().take(max_results).cloned().collect();
+        Ok(SearchResponse {
+            results,
+            query: query.to_string(),
+        })
+    }
+}
+
+fn make_mock_capability(
+    results: Vec<SearchResult>,
+) -> orthanc_agent::capability::builtin::InternetSearchCapability {
+    orthanc_agent::capability::builtin::InternetSearchCapability::new(Box::new(
+        MockSearchProvider { results },
+    ))
+}
+
+fn make_test_ctx() -> CapabilityContext {
+    CapabilityContext {
+        task_id: "test-task".to_string(),
+        fencing_token: 1,
+    }
+}
+
+#[tokio::test]
+async fn test_internet_search_capability_output_structure() {
+    let cap = make_mock_capability(vec![
+        SearchResult {
+            title: "Result 1".to_string(),
+            url: "https://example.com/1".to_string(),
+            snippet: "First result snippet".to_string(),
+        },
+        SearchResult {
+            title: "Result 2".to_string(),
+            url: "https://example.com/2".to_string(),
+            snippet: "Second result snippet".to_string(),
+        },
+    ]);
+
+    let ctx = make_test_ctx();
+    let input = json!({"query": "test search"});
+    let output = cap.execute(input, &ctx).await.unwrap();
+
+    // Verify output structure
+    assert_eq!(output["query"], "test search");
+    assert_eq!(output["result_count"], 2);
+
+    let results = output["results"].as_array().unwrap();
+    assert_eq!(results.len(), 2);
+
+    // Each result has title, url, snippet
+    assert_eq!(results[0]["title"], "Result 1");
+    assert_eq!(results[0]["url"], "https://example.com/1");
+    assert_eq!(results[0]["snippet"], "First result snippet");
+    assert_eq!(results[1]["title"], "Result 2");
+}
+
+// ── T012: internet_search tool definition whitelist gating ──
+
+#[test]
+fn test_internet_search_in_registry() {
+    let registry = register_builtins();
+    assert!(registry.get("internet_search").is_some());
+}
+
+#[test]
+fn test_internet_search_appears_when_whitelisted() {
+    let registry = register_builtins();
+    let defs = registry.tool_definitions(&["internet_search".to_string()]);
+    let names: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
+    assert!(names.contains(&"internet_search"));
+    assert!(names.contains(&"task_complete"));
+}
+
+#[test]
+fn test_internet_search_absent_when_not_whitelisted() {
+    let registry = register_builtins();
+    let defs = registry.tool_definitions(&["git_read".to_string()]);
+    let names: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
+    assert!(!names.contains(&"internet_search"));
+}
+
+// ── T015: DuckDuckGoProvider returns Transient on HTTP 202 (tested via mock) ──
+// Note: HTTP 202 handling is tested via integration path; here we test error mapping
+
+struct TransientMockProvider;
+
+#[async_trait::async_trait]
+impl SearchProvider for TransientMockProvider {
+    fn name(&self) -> &str {
+        "transient_mock"
+    }
+    async fn search(
+        &self,
+        _query: &str,
+        _max_results: usize,
+    ) -> Result<SearchResponse, SearchError> {
+        Err(SearchError::Transient {
+            message: "Rate limited by search provider (HTTP 202). Try again later.".to_string(),
+        })
+    }
+}
+
+// ── T016: InternetSearchCapability maps SearchError to CapabilityError ──
+
+#[tokio::test]
+async fn test_internet_search_maps_transient_error() {
+    let cap = orthanc_agent::capability::builtin::InternetSearchCapability::new(Box::new(
+        TransientMockProvider,
+    ));
+    let ctx = make_test_ctx();
+    let input = json!({"query": "test"});
+    let err = cap.execute(input, &ctx).await.unwrap_err();
+
+    match err {
+        CapabilityError::Transient { message, .. } => {
+            assert!(message.contains("Rate limited"));
+        }
+        other => panic!("Expected Transient, got {:?}", other),
+    }
+}
+
+struct InvalidQueryMockProvider;
+
+#[async_trait::async_trait]
+impl SearchProvider for InvalidQueryMockProvider {
+    fn name(&self) -> &str {
+        "invalid_mock"
+    }
+    async fn search(
+        &self,
+        _query: &str,
+        _max_results: usize,
+    ) -> Result<SearchResponse, SearchError> {
+        Err(SearchError::InvalidQuery {
+            message: "Query is invalid".to_string(),
+        })
+    }
+}
+
+#[tokio::test]
+async fn test_internet_search_maps_invalid_query_error() {
+    let cap = orthanc_agent::capability::builtin::InternetSearchCapability::new(Box::new(
+        InvalidQueryMockProvider,
+    ));
+    let ctx = make_test_ctx();
+    let input = json!({"query": "test"});
+    let err = cap.execute(input, &ctx).await.unwrap_err();
+
+    match err {
+        CapabilityError::InvalidInput { message } => {
+            assert!(message.contains("invalid"));
+        }
+        other => panic!("Expected InvalidInput, got {:?}", other),
+    }
+}
+
+// ── T017: Empty/whitespace query returns InvalidInput ──
+
+#[tokio::test]
+async fn test_internet_search_empty_query() {
+    let cap = make_mock_capability(vec![]);
+    let ctx = make_test_ctx();
+
+    let input = json!({"query": ""});
+    let err = cap.execute(input, &ctx).await.unwrap_err();
+    match err {
+        CapabilityError::InvalidInput { message } => {
+            assert!(message.contains("empty"));
+        }
+        other => panic!("Expected InvalidInput, got {:?}", other),
+    }
+}
+
+#[tokio::test]
+async fn test_internet_search_whitespace_query() {
+    let cap = make_mock_capability(vec![]);
+    let ctx = make_test_ctx();
+
+    let input = json!({"query": "   \t  "});
+    let err = cap.execute(input, &ctx).await.unwrap_err();
+    match err {
+        CapabilityError::InvalidInput { message } => {
+            assert!(message.contains("empty"));
+        }
+        other => panic!("Expected InvalidInput, got {:?}", other),
+    }
+}
+
+#[tokio::test]
+async fn test_internet_search_query_too_long() {
+    let cap = make_mock_capability(vec![]);
+    let ctx = make_test_ctx();
+
+    let long_query = "a".repeat(501);
+    let input = json!({"query": long_query});
+    let err = cap.execute(input, &ctx).await.unwrap_err();
+    match err {
+        CapabilityError::InvalidInput { message } => {
+            assert!(message.contains("500"));
+        }
+        other => panic!("Expected InvalidInput, got {:?}", other),
+    }
+}
+
+// ── T021: DuckDuckGoProvider respects max_results ──
+
+#[test]
+fn test_ddg_parse_html_respects_max_results() {
+    let mut html = String::from("<html><body>");
+    for i in 0..20 {
+        html.push_str(&format!(
+            r#"<div class="result results_links web-result">
+              <div class="links_main result__body">
+                <a class="result__a" href="https://example.com/{i}">Result {i}</a>
+                <a class="result__snippet">Snippet for result {i}</a>
+              </div>
+            </div>"#
+        ));
+    }
+    html.push_str("</body></html>");
+
+    let results = DuckDuckGoProvider::parse_html(&html, 5);
+    assert_eq!(results.len(), 5);
+}
+
+// ── T022: Snippet and title truncation ──
+
+#[test]
+fn test_ddg_parse_html_truncates_long_snippets() {
+    let long_snippet = "x".repeat(1000);
+    let html = format!(
+        r#"<html><body>
+        <div class="result results_links web-result">
+          <div class="links_main result__body">
+            <a class="result__a" href="https://example.com">Title</a>
+            <a class="result__snippet">{long_snippet}</a>
+          </div>
+        </div>
+        </body></html>"#
+    );
+
+    let results = DuckDuckGoProvider::parse_html(&html, 10);
+    assert_eq!(results.len(), 1);
+    assert!(results[0].snippet.len() <= 500);
+    assert!(results[0].snippet.ends_with("..."));
+}
+
+#[test]
+fn test_ddg_parse_html_truncates_long_titles() {
+    let long_title = "t".repeat(300);
+    let html = format!(
+        r#"<html><body>
+        <div class="result results_links web-result">
+          <div class="links_main result__body">
+            <a class="result__a" href="https://example.com">{long_title}</a>
+            <a class="result__snippet">snippet</a>
+          </div>
+        </div>
+        </body></html>"#
+    );
+
+    let results = DuckDuckGoProvider::parse_html(&html, 10);
+    assert_eq!(results.len(), 1);
+    assert!(results[0].title.len() <= 200);
+    assert!(results[0].title.ends_with("..."));
+}
+
+// ── T023: Zero results returns empty array ──
+
+#[tokio::test]
+async fn test_internet_search_zero_results() {
+    let cap = make_mock_capability(vec![]);
+    let ctx = make_test_ctx();
+
+    let input = json!({"query": "xyzzyfoobarbaz12345"});
+    let output = cap.execute(input, &ctx).await.unwrap();
+
+    assert_eq!(output["result_count"], 0);
+    let results = output["results"].as_array().unwrap();
+    assert!(results.is_empty());
+    assert_eq!(output["query"], "xyzzyfoobarbaz12345");
+}
+
+// ── T025: max_results parameter is respected by execute() ──
+
+#[tokio::test]
+async fn test_internet_search_max_results_parameter() {
+    let cap = make_mock_capability(vec![
+        SearchResult {
+            title: "R1".to_string(),
+            url: "https://example.com/1".to_string(),
+            snippet: "S1".to_string(),
+        },
+        SearchResult {
+            title: "R2".to_string(),
+            url: "https://example.com/2".to_string(),
+            snippet: "S2".to_string(),
+        },
+        SearchResult {
+            title: "R3".to_string(),
+            url: "https://example.com/3".to_string(),
+            snippet: "S3".to_string(),
+        },
+    ]);
+    let ctx = make_test_ctx();
+
+    let input = json!({"query": "test", "max_results": 2});
+    let output = cap.execute(input, &ctx).await.unwrap();
+
+    assert_eq!(output["result_count"], 2);
+    let results = output["results"].as_array().unwrap();
+    assert_eq!(results.len(), 2);
+}
+
+// ── internet_search schema validation ──
+
+#[test]
+fn test_internet_search_schema_validation_valid() {
+    let registry = register_builtins();
+    let args = json!({"query": "rust async"});
+    assert!(registry.validate_args("internet_search", &args).is_ok());
+}
+
+#[test]
+fn test_internet_search_schema_validation_with_max_results() {
+    let registry = register_builtins();
+    let args = json!({"query": "rust async", "max_results": 3});
+    assert!(registry.validate_args("internet_search", &args).is_ok());
+}
+
+#[test]
+fn test_internet_search_schema_validation_missing_query() {
+    let registry = register_builtins();
+    let args = json!({"max_results": 5});
+    let err = registry
+        .validate_args("internet_search", &args)
+        .unwrap_err();
+    assert_eq!(err.error, "schema_validation_failed");
+    assert!(!err.violations.is_empty());
 }

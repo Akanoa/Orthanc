@@ -1,4 +1,5 @@
 pub mod builtin;
+pub mod search;
 pub mod validation;
 
 use std::collections::HashMap;
