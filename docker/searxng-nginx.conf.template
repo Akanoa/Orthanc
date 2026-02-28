@@ -12,6 +12,7 @@ http {
     # Map Authorization header to auth validity flag.
     # When BEARER_SECRET is empty (envsubst leaves "Bearer "), no real token
     # can match, but the skip_auth check below bypasses validation entirely.
+    map_hash_bucket_size 128;
     map $http_authorization $auth_valid {
         default                   0;
         "Bearer ${BEARER_SECRET}" 1;
