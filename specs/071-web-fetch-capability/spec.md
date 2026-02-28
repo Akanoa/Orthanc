@@ -82,6 +82,7 @@ The architecture documentation and ADR are updated to reflect the new `web_fetch
 - **FR-003**: The system MUST follow HTTP redirects automatically (up to a reasonable limit) and return the final page content.
 - **FR-004**: The system MUST enforce a request timeout (default 15 seconds) to prevent agents from blocking on slow pages.
 - **FR-005**: The system MUST truncate extracted content that exceeds the maximum allowed size (default 100 KB of text), and include a truncation indicator in the response.
+- **FR-016**: The system MUST enforce a maximum raw HTML download size of 5 MB. Downloads exceeding this limit MUST be aborted before conversion, and a transient error returned indicating the page is too large.
 - **FR-006**: The system MUST reject URLs that do not use HTTP or HTTPS schemes.
 - **FR-007**: The system MUST identify itself with a descriptive user-agent string.
 - **FR-008**: The system MUST handle HTTP error status codes gracefully: 4xx errors as permanent failures (except 429 as transient), 5xx errors as transient failures.
@@ -121,6 +122,7 @@ The architecture documentation and ADR are updated to reflect the new `web_fetch
 ### Session 2026-02-28
 
 - Q: Should the tool block requests to private/reserved IP ranges to prevent SSRF? → A: Yes — block localhost, private networks, link-local, and cloud metadata IPs. Check resolved IP after DNS resolution.
+- Q: What should the maximum raw HTML download size be before conversion? → A: 5 MB — covers 99%+ of real-world pages while preventing memory/bandwidth abuse.
 
 ## Out of Scope
 
