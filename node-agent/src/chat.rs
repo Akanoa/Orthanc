@@ -1,11 +1,14 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::StreamExt;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, Mutex};
 use tonic::Streaming;
 
+use crate::ai::rate_limit::RateLimiter;
+use crate::ai::retry::{RetryError, RetryPolicy};
 use crate::ai::{self, ConversationMessage, ToolCall, ToolCallParseEvent, ToolResult};
 use crate::capability::register_builtins;
 use crate::connection;
@@ -38,6 +41,10 @@ pub async fn chat_channel_loop(
     let project_id = credential.metadata.project_id;
     let node_id = credential.metadata.node_id;
     let mut retry_count: u32 = 0;
+
+    // Create shared rate limiter from env vars (if configured)
+    let rate_limiter: Option<Arc<Mutex<RateLimiter>>> =
+        RateLimiter::from_env().map(|rl| Arc::new(Mutex::new(rl)));
 
     tracing::info!(
         project_id = %project_id,
@@ -124,7 +131,7 @@ pub async fn chat_channel_loop(
         }
 
         // Process incoming events from CP
-        let disconnected = process_stream(incoming, tx, &mut shutdown).await;
+        let disconnected = process_stream(incoming, tx, &mut shutdown, rate_limiter.clone()).await;
 
         if !disconnected {
             // Clean shutdown
@@ -155,6 +162,7 @@ async fn process_stream(
     mut incoming: Streaming<ControlPlaneChatEvent>,
     tx: mpsc::Sender<NodeChatEvent>,
     shutdown: &mut ShutdownSignal,
+    rate_limiter: Option<Arc<Mutex<RateLimiter>>>,
 ) -> bool {
     loop {
         tokio::select! {
@@ -164,8 +172,9 @@ async fn process_stream(
                         match event.event {
                             Some(control_plane_chat_event::Event::Assignment(assignment)) => {
                                 let tx_clone = tx.clone();
+                                let rl_clone = rate_limiter.clone();
                                 tokio::spawn(async move {
-                                    execute_chat_task(assignment, tx_clone).await;
+                                    execute_chat_task(assignment, tx_clone, rl_clone).await;
                                 });
                             }
                             Some(control_plane_chat_event::Event::Cancellation(cancel)) => {
@@ -200,7 +209,11 @@ async fn process_stream(
 }
 
 /// Execute a single chat task with multi-turn tool support.
-async fn execute_chat_task(assignment: ChatTaskAssignment, tx: mpsc::Sender<NodeChatEvent>) {
+async fn execute_chat_task(
+    assignment: ChatTaskAssignment,
+    tx: mpsc::Sender<NodeChatEvent>,
+    rate_limiter: Option<Arc<Mutex<RateLimiter>>>,
+) {
     let task_id = assignment.task_id.clone();
     let start = std::time::Instant::now();
 
@@ -269,6 +282,7 @@ async fn execute_chat_task(assignment: ChatTaskAssignment, tx: mpsc::Sender<Node
         }
     };
 
+    let retry_policy = RetryPolicy::from_env();
     let mut stuck_detector = StuckLoopDetector::new();
 
     // Inject build version into the system prompt so the AI (and logs) can identify the exact build.
@@ -289,38 +303,56 @@ async fn execute_chat_task(assignment: ChatTaskAssignment, tx: mpsc::Sender<Node
             &tool_defs,
         );
 
-        let mut request = client
-            .post(&url)
-            .header("Content-Type", "application/json")
-            .body(body);
-
-        for (key, value) in &auth_headers {
-            request = request.header(key, value);
+        // Proactive rate limiting: wait if token bucket is depleted
+        if let Some(ref rl) = rate_limiter {
+            rl.lock().await.acquire(&assignment.provider_type).await;
         }
 
-        let response = match request.send().await {
-            Ok(r) => r,
-            Err(e) => {
-                let msg = if e.is_connect() {
-                    format!("Cannot reach AI provider at {}", url)
-                } else if e.is_timeout() {
-                    "AI provider timed out".to_string()
-                } else {
-                    format!("AI provider stream interrupted: {}", e)
-                };
-                send_error(&tx, &task_id, &msg, true).await;
+        let outcome = match ai::retry::send_with_retry(
+            &client,
+            &url,
+            &auth_headers,
+            &body,
+            &retry_policy,
+            &assignment.provider_type,
+        )
+        .await
+        {
+            Ok(outcome) => outcome,
+            Err(RetryError::RateLimitExhausted {
+                attempts,
+                total_wait,
+                ..
+            }) => {
+                send_error(
+                    &tx,
+                    &task_id,
+                    &format!(
+                        "AI provider rate limit exceeded after {} attempts ({:.1}s total wait)",
+                        attempts,
+                        total_wait.as_secs_f64()
+                    ),
+                    true,
+                )
+                .await;
+                return;
+            }
+            Err(RetryError::Transport {
+                message, retryable, ..
+            }) => {
+                send_error(&tx, &task_id, &message, retryable).await;
                 return;
             }
         };
 
+        let response = outcome.response;
         let status = response.status();
         if !status.is_success() {
             let msg = match status.as_u16() {
                 401 | 403 => "AI provider authentication failed — check your API key".to_string(),
-                429 => "AI provider rate limit exceeded — please wait and try again".to_string(),
                 code => format!("AI provider returned an error (HTTP {})", code),
             };
-            send_error(&tx, &task_id, &msg, status.as_u16() == 429).await;
+            send_error(&tx, &task_id, &msg, false).await;
             return;
         }
 
