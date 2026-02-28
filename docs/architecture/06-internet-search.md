@@ -322,15 +322,22 @@ A Dockerfile is provided at `docker/browserless.Dockerfile`:
 # Build
 docker build -f docker/browserless.Dockerfile -t orthanc-browserless .
 
-# Run
+# Run (default port 3000)
 docker run -d -p 3000:3000 orthanc-browserless
+
+# Run on custom port
+docker run -d -e PORT=8080 -p 8080:8080 orthanc-browserless
+
+# Run with token authentication
+TOKEN=$(openssl rand -hex 32)
+docker run -d -e TOKEN=$TOKEN -p 3000:3000 orthanc-browserless
 ```
 
 Then configure the node agent:
 
 ```bash
 export BROWSERLESS_URL=http://localhost:3000
-# Optional: export BROWSERLESS_TOKEN=my-secret
+export BROWSERLESS_TOKEN=$TOKEN  # must match TOKEN from the container
 ```
 
 #### Render Environment Variables
@@ -339,7 +346,9 @@ export BROWSERLESS_URL=http://localhost:3000
 |----------|---------|----------|-------------|
 | `RENDER_PROVIDER` | Node agent | No | Explicit provider selection: `browserless` or `none` |
 | `BROWSERLESS_URL` | Node agent | When using Browserless | Base URL of the Browserless instance (e.g., `http://localhost:3000`) |
-| `BROWSERLESS_TOKEN` | Node agent | No | Bearer token for authenticated Browserless instances |
+| `BROWSERLESS_TOKEN` | Node agent | No | Bearer token for authenticated Browserless instances. Must match the `TOKEN` env var on the Browserless container. |
+| `PORT` | Docker image | No | Port the Browserless container listens on. Default: `3000` |
+| `TOKEN` | Docker image | No | When set, Browserless requires `Authorization: Bearer <token>` on all requests. Should match `BROWSERLESS_TOKEN`. |
 
 ### SSRF Protection
 
