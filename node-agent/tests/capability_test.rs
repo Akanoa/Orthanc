@@ -1006,7 +1006,9 @@ fn test_web_fetch_ssrf_blocks_localhost_v4() {
     use std::net::{IpAddr, Ipv4Addr};
     assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1))));
     assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2))));
-    assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(127, 255, 255, 255))));
+    assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(
+        127, 255, 255, 255
+    ))));
 }
 
 #[test]
@@ -1035,7 +1037,9 @@ fn test_web_fetch_ssrf_blocks_private_172() {
 fn test_web_fetch_ssrf_blocks_private_192_168() {
     use std::net::{IpAddr, Ipv4Addr};
     assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(192, 168, 0, 1))));
-    assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(192, 168, 255, 255))));
+    assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(
+        192, 168, 255, 255
+    ))));
 }
 
 #[test]
@@ -1043,7 +1047,9 @@ fn test_web_fetch_ssrf_blocks_link_local_and_cloud_metadata() {
     use std::net::{IpAddr, Ipv4Addr};
     assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(169, 254, 0, 1))));
     // AWS/GCP/Azure metadata endpoint
-    assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254))));
+    assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(
+        169, 254, 169, 254
+    ))));
 }
 
 #[test]
@@ -1120,7 +1126,8 @@ async fn test_web_fetch_rejects_too_long_url() {
 
 #[test]
 fn test_web_fetch_html_to_markdown_conversion() {
-    let html = "<h1>Title</h1><p>Hello <strong>world</strong></p><ul><li>Item 1</li><li>Item 2</li></ul>";
+    let html =
+        "<h1>Title</h1><p>Hello <strong>world</strong></p><ul><li>Item 1</li><li>Item 2</li></ul>";
     let md = html2md::rewrite_html(html, false);
     assert!(md.contains("Title"));
     assert!(md.contains("world"));

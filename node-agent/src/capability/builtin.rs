@@ -561,27 +561,26 @@ impl Capability for WebFetchCapability {
         input: Value,
         _ctx: &CapabilityContext,
     ) -> Result<Value, CapabilityError> {
-        let url = input
-            .get("url")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let url = input.get("url").and_then(|v| v.as_str()).unwrap_or("");
 
         let max_length = input
             .get("max_length")
             .and_then(|v| v.as_u64())
             .map(|v| v as usize);
 
-        let result = fetch::fetch_url(url, max_length).await.map_err(|e| match e {
-            FetchError::InvalidInput(msg) => CapabilityError::InvalidInput { message: msg },
-            FetchError::Transient {
-                message,
-                retry_after_ms,
-            } => CapabilityError::Transient {
-                message,
-                retry_after_ms: Some(retry_after_ms),
-            },
-            FetchError::Permanent(msg) => CapabilityError::Permanent { message: msg },
-        })?;
+        let result = fetch::fetch_url(url, max_length)
+            .await
+            .map_err(|e| match e {
+                FetchError::InvalidInput(msg) => CapabilityError::InvalidInput { message: msg },
+                FetchError::Transient {
+                    message,
+                    retry_after_ms,
+                } => CapabilityError::Transient {
+                    message,
+                    retry_after_ms: Some(retry_after_ms),
+                },
+                FetchError::Permanent(msg) => CapabilityError::Permanent { message: msg },
+            })?;
 
         Ok(json!({
             "content": result.content,

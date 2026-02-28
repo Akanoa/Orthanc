@@ -30,7 +30,7 @@ fn is_blocked_ipv4(ip: &Ipv4Addr) -> bool {
         || ip.is_broadcast()             // 255.255.255.255
         || ip.is_documentation()         // 192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24
         || is_shared_address_space(ip)   // 100.64.0.0/10 (CGNAT)
-        || is_benchmarking(ip)           // 198.18.0.0/15
+        || is_benchmarking(ip) // 198.18.0.0/15
 }
 
 fn is_blocked_ipv6(ip: &Ipv6Addr) -> bool {
@@ -72,7 +72,9 @@ mod tests {
     fn test_loopback_v4_blocked() {
         assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1))));
         assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2))));
-        assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(127, 255, 255, 255))));
+        assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(
+            127, 255, 255, 255
+        ))));
     }
 
     #[test]
@@ -97,19 +99,25 @@ mod tests {
     #[test]
     fn test_private_class_c_blocked() {
         assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(192, 168, 0, 1))));
-        assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(192, 168, 255, 255))));
+        assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(
+            192, 168, 255, 255
+        ))));
     }
 
     #[test]
     fn test_link_local_v4_blocked() {
         assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(169, 254, 0, 1))));
-        assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254))));
+        assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(
+            169, 254, 169, 254
+        ))));
     }
 
     #[test]
     fn test_cloud_metadata_blocked() {
         // AWS/GCP/Azure metadata endpoint
-        assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254))));
+        assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(
+            169, 254, 169, 254
+        ))));
     }
 
     #[test]

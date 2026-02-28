@@ -10,7 +10,10 @@ use tracing::{debug, warn};
 #[derive(Debug)]
 pub enum FetchError {
     InvalidInput(String),
-    Transient { message: String, retry_after_ms: u64 },
+    Transient {
+        message: String,
+        retry_after_ms: u64,
+    },
     Permanent(String),
 }
 
@@ -115,7 +118,9 @@ pub async fn fetch_url(
         )));
     }
     if status == reqwest::StatusCode::NOT_FOUND {
-        return Err(FetchError::Permanent("Page not found (HTTP 404)".to_string()));
+        return Err(FetchError::Permanent(
+            "Page not found (HTTP 404)".to_string(),
+        ));
     }
     if status.is_client_error() {
         return Err(FetchError::Permanent(format!(
@@ -138,17 +143,10 @@ pub async fn fetch_url(
         .trim()
         .to_lowercase();
 
-    let is_html = matches!(
-        mime_essence.as_str(),
-        "text/html" | "application/xhtml+xml"
-    );
+    let is_html = matches!(mime_essence.as_str(), "text/html" | "application/xhtml+xml");
     let is_text = matches!(
         mime_essence.as_str(),
-        "text/plain"
-            | "application/json"
-            | "text/xml"
-            | "application/xml"
-            | "text/csv"
+        "text/plain" | "application/json" | "text/xml" | "application/xml" | "text/csv"
     );
 
     if !is_html && !is_text {
@@ -206,9 +204,8 @@ fn validate_url(url: &str) -> Result<reqwest::Url, FetchError> {
         ));
     }
 
-    let parsed = reqwest::Url::parse(trimmed).map_err(|e| {
-        FetchError::InvalidInput(format!("Invalid URL: {e}"))
-    })?;
+    let parsed = reqwest::Url::parse(trimmed)
+        .map_err(|e| FetchError::InvalidInput(format!("Invalid URL: {e}")))?;
 
     match parsed.scheme() {
         "http" | "https" => {}
@@ -274,7 +271,9 @@ async fn download_with_limit(
     if let Some(cl) = response.content_length() {
         if cl as usize > max_bytes {
             return Err(FetchError::Transient {
-                message: format!("Response body exceeds {max_bytes} byte limit (Content-Length: {cl})"),
+                message: format!(
+                    "Response body exceeds {max_bytes} byte limit (Content-Length: {cl})"
+                ),
                 retry_after_ms: 0,
             });
         }
@@ -450,7 +449,8 @@ mod tests {
 
     #[test]
     fn test_html_to_markdown_preserves_tables() {
-        let html = "<table><tr><th>Name</th><th>Value</th></tr><tr><td>A</td><td>1</td></tr></table>";
+        let html =
+            "<table><tr><th>Name</th><th>Value</th></tr><tr><td>A</td><td>1</td></tr></table>";
         let md = html2md::rewrite_html(html, false);
         assert!(md.contains("Name"));
         assert!(md.contains("Value"));
