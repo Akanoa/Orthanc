@@ -348,10 +348,22 @@ async fn execute_chat_task(
         let response = outcome.response;
         let status = response.status();
         if !status.is_success() {
+            // Read the error body for debugging — providers include details
+            let error_body = response
+                .text()
+                .await
+                .unwrap_or_else(|_| "<could not read response body>".to_string());
             let msg = match status.as_u16() {
                 401 | 403 => "AI provider authentication failed — check your API key".to_string(),
                 code => format!("AI provider returned an error (HTTP {})", code),
             };
+            tracing::warn!(
+                task_id = %task_id,
+                status = status.as_u16(),
+                provider = %assignment.provider_type,
+                body = %error_body,
+                "AI provider error response"
+            );
             send_error(&tx, &task_id, &msg, false).await;
             return;
         }
