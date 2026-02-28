@@ -92,8 +92,8 @@
 
 **Purpose**: Final validation across all stories
 
-- [ ] T014 Run full test suite (`cargo test` in node-agent) and verify no regressions
-- [ ] T015 Run quickstart.md validation scenarios (manual integration tests 1-5)
+- [X] T014 Run full test suite (`cargo test` in node-agent) and verify no regressions
+- [X] T015 Run quickstart.md validation scenarios (manual integration tests 1-5)
 
 ---
 
