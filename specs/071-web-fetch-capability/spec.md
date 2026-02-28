@@ -70,6 +70,8 @@ The architecture documentation and ADR are updated to reflect the new `web_fetch
   The content is truncated at a configurable maximum (default 100 KB of extracted text) and the response indicates truncation occurred.
 - What happens when the URL uses a non-HTTP scheme (e.g., `ftp://`, `file://`)?
   The system rejects it with an input validation error — only `http://` and `https://` are accepted.
+- What happens when the URL resolves to a private/reserved IP address (e.g., `http://internal-service.local`, `http://169.254.169.254/metadata`)?
+  The system blocks the request with an error indicating that private/internal addresses are not allowed (SSRF protection).
 
 ## Requirements *(mandatory)*
 
@@ -84,6 +86,7 @@ The architecture documentation and ADR are updated to reflect the new `web_fetch
 - **FR-007**: The system MUST identify itself with a descriptive user-agent string.
 - **FR-008**: The system MUST handle HTTP error status codes gracefully: 4xx errors as permanent failures (except 429 as transient), 5xx errors as transient failures.
 - **FR-009**: The system MUST reject non-text content types (binary, images, video) with a descriptive error.
+- **FR-015**: The system MUST block requests to private and reserved IP ranges to prevent SSRF attacks: localhost (127.0.0.0/8, ::1), private networks (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16), link-local (169.254.0.0/16, fe80::/10), and cloud metadata endpoints (169.254.169.254). The resolved IP address MUST be checked after DNS resolution (not just the hostname).
 - **FR-010**: The system MUST register `web_fetch` as a platform permission in the control plane.
 - **FR-011**: The system MUST assign the `web_fetch` permission to the Analyst and Developer pre-seeded roles.
 - **FR-012**: The system MUST update the capability model ADR to include `web_fetch` in the built-in capability list.
@@ -112,6 +115,12 @@ The architecture documentation and ADR are updated to reflect the new `web_fetch
 - The tool does not cache responses. Each call fetches fresh content.
 - HTML-to-Markdown conversion should use a streaming approach for memory efficiency. The `fast_html2md` crate (built on Cloudflare's `lol_html`) is a strong candidate — it uses only 5-6 KB of memory regardless of input size and correctly extracts content across diverse page structures. For article-heavy pages, `dom_smoothie` (Rust port of Mozilla Readability.js) can optionally strip boilerplate (nav, ads, footers) before conversion.
 - The Analyst and Developer roles are the appropriate default recipients of `web_fetch` permission, matching the pattern where Analyst has `internet_search` and Developer has `file_read`.
+
+## Clarifications
+
+### Session 2026-02-28
+
+- Q: Should the tool block requests to private/reserved IP ranges to prevent SSRF? → A: Yes — block localhost, private networks, link-local, and cloud metadata IPs. Check resolved IP after DNS resolution.
 
 ## Out of Scope
 
