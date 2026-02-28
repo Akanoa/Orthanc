@@ -1,0 +1,47 @@
+# Git
+.git/
+.gitignore
+
+# Rust build artifacts
+target/
+debug/
+release/
+*.rs.bk
+*.rlib
+
+# Scala / sbt build artifacts
+**/target/
+.bsp/
+.metals/
+.bloop/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Certificates
+ca-key.pem
+ca-cert.pem
+
+# Node.js (e2e tests)
+node_modules/
+e2e/test-results/
+e2e/playwright-report/
+
+# Specs and docs (not needed in Docker images)
+specs/
+docs/
+formal/
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db

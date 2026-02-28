@@ -1,0 +1,45 @@
+# Run as root — the SearXNG container already runs as root for setup,
+# and this nginx instance is a local auth proxy, not internet-facing.
+user root;
+pid /run/nginx/nginx.pid;
+error_log /var/log/nginx/error.log warn;
+
+events {
+    worker_connections 1024;
+}
+
+http {
+    # Map Authorization header to auth validity flag.
+    # When BEARER_SECRET is empty (envsubst leaves "Bearer "), no real token
+    # can match, but the skip_auth check below bypasses validation entirely.
+    map_hash_bucket_size 128;
+    map $http_authorization $auth_valid {
+        default                   0;
+        "Bearer ${BEARER_SECRET}" 1;
+    }
+
+    server {
+        listen 8080;
+        server_name _;
+
+        location / {
+            set $skip_auth "${BEARER_SECRET}";
+
+            # If no secret is configured, allow all requests through
+            if ($skip_auth = "") {
+                proxy_pass http://127.0.0.1:8888;
+                break;
+            }
+
+            # Secret is configured — enforce Bearer token
+            if ($auth_valid = 0) {
+                return 403 '{"error":"forbidden"}\n';
+            }
+
+            proxy_pass http://127.0.0.1:8888;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        }
+    }
+}

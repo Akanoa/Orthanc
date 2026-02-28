@@ -1,0 +1,2 @@
+# Empty limiter config — the limiter is disabled in settings.yml
+# but SearXNG still warns if this file is missing.
