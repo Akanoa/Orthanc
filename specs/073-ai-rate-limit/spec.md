@@ -26,7 +26,7 @@ An AI agent is executing a multi-turn conversation with an AI provider (Anthropi
 
 ### User Story 2 - Proactive Request Pacing (Priority: P2)
 
-The system tracks its request rate to each AI provider and proactively spaces out requests to stay below known rate limits, reducing the likelihood of hitting 429 errors in the first place.
+The system tracks its request rate to each AI provider and proactively spaces out requests to stay below known rate limits, reducing the likelihood of hitting 429 errors in the first place. Providers like Anthropic use a token bucket algorithm where capacity replenishes continuously rather than resetting at fixed intervals — the pacing model should match this behavior.
 
 **Why this priority**: Reactive retry (US1) fixes the immediate failure, but proactive pacing prevents the problem from occurring. This improves throughput for multi-agent workloads that share a single API key.
 
@@ -35,7 +35,7 @@ The system tracks its request rate to each AI provider and proactively spaces ou
 **Acceptance Scenarios**:
 
 1. **Given** multiple agents are using the same AI provider, **When** they send requests concurrently, **Then** the system paces requests to stay within the provider's rate limit.
-2. **Given** a rate limit window is nearly exhausted, **When** a new request is queued, **Then** the system delays it until the window resets rather than sending it and receiving a 429.
+2. **Given** the token bucket for a provider is depleted, **When** a new request is queued, **Then** the system delays it until enough capacity has replenished rather than sending it and receiving a 429.
 3. **Given** a configurable rate limit is set for a provider, **When** agents send requests, **Then** the system enforces that limit regardless of the provider's actual threshold.
 
 ---
@@ -69,8 +69,8 @@ Operators can see when rate limiting is occurring — both reactive retries and 
 ### Functional Requirements
 
 - **FR-001**: System MUST automatically retry requests that receive HTTP 429 responses from AI providers.
-- **FR-002**: System MUST parse and respect the `Retry-After` response header (both delay-seconds and HTTP-date formats) when present in a 429 response.
-- **FR-003**: System MUST apply exponential backoff when no `Retry-After` header is present, starting from a base delay of 1 second with a multiplier of 2 (1s, 2s, 4s, 8s...).
+- **FR-002**: System MUST parse and respect the `Retry-After` response header (both delay-seconds and HTTP-date formats) when present in a 429 response. This is the primary signal — providers like Anthropic always include it.
+- **FR-003**: System MUST apply exponential backoff when no `Retry-After` header is present, starting from a base delay of 1 second with a multiplier of 2 (1s, 2s, 4s, 8s...). This is a fallback for providers that do not include the header.
 - **FR-004**: System MUST cap the maximum wait time between retries at a configurable limit (default: 60 seconds).
 - **FR-005**: System MUST limit the number of retry attempts per request to a configurable maximum (default: 5 attempts).
 - **FR-006**: System MUST report a clear error to the agent when all retry attempts are exhausted.
@@ -83,7 +83,7 @@ Operators can see when rate limiting is occurring — both reactive retries and 
 
 ### Key Entities
 
-- **Rate Limiter**: Tracks request counts and timing per AI provider. Controls when requests are allowed to proceed. Maintains a sliding window of recent requests.
+- **Rate Limiter**: Tracks request capacity per AI provider using a token bucket model (matching provider behavior — e.g., Anthropic). Tokens replenish continuously at a configured rate. Controls when requests are allowed to proceed.
 - **Retry Policy**: Defines the backoff strategy for a given provider — base delay, multiplier, max delay, max attempts, and jitter range.
 - **Provider Rate Config**: Per-provider configuration specifying the maximum requests per time window. Can be set via environment variables or left to auto-detect from 429 responses.
 
@@ -100,8 +100,8 @@ Operators can see when rate limiting is occurring — both reactive retries and 
 ## Assumptions
 
 - AI provider rate limits are temporary and requests will eventually succeed if retried after a sufficient delay.
-- Rate limit windows are short-lived (seconds to minutes), not long-term bans.
-- The `Retry-After` header, when present, provides a reliable estimate of when to retry.
+- Providers use a token bucket algorithm where capacity replenishes continuously, not at fixed intervals. Short waits are usually sufficient.
+- The `Retry-After` header is the primary retry signal. Anthropic always includes it on 429 responses. Other providers may or may not.
 - Rate limit state does not need to persist across system restarts.
 - Each node agent manages its own rate limiting independently (no cross-node coordination needed at this stage).
 
