@@ -2,7 +2,7 @@
 name = "orthanc-agent"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.93"
 description = "Orthanc node agent — enrollment and heartbeat client"
 license = "MIT"
 
@@ -31,11 +31,12 @@ rustls-native-certs = "0.8"
 webpki-roots = "0.26"
 http-body-util = "0.1"
 tower = "0.5"
-reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls", "cookies"] }
 futures-util = "0.3"
 tokio-stream = "0.1"
 jsonschema = { version = "0.42", default-features = false }
 async-trait = "0.1"
+scraper = "0.22"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

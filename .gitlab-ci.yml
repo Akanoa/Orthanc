@@ -419,7 +419,7 @@ e2e:enrollment:
 
 .rust-base:
   stage: test
-  image: rust:1.85
+  image: rust:1.93
   cache:
     key: rust-cargo
     paths:

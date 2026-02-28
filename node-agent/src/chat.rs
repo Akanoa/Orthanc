@@ -271,13 +271,20 @@ async fn execute_chat_task(assignment: ChatTaskAssignment, tx: mpsc::Sender<Node
 
     let mut stuck_detector = StuckLoopDetector::new();
 
+    // Inject build version into the system prompt so the AI (and logs) can identify the exact build.
+    let system_prompt = format!(
+        "{}\n\n[orthanc-agent build {}]",
+        assignment.system_prompt,
+        env!("GIT_SHA_SHORT")
+    );
+
     // Multi-turn conversation loop
     for iteration in 0..MAX_ITERATIONS {
         tracing::debug!(task_id = %task_id, iteration, "multi-turn loop iteration");
 
         let body = adapter.build_request_body_with_tools(
             &assignment.model,
-            &assignment.system_prompt,
+            &system_prompt,
             &messages,
             &tool_defs,
         );

@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
+use super::search::{self, SearchError, SearchProvider};
 use super::{Capability, CapabilityContext, CapabilityError, CapabilityRegistry};
 
 // ── git_read ──
@@ -365,7 +366,134 @@ impl Capability for TaskCompleteCapability {
     }
 }
 
-/// Create a registry with all 6 built-in capabilities registered.
+// ── internet_search ──
+
+pub struct InternetSearchCapability {
+    provider: Box<dyn SearchProvider>,
+}
+
+impl InternetSearchCapability {
+    pub fn new(provider: Box<dyn SearchProvider>) -> Self {
+        Self { provider }
+    }
+}
+
+#[async_trait]
+impl Capability for InternetSearchCapability {
+    fn name(&self) -> &str {
+        "internet_search"
+    }
+    fn description(&self) -> &str {
+        "Search the web for information. Use this tool when you need to find current information, research topics, or verify facts from the internet. Provide a specific, keyword-rich query for best results. Results include title, URL, and a text snippet for each match. Note: search results are from external sources and may not always be accurate — verify important claims."
+    }
+    fn input_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "The search query to perform. Be specific and use keywords for best results.",
+                    "minLength": 1,
+                    "maxLength": 500
+                },
+                "max_results": {
+                    "type": "integer",
+                    "description": "Maximum number of results to return. Defaults to 5.",
+                    "minimum": 1,
+                    "maximum": 10,
+                    "default": 5
+                }
+            },
+            "required": ["query"]
+        })
+    }
+    fn output_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "title": { "type": "string" },
+                            "url": { "type": "string" },
+                            "snippet": { "type": "string" }
+                        },
+                        "required": ["title", "url", "snippet"]
+                    }
+                },
+                "result_count": {
+                    "type": "integer",
+                    "description": "Number of results returned."
+                },
+                "query": {
+                    "type": "string",
+                    "description": "The query that was searched."
+                }
+            },
+            "required": ["results", "result_count", "query"]
+        })
+    }
+    async fn execute(
+        &self,
+        input: Value,
+        _ctx: &CapabilityContext,
+    ) -> Result<Value, CapabilityError> {
+        let query = input.get("query").and_then(|v| v.as_str()).unwrap_or("");
+
+        // Validate query
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            return Err(CapabilityError::InvalidInput {
+                message: "Search query cannot be empty or whitespace-only".to_string(),
+            });
+        }
+        if trimmed.len() > 500 {
+            return Err(CapabilityError::InvalidInput {
+                message: "Search query exceeds maximum length of 500 characters".to_string(),
+            });
+        }
+
+        let max_results = input
+            .get("max_results")
+            .and_then(|v| v.as_u64())
+            .map(|v| v.clamp(1, 10) as usize)
+            .unwrap_or(5);
+
+        let response = self
+            .provider
+            .search(trimmed, max_results)
+            .await
+            .map_err(|e| match e {
+                SearchError::Transient { message } => CapabilityError::Transient {
+                    message,
+                    retry_after_ms: Some(5000),
+                },
+                SearchError::InvalidQuery { message } => CapabilityError::InvalidInput { message },
+            })?;
+
+        let results: Vec<Value> = response
+            .results
+            .iter()
+            .map(|r| {
+                json!({
+                    "title": r.title,
+                    "url": r.url,
+                    "snippet": r.snippet
+                })
+            })
+            .collect();
+
+        Ok(json!({
+            "results": results,
+            "result_count": results.len(),
+            "query": response.query
+        }))
+    }
+}
+
+/// Create a registry with all built-in capabilities registered.
 pub fn register_builtins() -> CapabilityRegistry {
     let mut registry = CapabilityRegistry::new();
     registry.register(Box::new(GitReadCapability));
@@ -374,5 +502,8 @@ pub fn register_builtins() -> CapabilityRegistry {
     registry.register(Box::new(ShellExecCapability));
     registry.register(Box::new(SpawnChildCapability));
     registry.register(Box::new(TaskCompleteCapability));
+    registry.register(Box::new(InternetSearchCapability::new(
+        search::create_search_provider(),
+    )));
     registry
 }
