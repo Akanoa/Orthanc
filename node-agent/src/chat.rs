@@ -353,9 +353,28 @@ async fn execute_chat_task(
                 .text()
                 .await
                 .unwrap_or_else(|_| "<could not read response body>".to_string());
-            let msg = match status.as_u16() {
-                401 | 403 => "AI provider authentication failed — check your API key".to_string(),
-                code => format!("AI provider returned an error (HTTP {})", code),
+            // Try to extract a human-readable message from the JSON error body
+            // Most providers use {"error":{"message":"..."}} (Anthropic, OpenAI)
+            // or {"error":"..."} (simpler providers)
+            let provider_message = serde_json::from_str::<serde_json::Value>(&error_body)
+                .ok()
+                .and_then(|json| {
+                    let err = json.get("error")?;
+                    if let Some(msg) = err.get("message").and_then(|m| m.as_str()) {
+                        Some(msg.to_string())
+                    } else {
+                        err.as_str().map(|s| s.to_string())
+                    }
+                });
+
+            let msg = match (status.as_u16(), &provider_message) {
+                (401 | 403, _) => {
+                    "AI provider authentication failed — check your API key".to_string()
+                }
+                (_, Some(detail)) => {
+                    format!("AI provider error (HTTP {}): {}", status.as_u16(), detail)
+                }
+                (code, None) => format!("AI provider returned an error (HTTP {})", code),
             };
             tracing::warn!(
                 task_id = %task_id,
