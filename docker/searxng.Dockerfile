@@ -7,8 +7,12 @@ FROM nginx:1.27-bookworm AS nginx-donor
 # Stage 2: SearXNG + nginx auth proxy
 FROM searxng/searxng:2026.2.23-4964d664f
 
-# Move SearXNG to port 8888 so nginx can take 8080 for the auth proxy
+# Move SearXNG to port 8888 so nginx can take 8080 for the auth proxy.
+# Limit granian blocking threads to match small instances and cap
+# concurrency via backpressure (suppresses the "too many threads" warning).
 ENV GRANIAN_PORT=8888
+ENV GRANIAN_BLOCKING_THREADS=1
+ENV GRANIAN_BACKPRESSURE=1
 
 # Copy nginx binary (all shared libs already present in Void base)
 COPY --from=nginx-donor /usr/sbin/nginx /usr/sbin/nginx
