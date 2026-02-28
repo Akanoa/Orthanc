@@ -12,6 +12,7 @@ This directory contains the high-level architecture documentation for Orthanc, s
 | [03-mtls-and-transport-security.md](03-mtls-and-transport-security.md) | mTLS and transport security -- dual-port architecture, certificate hierarchy, enrollment and heartbeat trust chains |
 | [04-node-health.md](04-node-health.md) | Node health and staleness detection -- heartbeat protocol, periodic sweep, automatic recovery |
 | [05-credential-hot-reload.md](05-credential-hot-reload.md) | Credential hot-reload -- live enrollment detection via SIGHUP + polling, credential rotation, reconciliation loop |
+| [06-internet-search.md](06-internet-search.md) | Internet search capability -- pluggable provider trait, Brave/DuckDuckGo/SearXNG providers, auto-detection, Docker deployment |
 
 ## Technology Decisions
 
