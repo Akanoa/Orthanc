@@ -22,6 +22,7 @@ RUN chmod +x /usr/local/bin/searxng-entrypoint.sh
 # Enable JSON output format and disable the built-in limiter.
 # This overlay is merged with the default settings.yml by SearXNG.
 COPY docker/searxng-settings.yml /etc/searxng/settings.yml
+COPY docker/searxng-limiter.toml /etc/searxng/limiter.toml
 
 # nginx listens on 8080 (external), SearXNG on 8888 (internal)
 EXPOSE 8080
