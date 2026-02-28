@@ -39,7 +39,7 @@ class ConversationMessageRepository:
       limit: Int,
       beforeId: Option[UUID]
   )(implicit session: DBSession): List[MessageEntity] =
-    beforeId match
+    val rows = beforeId match
       case Some(cursorId) =>
         sql"""SELECT id, conversation_id, sender_type, sender_name, content, created_at
               FROM conversation_messages
@@ -47,7 +47,7 @@ class ConversationMessageRepository:
                 AND created_at < (
                   SELECT created_at FROM conversation_messages WHERE id = ${cursorId.toString}::uuid
                 )
-              ORDER BY created_at ASC
+              ORDER BY created_at DESC
               LIMIT $limit"""
           .map(toEntity)
           .list
@@ -56,11 +56,12 @@ class ConversationMessageRepository:
         sql"""SELECT id, conversation_id, sender_type, sender_name, content, created_at
               FROM conversation_messages
               WHERE conversation_id = ${conversationId.toString}::uuid
-              ORDER BY created_at ASC
+              ORDER BY created_at DESC
               LIMIT $limit"""
           .map(toEntity)
           .list
           .apply()
+    rows.reverse
 
   def countByConversation(conversationId: UUID)(implicit session: DBSession): Long =
     sql"""SELECT COUNT(*) AS cnt
