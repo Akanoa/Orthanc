@@ -40,7 +40,7 @@ class ConversationMessageRepositorySpec extends PostgresSpec:
   }
 
   "ConversationMessageRepository.findByConversation" should {
-    "return messages ordered by created_at ASC" in {
+    "return messages in chronological order (ASC display order)" in {
       val convId = setupConversation()
 
       DB.autoCommit { implicit session =>
@@ -59,7 +59,7 @@ class ConversationMessageRepositorySpec extends PostgresSpec:
       messages.last.content shouldBe "Third"
     }
 
-    "respect limit" in {
+    "return the newest messages when limit is less than total" in {
       val convId = setupConversation()
 
       DB.autoCommit { implicit session =>
@@ -71,7 +71,36 @@ class ConversationMessageRepositorySpec extends PostgresSpec:
         messageRepo.findByConversation(convId, 5, None)
       }
 
+      // DESC query returns newest 5, reversed to ASC display order
       messages should have length 5
+      messages.head.content shouldBe "Message 6"
+      messages.last.content shouldBe "Message 10"
+    }
+
+    "return newest messages with has_more detection via limit+1 pattern" in {
+      val convId = setupConversation()
+
+      DB.autoCommit { implicit session =>
+        for i <- 1 to 60 do
+          messageRepo.insert(convId, "user", "Alice", s"Message $i")
+      }
+
+      // Simulate service layer: fetch limit+1 to detect has_more
+      val messages = DB.readOnly { implicit session =>
+        messageRepo.findByConversation(convId, 51, None)
+      }
+
+      // Should get 51 messages (the 51 newest), proving has_more
+      messages should have length 51
+      // After reverse, messages are in ASC order: oldest of the batch first
+      messages.head.content shouldBe "Message 10"
+      messages.last.content shouldBe "Message 60"
+
+      // Service would drop(1) to get the 50 newest in ASC order
+      val resultMessages = messages.drop(1)
+      resultMessages should have length 50
+      resultMessages.head.content shouldBe "Message 11"
+      resultMessages.last.content shouldBe "Message 60"
     }
 
     "support cursor pagination with beforeId" in {
@@ -89,7 +118,7 @@ class ConversationMessageRepositorySpec extends PostgresSpec:
         messageRepo.findByConversation(convId, 50, Some(cursorId))
       }
 
-      // Should return messages 1-3 (before the 4th)
+      // Should return messages 1-3 (before the 4th) in chronological order
       messages should have length 3
       messages.head.content shouldBe "Message 1"
       messages.last.content shouldBe "Message 3"

@@ -1,4 +1,5 @@
 import { test, expect, Page } from "@playwright/test";
+import { Client } from "pg";
 
 // --- Helpers (same pattern as startup-wizard.spec.ts) ---
 
@@ -143,6 +144,61 @@ async function markProjectStarted(page: Page, projectId: string) {
     (id) => localStorage.setItem("orthanc-started-" + id, "true"),
     projectId,
   );
+}
+
+/** Seed messages directly into PostgreSQL for pagination testing. */
+async function seedMessages(
+  projectId: string,
+  roleId: string,
+  createdBy: string,
+  count: number,
+): Promise<{ conversationId: string; messageContents: string[] }> {
+  const client = new Client({
+    host: process.env.POSTGRESQL_ADDON_HOST || "localhost",
+    port: parseInt(process.env.POSTGRESQL_ADDON_PORT || "5432", 10),
+    database: process.env.POSTGRESQL_ADDON_DB || "orthanc",
+    user: process.env.POSTGRESQL_ADDON_USER || "orthanc",
+    password: process.env.POSTGRESQL_ADDON_PASSWORD || "orthanc",
+  });
+  await client.connect();
+
+  try {
+    // Insert conversation (ON CONFLICT to handle existing)
+    const convId = crypto.randomUUID();
+    await client.query(
+      `INSERT INTO project_conversations (id, project_id, role_id, created_by)
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid)
+       ON CONFLICT (project_id, role_id) DO NOTHING`,
+      [convId, projectId, roleId, createdBy],
+    );
+
+    // Retrieve the actual conversation ID (may differ if it already existed)
+    const convResult = await client.query(
+      `SELECT id FROM project_conversations WHERE project_id = $1::uuid AND role_id = $2::uuid`,
+      [projectId, roleId],
+    );
+    const conversationId = convResult.rows[0].id;
+
+    // Insert messages with 1-second gaps for deterministic ordering
+    const messageContents: string[] = [];
+    const baseTime = new Date("2026-01-01T00:00:00Z");
+    for (let i = 1; i <= count; i++) {
+      const content = `Message ${i}`;
+      const senderType = i % 2 === 1 ? "user" : "agent";
+      const senderName = senderType === "user" ? "User" : "Analyst";
+      const createdAt = new Date(baseTime.getTime() + i * 1000);
+      await client.query(
+        `INSERT INTO conversation_messages (id, conversation_id, sender_type, sender_name, content, created_at)
+         VALUES (gen_random_uuid(), $1::uuid, $2, $3, $4, $5)`,
+        [conversationId, senderType, senderName, content, createdAt],
+      );
+      messageContents.push(content);
+    }
+
+    return { conversationId, messageContents };
+  } finally {
+    await client.end();
+  }
 }
 
 // ===========================================================================
@@ -417,7 +473,82 @@ test.describe("Agent Chat", () => {
   });
 
   // -------------------------------------------------------------------------
-  // 6. SSE stream endpoint authentication
+  // 6. Newest messages displayed on initial load (pagination)
+  // -------------------------------------------------------------------------
+  test("Pagination — newest messages are displayed on initial load", async ({
+    page,
+    request,
+  }) => {
+    const healthRes = await request.get("/health");
+    expect(healthRes.ok()).toBeTruthy();
+
+    const { cdpSession, authenticatorId } = await setupAndRegister(page);
+
+    try {
+      const cookie = await getSessionCookie(page);
+      expect(cookie).toBeTruthy();
+
+      // Get account ID from session
+      const sessionRes = await request.get("/session", {
+        headers: { Cookie: `session=${cookie}` },
+      });
+      expect(sessionRes.ok()).toBeTruthy();
+      const session = await sessionRes.json();
+      const accountId = session.accountId;
+
+      const tenantId = await createTenantViaApi(request, cookie!, "ChatPaginationOrg");
+      const projectId = await createProjectViaApi(request, cookie!, tenantId, "ChatPaginationProject");
+
+      // Seed credential + provider linked to Analyst role
+      const role = await findRoleByLabel(request, cookie!, projectId, "Analyst");
+      const cred = await createCredentialViaApi(request, cookie!, projectId, {
+        label: "pagination-cred",
+        provider_type: "ollama",
+        endpoint_url: "http://localhost:11434",
+      });
+      await createProviderViaApi(request, cookie!, projectId, {
+        label: "pagination-provider",
+        credential_id: cred.id,
+        role_ids: [role.id],
+      });
+
+      // Seed 60 messages directly into DB
+      await seedMessages(projectId, role.id, accountId, 60);
+
+      await markProjectStarted(page, projectId);
+      await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
+      await expect(page.locator(".chat-container")).toBeVisible({ timeout: 10_000 });
+
+      await test.step("Newest messages are visible", async () => {
+        // Wait for messages to load (no empty state)
+        await expect(page.locator(".empty-state")).not.toBeVisible({ timeout: 5_000 });
+        // The newest messages (Message 60, 59, etc.) should be visible
+        const messagesContainer = page.locator("#chatMessages");
+        await expect(messagesContainer).toContainText("Message 60", { timeout: 5_000 });
+        await expect(messagesContainer).toContainText("Message 59");
+      });
+
+      await test.step("Oldest messages are NOT visible (only newest 50 loaded)", async () => {
+        const messagesContainer = page.locator("#chatMessages");
+        const content = await messagesContainer.textContent();
+        // Messages 1-10 should NOT be in the DOM (only 11-60 are loaded)
+        expect(content).not.toContain("Message 1\n");
+        // More precise: check that "Message 1" as a standalone message is not present
+        // by verifying the bubble content
+        const messageBubbles = page.locator(".message-content");
+        const allTexts = await messageBubbles.allTextContents();
+        const hasMessage1 = allTexts.some((t) => t.trim() === "Message 1");
+        const hasMessage10 = allTexts.some((t) => t.trim() === "Message 10");
+        expect(hasMessage1).toBe(false);
+        expect(hasMessage10).toBe(false);
+      });
+    } finally {
+      await cleanup(cdpSession, authenticatorId);
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // 7. SSE stream endpoint authentication
   // -------------------------------------------------------------------------
   test("API — SSE stream requires authentication", async ({
     page,

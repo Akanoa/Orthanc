@@ -410,6 +410,13 @@ button.small {
     color: #9ca3af;
 }
 
+.loading-more {
+    text-align: center;
+    padding: 12px;
+    color: #9ca3af;
+    font-size: 0.85em;
+}
+
 /* Hidden utility */
 
 .hidden {

@@ -49,6 +49,8 @@ Auto-generated from all feature plans. Last updated: 2026-02-11
 - Rust stable (node-agent only — no control-plane changes) + reqwest 0.12 (existing), serde_json 1 (existing), async-trait (existing), tokio 1 (existing) (068-internet-search-capability)
 - N/A (stateless capability, no database changes) (068-internet-search-capability)
 - Rust stable (node-agent only — no control-plane changes) + reqwest 0.12 (existing), scraper (new — HTML parsing), serde_json 1 (existing), async-trait (existing), tokio 1 (existing) (068-internet-search-capability)
+- Scala 3.5+ / JVM 21 (control plane backend), vanilla JavaScript ES2020+ (frontend) + ScalikeJDBC 4.3.2 (DB), Pekko HTTP 1.1.0 (REST), Tapir 1.11.11 (endpoint definitions), Circe (JSON) (069-chat-message-loading)
+- PostgreSQL (existing `conversation_messages` table, V027 migration, composite index on `(conversation_id, created_at)`) (069-chat-message-loading)
 
 - Scala 3.5+/JVM 21 (control plane) + Rust stable (node agent) + sysinfo crate (RAM detection), Flyway V015 (NUMERIC CPU columns), pekko-grpc 1.1.1 (039-enrollment-resource-quota)
 - PostgreSQL (ALTER COLUMN INTEGER → NUMERIC(10,2) on enrollment_tokens.requested_cpu_cores, node_registrations.reserved_cpu_cores) (039-enrollment-resource-quota)
@@ -74,9 +76,9 @@ cargo test; cargo clippy
 Rust (stable) for node agents (ADR-0002); Scala 3.5+/JVM 21 for control-plane side (ADR-0002): Follow standard conventions
 
 ## Recent Changes
+- 069-chat-message-loading: Added Scala 3.5+ / JVM 21 (control plane backend), vanilla JavaScript ES2020+ (frontend) + ScalikeJDBC 4.3.2 (DB), Pekko HTTP 1.1.0 (REST), Tapir 1.11.11 (endpoint definitions), Circe (JSON)
 - 068-internet-search-capability: Added Rust stable (node-agent only — no control-plane changes) + reqwest 0.12 (existing), scraper (new — HTML parsing), serde_json 1 (existing), async-trait (existing), tokio 1 (existing)
 - 068-internet-search-capability: Added Rust stable (node-agent only — no control-plane changes) + reqwest 0.12 (existing), serde_json 1 (existing), async-trait (existing), tokio 1 (existing)
-- 067-tool-definition-inject: Added Rust stable (node agent) + Scala 3.5+/JVM 21 (control plane, minimal change) + jsonschema 0.42 (new), serde_json 1 (existing), tokio 1 (existing), tonic 0.14 (existing), reqwest 0.12 (existing), async-trait (new)
 
 
 

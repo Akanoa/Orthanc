@@ -276,7 +276,7 @@ class ChatService(
           )
           val hasMore = messages.size > effectiveLimit
           val resultMessages =
-            if hasMore then messages.take(effectiveLimit) else messages
+            if hasMore then messages.drop(1) else messages
           Right(
             MessagesResponse(
               messages = resultMessages.map(toResponse),

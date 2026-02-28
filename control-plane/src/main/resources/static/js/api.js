@@ -194,8 +194,13 @@ export function testAiProviderConnection(projectId, providerId) {
 
 // --- Chat ---
 
-export function getMessages(projectId, roleId) {
-  return request("GET", `/api/v1/projects/${projectId}/chat/${roleId}/messages`);
+export function getMessages(projectId, roleId, { limit, before } = {}) {
+  const params = new URLSearchParams();
+  if (limit != null) params.set("limit", limit);
+  if (before != null) params.set("before", before);
+  const qs = params.toString();
+  const url = `/api/v1/projects/${projectId}/chat/${roleId}/messages${qs ? `?${qs}` : ""}`;
+  return request("GET", url);
 }
 
 export function sendMessage(projectId, roleId, content) {

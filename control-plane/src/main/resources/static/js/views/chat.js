@@ -12,6 +12,9 @@ let cleanupHashListener = null;
 let streamingBubble = null;
 let isStreaming = false;
 let isProcessing = false;
+let hasMore = false;
+let isLoadingMore = false;
+let oldestMessageId = null;
 
 export function renderChat(app, params) {
   cleanup();
@@ -100,16 +103,26 @@ export function renderChat(app, params) {
   // --- Load available agent roles into the dropdown (also loads messages + connects SSE) ---
   loadAgentRoles(agentSelect, projectId, messagesEl, statusDot, statusLabel);
 
+  // --- Scroll-to-top pagination trigger ---
+  messagesEl.addEventListener("scroll", () => {
+    if (messagesEl.scrollTop < 100 && hasMore && !isLoadingMore) {
+      loadOlderMessages(messagesEl, projectId, currentRole);
+    }
+  });
+
   // --- Agent selector ---
   agentSelect.addEventListener("change", () => {
     currentRole = agentSelect.value;
     const selectedOption = agentSelect.options[agentSelect.selectedIndex];
     const name = selectedOption ? selectedOption.textContent : "Agent";
     avatarEl.textContent = name.slice(0, 2).toUpperCase();
-    // Reset streaming state and reconnect for the new role
+    // Reset streaming and pagination state, reconnect for the new role
     streamingBubble = null;
     isStreaming = false;
     isProcessing = false;
+    hasMore = false;
+    isLoadingMore = false;
+    oldestMessageId = null;
     inputEl.disabled = false;
     sendBtn.disabled = false;
     cleanup();
@@ -318,20 +331,93 @@ function connectToStream(projectId, roleId, messagesEl, statusDot, statusLabel) 
 
 async function loadMessages(container, projectId, agentRole) {
   try {
-    const { messages } = await getMessages(projectId, agentRole);
+    const response = await getMessages(projectId, agentRole);
+    const { messages } = response;
     container.innerHTML = "";
     if (messages.length === 0) {
       container.innerHTML =
         '<div class="empty-state"><p>No messages yet. Start the conversation!</p></div>';
+      hasMore = false;
+      oldestMessageId = null;
       return;
     }
     for (const msg of messages) {
       appendMessage(container, msg);
     }
+    hasMore = response.has_more;
+    oldestMessageId = messages[0].id;
     scrollToBottom(container);
   } catch (err) {
     container.innerHTML = `<div class="error">Failed to load messages: ${escapeHtml(err.message)}</div>`;
   }
+}
+
+// --- Load older messages (scroll-up pagination) ---
+
+async function loadOlderMessages(container, projectId, roleId) {
+  if (isLoadingMore || !hasMore) return;
+  isLoadingMore = true;
+  showLoadingIndicator(container);
+  const previousScrollHeight = container.scrollHeight;
+
+  try {
+    const response = await getMessages(projectId, roleId, { before: oldestMessageId });
+    const { messages } = response;
+
+    if (messages.length > 0) {
+      const fragment = document.createDocumentFragment();
+      for (const msg of messages) {
+        const senderType = msg.sender_type;
+        const senderName = msg.sender_name;
+        const el = document.createElement("div");
+        el.className = `message message-${senderType}`;
+        const time = formatTime(msg.timestamp);
+
+        if (senderType === "system") {
+          el.innerHTML = `<div class="message-bubble message-bubble-system">${escapeHtml(msg.content)}</div>`;
+        } else {
+          const contentHtml =
+            senderType === "agent"
+              ? renderMarkdown(msg.content)
+              : escapeHtml(msg.content);
+          el.innerHTML = `
+            <div class="message-bubble message-bubble-${senderType}">
+              <div class="message-sender">${escapeHtml(senderName)}</div>
+              <div class="message-content">${contentHtml}</div>
+              <div class="message-meta">${time}</div>
+            </div>
+          `;
+        }
+        fragment.appendChild(el);
+      }
+
+      // Prepend older messages before existing ones
+      container.insertBefore(fragment, container.firstChild);
+      oldestMessageId = messages[0].id;
+
+      // Restore scroll position
+      container.scrollTop = container.scrollHeight - previousScrollHeight;
+    }
+
+    hasMore = response.has_more;
+  } catch (err) {
+    // Silently fail — user can retry by scrolling up again
+  } finally {
+    hideLoadingIndicator(container);
+    isLoadingMore = false;
+  }
+}
+
+function showLoadingIndicator(container) {
+  const el = document.createElement("div");
+  el.className = "loading-more";
+  el.textContent = "Loading older messages...";
+  container.insertBefore(el, container.firstChild);
+}
+
+function hideLoadingIndicator(container) {
+  const el = container.querySelector(".loading-more");
+  if (el) el.remove();
 }
 
 // --- Message rendering ---
