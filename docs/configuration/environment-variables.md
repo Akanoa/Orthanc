@@ -81,6 +81,15 @@ All environment variables used by Orthanc components. Variables without a defaul
 | `ORTHANC_LOG_FORMAT` | Log output format (`text` or `json`) | `text` |
 | `ORTHANC_AGENT_BIN` | Path to the `orthanc-agent` binary (used by enrollment script) | `orthanc-agent` |
 
+### Internet Search
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `SEARCH_PROVIDER` | Search backend to use: `brave`, `duckduckgo`, or `searxng` | Auto-detect (Brave if API key set, else DuckDuckGo) |
+| `BRAVE_SEARCH_API_KEY` | Brave Search API key (from https://api.search.brave.com) | — |
+
+> DuckDuckGo may be rate-limited on datacenter IPs. Brave Search is recommended for cloud-hosted nodes.
+
 ### Enrollment Entrypoint Script
 
 The script `node-agent/scripts/enrollment.sh` conditionally enrolls the node agent using environment variables. It is intended to run before the daemon starts (e.g., in a container entrypoint or init script):
