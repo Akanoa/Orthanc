@@ -43,9 +43,12 @@ pub trait SearchProvider: Send + Sync {
 /// Supported values:
 /// - `"brave"` — Brave Search API (requires `BRAVE_SEARCH_API_KEY`)
 /// - `"duckduckgo"` — DuckDuckGo HTML scraping (no key needed, may be rate-limited on datacenter IPs)
-/// - `"searxng"` — SearXNG (not yet implemented)
+/// - `"searxng"` — SearXNG self-hosted meta-search (requires `SEARXNG_URL`, optional `SEARXNG_API_KEY`)
 ///
-/// Default: `"brave"` if `BRAVE_SEARCH_API_KEY` is set, otherwise `"duckduckgo"`.
+/// Auto-detection priority (when `SEARCH_PROVIDER` is not set):
+/// 1. Brave (if `BRAVE_SEARCH_API_KEY` is set)
+/// 2. SearXNG (if `SEARXNG_URL` is set)
+/// 3. DuckDuckGo (fallback)
 pub fn create_search_provider() -> Box<dyn SearchProvider> {
     match std::env::var("SEARCH_PROVIDER").as_deref() {
         Ok("brave") => {
@@ -54,11 +57,19 @@ pub fn create_search_provider() -> Box<dyn SearchProvider> {
             Box::new(brave::BraveSearchProvider::new(api_key))
         }
         Ok("duckduckgo") => Box::new(duckduckgo::DuckDuckGoProvider::new()),
-        Ok("searxng") => Box::new(searxng::SearxngProvider::new()),
+        Ok("searxng") => {
+            let url = std::env::var("SEARXNG_URL")
+                .expect("SEARXNG_URL is required when SEARCH_PROVIDER=searxng");
+            let api_key = std::env::var("SEARXNG_API_KEY").ok();
+            Box::new(searxng::SearxngProvider::new(url, api_key))
+        }
         _ => {
-            // Auto-detect: use Brave if API key is available, else fall back to DuckDuckGo
+            // Auto-detect: Brave > SearXNG > DuckDuckGo
             if let Ok(api_key) = std::env::var("BRAVE_SEARCH_API_KEY") {
                 Box::new(brave::BraveSearchProvider::new(api_key))
+            } else if let Ok(url) = std::env::var("SEARXNG_URL") {
+                let api_key = std::env::var("SEARXNG_API_KEY").ok();
+                Box::new(searxng::SearxngProvider::new(url, api_key))
             } else {
                 Box::new(duckduckgo::DuckDuckGoProvider::new())
             }
