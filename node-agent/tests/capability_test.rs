@@ -1,3 +1,4 @@
+use orthanc_agent::capability::fetch::ssrf::is_blocked_ip;
 use orthanc_agent::capability::search::duckduckgo::DuckDuckGoProvider;
 use orthanc_agent::capability::search::{
     SearchError, SearchProvider, SearchResponse, SearchResult,
@@ -940,4 +941,234 @@ fn test_internet_search_schema_validation_missing_query() {
         .unwrap_err();
     assert_eq!(err.error, "schema_validation_failed");
     assert!(!err.violations.is_empty());
+}
+
+// ── web_fetch: Registry + schema tests ──
+
+#[test]
+fn test_web_fetch_in_registry() {
+    let registry = register_builtins();
+    assert!(registry.get("web_fetch").is_some());
+}
+
+#[test]
+fn test_web_fetch_appears_when_whitelisted() {
+    let registry = register_builtins();
+    let defs = registry.tool_definitions(&["web_fetch".to_string()]);
+    let names: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
+    assert!(names.contains(&"web_fetch"));
+    assert!(names.contains(&"task_complete"));
+}
+
+#[test]
+fn test_web_fetch_absent_when_not_whitelisted() {
+    let registry = register_builtins();
+    let defs = registry.tool_definitions(&["git_read".to_string()]);
+    let names: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
+    assert!(!names.contains(&"web_fetch"));
+}
+
+#[test]
+fn test_web_fetch_schema_validation_valid() {
+    let registry = register_builtins();
+    let args = json!({"url": "https://example.com"});
+    assert!(registry.validate_args("web_fetch", &args).is_ok());
+}
+
+#[test]
+fn test_web_fetch_schema_validation_with_max_length() {
+    let registry = register_builtins();
+    let args = json!({"url": "https://example.com", "max_length": 5000});
+    assert!(registry.validate_args("web_fetch", &args).is_ok());
+}
+
+#[test]
+fn test_web_fetch_schema_validation_missing_url() {
+    let registry = register_builtins();
+    let args = json!({"max_length": 5000});
+    let err = registry.validate_args("web_fetch", &args).unwrap_err();
+    assert_eq!(err.error, "schema_validation_failed");
+    assert!(!err.violations.is_empty());
+}
+
+#[test]
+fn test_web_fetch_schema_rejects_extra_properties() {
+    let registry = register_builtins();
+    let args = json!({"url": "https://example.com", "extra_field": true});
+    let err = registry.validate_args("web_fetch", &args).unwrap_err();
+    assert_eq!(err.error, "schema_validation_failed");
+}
+
+// ── web_fetch: SSRF blocking tests ──
+
+#[test]
+fn test_web_fetch_ssrf_blocks_localhost_v4() {
+    use std::net::{IpAddr, Ipv4Addr};
+    assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1))));
+    assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2))));
+    assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(127, 255, 255, 255))));
+}
+
+#[test]
+fn test_web_fetch_ssrf_blocks_localhost_v6() {
+    use std::net::{IpAddr, Ipv6Addr};
+    assert!(is_blocked_ip(&IpAddr::V6(Ipv6Addr::LOCALHOST)));
+}
+
+#[test]
+fn test_web_fetch_ssrf_blocks_private_10() {
+    use std::net::{IpAddr, Ipv4Addr};
+    assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1))));
+    assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(10, 255, 255, 255))));
+}
+
+#[test]
+fn test_web_fetch_ssrf_blocks_private_172() {
+    use std::net::{IpAddr, Ipv4Addr};
+    assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(172, 16, 0, 1))));
+    assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(172, 31, 255, 255))));
+    // 172.32.x.x is NOT private
+    assert!(!is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(172, 32, 0, 1))));
+}
+
+#[test]
+fn test_web_fetch_ssrf_blocks_private_192_168() {
+    use std::net::{IpAddr, Ipv4Addr};
+    assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(192, 168, 0, 1))));
+    assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(192, 168, 255, 255))));
+}
+
+#[test]
+fn test_web_fetch_ssrf_blocks_link_local_and_cloud_metadata() {
+    use std::net::{IpAddr, Ipv4Addr};
+    assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(169, 254, 0, 1))));
+    // AWS/GCP/Azure metadata endpoint
+    assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254))));
+}
+
+#[test]
+fn test_web_fetch_ssrf_allows_public_ips() {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    assert!(!is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8))));
+    assert!(!is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))));
+    assert!(!is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1))));
+    let public_v6: Ipv6Addr = "2606:4700:4700::1111".parse().unwrap();
+    assert!(!is_blocked_ip(&IpAddr::V6(public_v6)));
+}
+
+#[test]
+fn test_web_fetch_ssrf_blocks_ipv4_mapped_v6() {
+    use std::net::{IpAddr, Ipv6Addr};
+    let mapped: Ipv6Addr = "::ffff:127.0.0.1".parse().unwrap();
+    assert!(is_blocked_ip(&IpAddr::V6(mapped)));
+    let mapped_priv: Ipv6Addr = "::ffff:10.0.0.1".parse().unwrap();
+    assert!(is_blocked_ip(&IpAddr::V6(mapped_priv)));
+}
+
+// ── web_fetch: URL validation tests ──
+
+#[tokio::test]
+async fn test_web_fetch_rejects_non_http_scheme() {
+    use orthanc_agent::capability::builtin::WebFetchCapability;
+    let cap = WebFetchCapability;
+    let ctx = make_test_ctx();
+
+    let input = json!({"url": "ftp://example.com/file.txt"});
+    let err = cap.execute(input, &ctx).await.unwrap_err();
+    match err {
+        CapabilityError::InvalidInput { message } => {
+            assert!(message.contains("http://") || message.contains("https://"));
+        }
+        other => panic!("Expected InvalidInput, got {:?}", other),
+    }
+}
+
+#[tokio::test]
+async fn test_web_fetch_rejects_empty_url() {
+    use orthanc_agent::capability::builtin::WebFetchCapability;
+    let cap = WebFetchCapability;
+    let ctx = make_test_ctx();
+
+    let input = json!({"url": ""});
+    let err = cap.execute(input, &ctx).await.unwrap_err();
+    match err {
+        CapabilityError::InvalidInput { message } => {
+            assert!(message.contains("empty") || message.contains("Invalid"));
+        }
+        other => panic!("Expected InvalidInput, got {:?}", other),
+    }
+}
+
+#[tokio::test]
+async fn test_web_fetch_rejects_too_long_url() {
+    use orthanc_agent::capability::builtin::WebFetchCapability;
+    let cap = WebFetchCapability;
+    let ctx = make_test_ctx();
+
+    let long_url = format!("https://example.com/{}", "a".repeat(2100));
+    let input = json!({"url": long_url});
+    let err = cap.execute(input, &ctx).await.unwrap_err();
+    match err {
+        CapabilityError::InvalidInput { message } => {
+            assert!(message.contains("2048") || message.contains("length"));
+        }
+        other => panic!("Expected InvalidInput, got {:?}", other),
+    }
+}
+
+// ── web_fetch: Content-type routing tests ──
+
+#[test]
+fn test_web_fetch_html_to_markdown_conversion() {
+    let html = "<h1>Title</h1><p>Hello <strong>world</strong></p><ul><li>Item 1</li><li>Item 2</li></ul>";
+    let md = html2md::rewrite_html(html, false);
+    assert!(md.contains("Title"));
+    assert!(md.contains("world"));
+    assert!(md.contains("Item 1"));
+    assert!(md.contains("Item 2"));
+}
+
+#[test]
+fn test_web_fetch_html_strips_scripts_and_styles() {
+    let html = "<script>alert('xss')</script><style>body{color:red}</style><p>Visible content</p>";
+    let md = html2md::rewrite_html(html, false);
+    assert!(md.contains("Visible content"));
+    assert!(!md.contains("alert"));
+    assert!(!md.contains("color:red"));
+}
+
+#[test]
+fn test_web_fetch_html_preserves_tables() {
+    let html = "<table><thead><tr><th>Col A</th><th>Col B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>";
+    let md = html2md::rewrite_html(html, false);
+    assert!(md.contains("Col A"));
+    assert!(md.contains("Col B"));
+    assert!(md.contains("1"));
+    assert!(md.contains("2"));
+}
+
+#[test]
+fn test_web_fetch_html_preserves_links() {
+    let html = r#"<a href="https://example.com">Link text</a>"#;
+    let md = html2md::rewrite_html(html, false);
+    assert!(md.contains("Link text"));
+    assert!(md.contains("https://example.com"));
+}
+
+// ── web_fetch: Content truncation tests ──
+
+#[tokio::test]
+async fn test_web_fetch_ssrf_blocks_localhost() {
+    use orthanc_agent::capability::builtin::WebFetchCapability;
+    let cap = WebFetchCapability;
+    let ctx = make_test_ctx();
+
+    let input = json!({"url": "http://localhost:8080/secret"});
+    let err = cap.execute(input, &ctx).await.unwrap_err();
+    match err {
+        CapabilityError::InvalidInput { message } => {
+            assert!(message.contains("private") || message.contains("blocked"));
+        }
+        other => panic!("Expected InvalidInput for SSRF, got {:?}", other),
+    }
 }

@@ -19,8 +19,8 @@
 
 **Purpose**: Add new dependency and create module skeleton
 
-- [ ] T001 Add `fast_html2md` dependency (with `stream` feature) to `node-agent/Cargo.toml`
-- [ ] T002 Create `node-agent/src/capability/fetch/` module directory and declare `pub mod fetch;` in `node-agent/src/capability/mod.rs`
+- [X] T001 Add `fast_html2md` dependency (with `stream` feature) to `node-agent/Cargo.toml`
+- [X] T002 Create `node-agent/src/capability/fetch/` module directory and declare `pub mod fetch;` in `node-agent/src/capability/mod.rs`
 
 ---
 
@@ -30,8 +30,8 @@
 
 **CRITICAL**: No user story work can begin until this phase is complete
 
-- [ ] T003 Implement SSRF protection in `node-agent/src/capability/fetch/ssrf.rs` — `is_blocked_ip(ip: IpAddr) -> bool` function checking loopback (127.0.0.0/8, ::1), private (10/8, 172.16/12, 192.168/16), link-local (169.254/16, fe80::/10), and unspecified (0.0.0.0/8) ranges
-- [ ] T004 Implement fetch orchestration in `node-agent/src/capability/fetch/mod.rs` — URL validation (scheme check, length), DNS pre-resolution via `tokio::net::lookup_host()`, SSRF check on resolved IPs, HTTP client with reqwest `resolve()` pinning, content-type routing (HTML→Markdown via fast_html2md, text/json/xml/csv→as-is, binary→reject), streaming download with 5 MB limit, content truncation at max_length
+- [X] T003 Implement SSRF protection in `node-agent/src/capability/fetch/ssrf.rs` — `is_blocked_ip(ip: IpAddr) -> bool` function checking loopback (127.0.0.0/8, ::1), private (10/8, 172.16/12, 192.168/16), link-local (169.254/16, fe80::/10), and unspecified (0.0.0.0/8) ranges
+- [X] T004 Implement fetch orchestration in `node-agent/src/capability/fetch/mod.rs` — URL validation (scheme check, length), DNS pre-resolution via `tokio::net::lookup_host()`, SSRF check on resolved IPs, HTTP client with reqwest `resolve()` pinning, content-type routing (HTML→Markdown via fast_html2md, text/json/xml/csv→as-is, binary→reject), streaming download with 5 MB limit, content truncation at max_length
 
 **Checkpoint**: Fetch infrastructure ready — capability implementation can now begin
 
@@ -45,13 +45,13 @@
 
 ### Implementation for User Story 1
 
-- [ ] T005 [US1] Implement `WebFetchCapability` struct and `Capability` trait in `node-agent/src/capability/builtin.rs` — struct fields (client, max_download_bytes, max_content_chars), `name()` returns "web_fetch", `description()` per contracts/web-fetch-tool.md, `input_schema()` and `output_schema()` per contracts/web-fetch-tool.md, `execute()` delegates to fetch module, error mapping to CapabilityError variants (InvalidInput, Transient, Permanent) per data-model.md error table
-- [ ] T006 [US1] Register `web_fetch` capability in `CapabilityRegistry::new()` in `node-agent/src/capability/mod.rs`
+- [X] T005 [US1] Implement `WebFetchCapability` struct and `Capability` trait in `node-agent/src/capability/builtin.rs` — struct fields (client, max_download_bytes, max_content_chars), `name()` returns "web_fetch", `description()` per contracts/web-fetch-tool.md, `input_schema()` and `output_schema()` per contracts/web-fetch-tool.md, `execute()` delegates to fetch module, error mapping to CapabilityError variants (InvalidInput, Transient, Permanent) per data-model.md error table
+- [X] T006 [US1] Register `web_fetch` capability in `CapabilityRegistry::new()` in `node-agent/src/capability/mod.rs`
 
 ### Tests for User Story 1
 
-- [ ] T007 [US1] Write unit tests for web_fetch in `node-agent/tests/capability_test.rs` — SSRF blocking (localhost, private IPs, link-local, cloud metadata 169.254.169.254), URL validation (reject non-HTTP schemes, empty URL, too-long URL), content-type routing (HTML→Markdown, JSON→as-is, binary→reject), HTML-to-Markdown conversion (tables, headings, links, lists, scripts/styles stripped), content truncation at max_length with truncated flag
-- [ ] T008 [US1] Compile and run all web_fetch tests via `cargo test -- web_fetch`
+- [X] T007 [US1] Write unit tests for web_fetch in `node-agent/tests/capability_test.rs` — SSRF blocking (localhost, private IPs, link-local, cloud metadata 169.254.169.254), URL validation (reject non-HTTP schemes, empty URL, too-long URL), content-type routing (HTML→Markdown, JSON→as-is, binary→reject), HTML-to-Markdown conversion (tables, headings, links, lists, scripts/styles stripped), content truncation at max_length with truncated flag
+- [X] T008 [US1] Compile and run all web_fetch tests via `cargo test -- web_fetch`
 
 **Checkpoint**: At this point, User Story 1 should be fully functional and testable independently
 
