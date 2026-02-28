@@ -147,12 +147,12 @@ It is registered as the `web_fetch` tool in the capability system and gated by t
 
 ```
 Agent ReAct loop
-  → web_fetch tool call (url, max_length?)
+  → web_fetch tool call (url, max_length?, render?)
     → URL validation (scheme, length)
     → DNS pre-resolution + SSRF check
     → HTTP GET with pinned IP (reqwest + resolve())
     → Content-type routing:
-        text/html        → fast_html2md → Markdown
+        text/html        → [optional JS rendering] → html2md → Markdown
         application/json → as-is
         text/xml         → as-is
         text/csv         → as-is
@@ -160,28 +160,195 @@ Agent ReAct loop
         other            → reject (Permanent error)
     → Download size enforcement (5 MB limit)
     → Content truncation (max_length, default 100K chars)
-  ← FetchResult { content, url, content_type, truncated, content_length }
+  ← FetchResult { content, url, content_type, truncated, content_length, rendered }
 ```
 
-The fetch module lives in `node-agent/src/capability/fetch/` with two sub-modules:
+The fetch module lives in `node-agent/src/capability/fetch/` with the render subsystem in `node-agent/src/capability/render/`:
 
 | File | Purpose |
 |------|---------|
-| `fetch/mod.rs` | URL validation, DNS resolution, HTTP client, content-type routing, download size enforcement, HTML-to-Markdown conversion, content truncation |
+| `fetch/mod.rs` | URL validation, DNS resolution, HTTP client, content-type routing, download size enforcement, HTML-to-Markdown conversion, content truncation, render integration |
 | `fetch/ssrf.rs` | IP blocklist check (`is_blocked_ip`) for SSRF protection |
+| `render/mod.rs` | `RenderProvider` trait, `RenderResult`/`RenderError` types, `create_render_provider()` factory |
+| `render/browserless.rs` | Browserless headless Chrome provider implementation |
 
 ### Tool Contract
 
-**Input**:
-- `url` (string, required): The URL to fetch. Must use `http://` or `https://`.
-- `max_length` (integer, optional): Maximum content characters to return (1,000–100,000). Default: 100,000.
+**Input schema**:
 
-**Output**:
-- `content` (string): Page content as Markdown (HTML) or raw text (JSON/XML/CSV/plain text).
-- `url` (string): Final URL after following redirects.
-- `content_type` (string): Original Content-Type header.
-- `truncated` (boolean): True if content was truncated to fit `max_length`.
-- `content_length` (integer): Length of returned content in characters.
+```json
+{
+  "type": "object",
+  "properties": {
+    "url": {
+      "type": "string",
+      "description": "The URL to fetch. Must use http:// or https:// scheme.",
+      "minLength": 10,
+      "maxLength": 2048
+    },
+    "max_length": {
+      "type": "integer",
+      "description": "Maximum number of characters to return. Content exceeding this is truncated. Default: 100000.",
+      "minimum": 1000,
+      "maximum": 100000,
+      "default": 100000
+    },
+    "render": {
+      "type": "boolean",
+      "description": "Whether to execute JavaScript and render the page before extracting content. Default: true. Set to false for known-static pages to reduce latency.",
+      "default": true
+    }
+  },
+  "required": ["url"],
+  "additionalProperties": false
+}
+```
+
+**Output schema**:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "content": {
+      "type": "string",
+      "description": "Page content as Markdown (for HTML) or raw text (for JSON/XML/plain text)"
+    },
+    "url": {
+      "type": "string",
+      "description": "Final URL after following redirects"
+    },
+    "content_type": {
+      "type": "string",
+      "description": "Original Content-Type header from the server response"
+    },
+    "truncated": {
+      "type": "boolean",
+      "description": "True if content was truncated to fit max_length"
+    },
+    "content_length": {
+      "type": "integer",
+      "description": "Length of the returned content in characters"
+    },
+    "rendered": {
+      "type": "boolean",
+      "description": "True if JavaScript rendering was applied to the returned content. False if raw HTML was used (rendering disabled, unavailable, or failed)."
+    }
+  },
+  "required": ["content", "url", "content_type", "truncated", "content_length", "rendered"]
+}
+```
+
+### JavaScript Rendering
+
+Many modern web pages load content dynamically via JavaScript (SPAs, React, Vue, etc.). Without JS execution, `web_fetch` would return skeleton HTML with loading placeholders instead of the actual page content.
+
+To solve this, `web_fetch` optionally delegates to a headless browser rendering service before converting HTML to Markdown. This is transparent to the agent — the tool returns fully rendered content by default.
+
+#### Rendering Flow
+
+```
+fetch_url()
+  → HTTP GET (raw HTML)
+  → Is HTML and render=true and provider available?
+    → Yes: RenderProvider::render(url, 15s timeout)
+      → Success: use rendered HTML for Markdown conversion (rendered=true)
+      → Failure: fall back to raw HTML (rendered=false, warn logged)
+    → No: use raw HTML (rendered=false)
+  → html2md conversion
+  → truncation
+```
+
+The raw HTTP fetch always happens first. If rendering fails for any reason (timeout, service down, render error), the system gracefully falls back to the raw HTML — no error is returned to the agent.
+
+#### RenderProvider Trait
+
+All rendering backends implement the trait defined in `node-agent/src/capability/render/mod.rs`:
+
+```rust
+pub trait RenderProvider: Send + Sync {
+    fn name(&self) -> &str;
+    async fn render(&self, url: &str, timeout: Duration)
+        -> Result<RenderResult, RenderError>;
+}
+```
+
+- **RenderResult**: `{ html, final_url }` — the fully rendered HTML after JS execution.
+- **RenderError::Timeout**: Page did not reach a stable state within the timeout.
+- **RenderError::ServiceUnavailable**: Rendering service is down or unreachable.
+- **RenderError::RenderFailed**: Rendering service returned an error for the specific page.
+
+#### Browserless Provider
+
+| | |
+|---|---|
+| **File** | `node-agent/src/capability/render/browserless.rs` |
+| **API** | Browserless `/content` endpoint (HTTP POST, JSON body) |
+| **Auth** | Optional Bearer token via `Authorization` header |
+| **Requires** | `BROWSERLESS_URL` environment variable |
+| **Image** | `ghcr.io/browserless/chromium` |
+
+Browserless is an open-source headless Chrome service. The provider POSTs to `{base_url}/content` with:
+
+```json
+{
+  "url": "https://example.com",
+  "gotoOptions": {
+    "waitUntil": "networkidle2",
+    "timeout": 15000
+  }
+}
+```
+
+HTTP status mapping: 200 → success, 408 → Timeout, 500 → RenderFailed, 503 → ServiceUnavailable.
+
+#### Render Provider Selection
+
+The factory function `create_render_provider()` in `render/mod.rs` selects a provider at startup:
+
+| `RENDER_PROVIDER` | `BROWSERLESS_URL` | Result |
+|--------------------|-------------------|--------|
+| `browserless` | set | Browserless provider |
+| `browserless` | not set | **panic** (required) |
+| `none` | any | Rendering disabled |
+| not set | set | Auto-detect → Browserless |
+| not set | not set | Rendering disabled |
+
+#### Docker Deployment (Browserless)
+
+A Dockerfile is provided at `docker/browserless.Dockerfile`:
+
+```bash
+# Build
+docker build -f docker/browserless.Dockerfile -t orthanc-browserless .
+
+# Run (default port 3000)
+docker run -d -p 3000:3000 orthanc-browserless
+
+# Run on custom port
+docker run -d -e PORT=8080 -p 8080:8080 orthanc-browserless
+
+# Run with token authentication
+TOKEN=$(openssl rand -hex 32)
+docker run -d -e TOKEN=$TOKEN -p 3000:3000 orthanc-browserless
+```
+
+Then configure the node agent:
+
+```bash
+export BROWSERLESS_URL=http://localhost:3000
+export BROWSERLESS_TOKEN=$TOKEN  # must match TOKEN from the container
+```
+
+#### Render Environment Variables
+
+| Variable | Used By | Required | Description |
+|----------|---------|----------|-------------|
+| `RENDER_PROVIDER` | Node agent | No | Explicit provider selection: `browserless` or `none` |
+| `BROWSERLESS_URL` | Node agent | When using Browserless | Base URL of the Browserless instance (e.g., `http://localhost:3000`) |
+| `BROWSERLESS_TOKEN` | Node agent | No | Bearer token for authenticated Browserless instances. Must match the `TOKEN` env var on the Browserless container. |
+| `PORT` | Docker image | No | Port the Browserless container listens on. Default: `3000` |
+| `TOKEN` | Docker image | No | When set, Browserless requires `Authorization: Bearer <token>` on all requests. Should match `BROWSERLESS_TOKEN`. |
 
 ### SSRF Protection
 
@@ -226,6 +393,11 @@ After SSRF validation, the verified IP is pinned via `reqwest::ClientBuilder::re
 | HTTP 404 | Permanent | No |
 | Unsupported content type | Permanent | No |
 | Download > 5 MB | Transient | No |
+| JS rendering timeout | *(no error)* | Fallback to raw HTML, `rendered=false` |
+| JS rendering service down | *(no error)* | Fallback to raw HTML, `rendered=false` |
+| JS rendering failed | *(no error)* | Fallback to raw HTML, `rendered=false` |
+
+Rendering failures never propagate as errors to the agent. All three `RenderError` variants are caught, logged at warn level, and the system falls back to the raw HTML content.
 
 ### Permission
 

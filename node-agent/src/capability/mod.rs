@@ -1,5 +1,6 @@
 pub mod builtin;
 pub mod fetch;
+pub mod render;
 pub mod search;
 pub mod validation;
 
