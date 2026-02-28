@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use serde::Deserialize;
+use tracing::warn;
 
 use super::{SearchError, SearchProvider, SearchResponse, SearchResult};
 
@@ -29,12 +30,23 @@ impl BraveSearchProvider {
     pub fn parse_response(body: &str, max_results: usize) -> Vec<SearchResult> {
         let response: BraveApiResponse = match serde_json::from_str(body) {
             Ok(r) => r,
-            Err(_) => return Vec::new(),
+            Err(e) => {
+                warn!(
+                    error = %e,
+                    body_len = body.len(),
+                    body_preview = &body[..body.len().min(200)],
+                    "failed to parse Brave Search API response"
+                );
+                return Vec::new();
+            }
         };
 
         let web = match response.web {
             Some(w) => w,
-            None => return Vec::new(),
+            None => {
+                warn!("Brave Search API response has no 'web' field");
+                return Vec::new();
+            }
         };
 
         web.results
@@ -63,7 +75,6 @@ impl SearchProvider for BraveSearchProvider {
             .client
             .get(BRAVE_API_URL)
             .header("Accept", "application/json")
-            .header("Accept-Encoding", "gzip")
             .header("X-Subscription-Token", &self.api_key)
             .query(&[
                 ("q", query),
