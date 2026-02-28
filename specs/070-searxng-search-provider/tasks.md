@@ -67,11 +67,12 @@
 
 ## Phase 4: Polish & Cross-Cutting Concerns
 
-**Purpose**: Final validation, formatting, and quickstart verification.
+**Purpose**: Final validation, formatting, documentation, and quickstart verification.
 
 - [ ] T012 Run `cargo fmt --check` from `node-agent/` to verify code formatting. Fix any issues with `cargo fmt`.
 - [ ] T013 Run `cargo clippy` from `node-agent/` to verify no warnings. Fix any clippy suggestions.
-- [ ] T014 Run quickstart.md validation: follow the manual testing steps in `specs/070-searxng-search-provider/quickstart.md` and confirm all pass.
+- [ ] T014 Write `docs/architecture/internet_search.md` documenting the internet search capability architecture. The document must cover: (a) **Overview** — what the internet search capability does and how it fits into the agent tool system, (b) **SearchProvider trait** — the pluggable interface (`search()` method, `SearchResult`/`SearchResponse`/`SearchError` types), (c) **Provider descriptions** — one section per provider: **Brave Search** (API-key-based, `BRAVE_SEARCH_API_KEY`, calls `api.search.brave.com`, best for production), **DuckDuckGo** (no key needed, HTML scraping via VQD token + d.js endpoint, fallback when no API key available, may be rate-limited on datacenter IPs), **SearXNG** (self-hosted meta-search engine, `SEARXNG_URL` + optional `SEARXNG_API_KEY`, calls `/search?format=json`, Docker image with nginx auth proxy available at `docker/searxng.Dockerfile`), (d) **Provider selection** — how `create_search_provider()` works: explicit via `SEARCH_PROVIDER` env var, or auto-detection priority (Brave > SearXNG > DuckDuckGo), (e) **Environment variables** — table of all env vars (`SEARCH_PROVIDER`, `BRAVE_SEARCH_API_KEY`, `SEARXNG_URL`, `SEARXNG_API_KEY`, `SEARXNG_SECRET_KEY`) with descriptions, (f) **Docker deployment** — brief reference to `docker/searxng.Dockerfile` with build/run commands and auth explanation.
+- [ ] T015 Run quickstart.md validation: follow the manual testing steps in `specs/070-searxng-search-provider/quickstart.md` and confirm all pass.
 
 ---
 
@@ -108,7 +109,8 @@ Phase 1 & 2 can run in parallel (different file sets):
 Phase 3 (US3):  T010 → T011  (after T004)
 
 Phase 4:        T012 ─┐
-                T013 ─┤→ T014
+                T013 ─┤→ T014 → T015
+
 ```
 
 ---
@@ -138,7 +140,7 @@ US1 (Rust) and US2 (Docker) can be implemented simultaneously since they modify 
 
 - No new Rust crate dependencies — only `reqwest`, `serde`, `serde_json`, `async-trait` (all existing)
 - 2 existing files modified: `searxng.rs` (replace stub), `mod.rs` (factory update)
-- 3 new files created: `docker/searxng.Dockerfile`, `docker/searxng-nginx.conf.template`, `docker/searxng-entrypoint.sh`
+- 4 new files created: `docker/searxng.Dockerfile`, `docker/searxng-nginx.conf.template`, `docker/searxng-entrypoint.sh`, `docs/architecture/internet_search.md`
 - SearXNG JSON API uses `content` for the snippet field (not `description` or `snippet`)
 - The Docker image uses a single container (searxng + nginx), not docker-compose
 - `SEARXNG_API_KEY` (Rust) and `SEARXNG_SECRET_KEY` (Docker) are separate env vars but should have the same value in production
