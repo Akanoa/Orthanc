@@ -86,7 +86,7 @@ The architecture documentation and ADR are updated to reflect the new `web_fetch
 - **FR-006**: The system MUST reject URLs that do not use HTTP or HTTPS schemes.
 - **FR-007**: The system MUST identify itself with a descriptive user-agent string.
 - **FR-008**: The system MUST handle HTTP error status codes gracefully: 4xx errors as permanent failures (except 429 as transient), 5xx errors as transient failures.
-- **FR-009**: The system MUST reject non-text content types (binary, images, video) with a descriptive error.
+- **FR-009**: The system MUST reject binary content types (images, video, PDF, octet-stream) with a descriptive error. Text-based content types (JSON, XML, CSV, plain text) MUST be returned as-is without Markdown conversion. Only HTML content MUST be converted to Markdown.
 - **FR-015**: The system MUST block requests to private and reserved IP ranges to prevent SSRF attacks: localhost (127.0.0.0/8, ::1), private networks (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16), link-local (169.254.0.0/16, fe80::/10), and cloud metadata endpoints (169.254.169.254). The resolved IP address MUST be checked after DNS resolution (not just the hostname).
 - **FR-010**: The system MUST register `web_fetch` as a platform permission in the control plane.
 - **FR-011**: The system MUST assign the `web_fetch` permission to the Analyst and Developer pre-seeded roles.
@@ -123,6 +123,7 @@ The architecture documentation and ADR are updated to reflect the new `web_fetch
 
 - Q: Should the tool block requests to private/reserved IP ranges to prevent SSRF? → A: Yes — block localhost, private networks, link-local, and cloud metadata IPs. Check resolved IP after DNS resolution.
 - Q: What should the maximum raw HTML download size be before conversion? → A: 5 MB — covers 99%+ of real-world pages while preventing memory/bandwidth abuse.
+- Q: How should the tool handle non-HTML text content types (JSON, XML, CSV, plain text)? → A: Return them as-is without Markdown conversion. Only reject truly binary types.
 
 ## Out of Scope
 
