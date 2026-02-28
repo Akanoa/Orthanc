@@ -1,7 +1,18 @@
+# Stage 1: grab the nginx binary from the official Debian image.
+# SearXNG's Void Linux base already ships every shared library nginx
+# needs (libpcre2-8, libssl3, libcrypto3, libz, libcrypt, glibc),
+# so we only copy the binary itself.
+FROM nginx:1.27-bookworm AS nginx-donor
+
+# Stage 2: SearXNG + nginx auth proxy
 FROM searxng/searxng:2026.2.23-4964d664f
 
-# Install nginx for the auth reverse proxy
-RUN apk add --no-cache nginx
+# Move SearXNG to port 8888 so nginx can take 8080 for the auth proxy
+ENV GRANIAN_PORT=8888
+
+# Copy nginx binary (all shared libs already present in Void base)
+COPY --from=nginx-donor /usr/sbin/nginx /usr/sbin/nginx
+RUN mkdir -p /var/log/nginx /var/cache/nginx /var/lib/nginx/tmp /run/nginx
 
 # Copy nginx config template and entrypoint
 COPY docker/searxng-nginx.conf.template /etc/nginx/nginx.conf.template
@@ -10,16 +21,7 @@ RUN chmod +x /usr/local/bin/searxng-entrypoint.sh
 
 # Enable JSON output format and disable the built-in limiter.
 # This overlay is merged with the default settings.yml by SearXNG.
-RUN echo "\
-use_default_settings: true\n\
-server:\n\
-  limiter: false\n\
-  image_proxy: false\n\
-search:\n\
-  formats:\n\
-    - html\n\
-    - json\n\
-" > /etc/searxng/settings.yml
+COPY docker/searxng-settings.yml /etc/searxng/settings.yml
 
 # nginx listens on 8080 (external), SearXNG on 8888 (internal)
 EXPOSE 8080

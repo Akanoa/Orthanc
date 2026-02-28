@@ -1,3 +1,9 @@
+# Run as root — the SearXNG container already runs as root for setup,
+# and this nginx instance is a local auth proxy, not internet-facing.
+user root;
+pid /run/nginx/nginx.pid;
+error_log /var/log/nginx/error.log warn;
+
 events {
     worker_connections 1024;
 }
