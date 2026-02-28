@@ -6,6 +6,8 @@ use std::time::Duration;
 use reqwest::header::{HeaderValue, CONTENT_TYPE, USER_AGENT};
 use tracing::{debug, warn};
 
+use super::render::RenderProvider;
+
 /// Errors from the fetch module, mapped to CapabilityError variants by the caller.
 #[derive(Debug)]
 pub enum FetchError {
@@ -25,6 +27,8 @@ pub struct FetchResult {
     pub content_type: String,
     pub truncated: bool,
     pub content_length: usize,
+    /// Whether JS rendering was applied to the returned content.
+    pub rendered: bool,
 }
 
 const DEFAULT_MAX_DOWNLOAD_BYTES: usize = 5_242_880; // 5 MB
@@ -32,19 +36,23 @@ const DEFAULT_MAX_CONTENT_CHARS: usize = 100_000;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_REDIRECTS: usize = 10;
 const AGENT_USER_AGENT: &str = "orthanc-agent/0.1 (web_fetch capability)";
+const RENDER_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Fetch a URL and return its content as Markdown (for HTML) or raw text.
 ///
 /// Performs:
 /// 1. URL validation (scheme, length)
 /// 2. DNS pre-resolution + SSRF check
-/// 3. HTTP request with pinned IP
-/// 4. Content-type routing (HTML→Markdown, text→as-is, binary→reject)
-/// 5. Download size enforcement (5 MB)
-/// 6. Content truncation (max_content_chars)
+/// 3. Optional JS rendering via external service (for HTML pages)
+/// 4. HTTP request with pinned IP (fallback or primary for non-rendered pages)
+/// 5. Content-type routing (HTML→Markdown, text→as-is, binary→reject)
+/// 6. Download size enforcement (5 MB)
+/// 7. Content truncation (max_content_chars)
 pub async fn fetch_url(
     url: &str,
     max_content_chars: Option<usize>,
+    render_provider: Option<&dyn RenderProvider>,
+    render: bool,
 ) -> Result<FetchResult, FetchError> {
     let max_chars = max_content_chars
         .unwrap_or(DEFAULT_MAX_CONTENT_CHARS)
@@ -166,14 +174,43 @@ pub async fn fetch_url(
         "Fetched page content"
     );
 
-    // 7. Convert HTML to Markdown or return raw text
+    // 7. Attempt JS rendering for HTML pages (if enabled and provider available)
+    let (html_for_conversion, rendered) = if is_html && render {
+        if let Some(provider) = render_provider {
+            match provider.render(url, RENDER_TIMEOUT).await {
+                Ok(render_result) => {
+                    debug!(
+                        provider = provider.name(),
+                        url = url,
+                        "JS rendering succeeded"
+                    );
+                    (render_result.html, true)
+                }
+                Err(e) => {
+                    warn!(
+                        provider = provider.name(),
+                        url = url,
+                        error = ?e,
+                        "JS rendering failed, falling back to raw HTML"
+                    );
+                    (body_text.clone(), false)
+                }
+            }
+        } else {
+            (body_text.clone(), false)
+        }
+    } else {
+        (body_text.clone(), false)
+    };
+
+    // 8. Convert HTML to Markdown or return raw text
     let extracted = if is_html {
-        html2md::rewrite_html(&body_text, false)
+        html2md::rewrite_html(&html_for_conversion, false)
     } else {
         body_text
     };
 
-    // 8. Truncate if needed
+    // 9. Truncate if needed
     let (content, truncated) = truncate_content(&extracted, max_chars);
 
     Ok(FetchResult {
@@ -182,6 +219,7 @@ pub async fn fetch_url(
         final_url,
         content_type,
         truncated,
+        rendered,
     })
 }
 

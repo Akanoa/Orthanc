@@ -2,6 +2,7 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 
 use super::fetch::{self, FetchError};
+use super::render::{self, RenderProvider};
 use super::search::{self, SearchError, SearchProvider};
 use super::{Capability, CapabilityContext, CapabilityError, CapabilityRegistry};
 
@@ -496,7 +497,15 @@ impl Capability for InternetSearchCapability {
 
 // ── web_fetch ──
 
-pub struct WebFetchCapability;
+pub struct WebFetchCapability {
+    render_provider: Option<Box<dyn RenderProvider>>,
+}
+
+impl WebFetchCapability {
+    pub fn new(render_provider: Option<Box<dyn RenderProvider>>) -> Self {
+        Self { render_provider }
+    }
+}
 
 #[async_trait]
 impl Capability for WebFetchCapability {
@@ -504,7 +513,7 @@ impl Capability for WebFetchCapability {
         "web_fetch"
     }
     fn description(&self) -> &str {
-        "Fetch a web page and return its content as Markdown (for HTML) or raw text (for JSON, XML, CSV, plain text). Use this to read the full content of a URL you already know. Supports only public http:// and https:// pages."
+        "Fetch a web page and return its content as Markdown (for HTML) or raw text (for JSON, XML, CSV, plain text). JavaScript-rendered pages are fully rendered before content extraction. Use this to read the full content of a URL you already know. Supports only public http:// and https:// pages."
     }
     fn input_schema(&self) -> Value {
         json!({
@@ -522,6 +531,11 @@ impl Capability for WebFetchCapability {
                     "minimum": 1000,
                     "maximum": 100000,
                     "default": 100000
+                },
+                "render": {
+                    "type": "boolean",
+                    "description": "Whether to execute JavaScript and render the page before extracting content. Default: true. Set to false for known-static pages to reduce latency.",
+                    "default": true
                 }
             },
             "required": ["url"],
@@ -551,9 +565,13 @@ impl Capability for WebFetchCapability {
                 "content_length": {
                     "type": "integer",
                     "description": "Length of the returned content in characters"
+                },
+                "rendered": {
+                    "type": "boolean",
+                    "description": "True if JavaScript rendering was applied to the returned content. False if raw HTML was used (rendering disabled, unavailable, or failed)."
                 }
             },
-            "required": ["content", "url", "content_type", "truncated", "content_length"]
+            "required": ["content", "url", "content_type", "truncated", "content_length", "rendered"]
         })
     }
     async fn execute(
@@ -568,7 +586,12 @@ impl Capability for WebFetchCapability {
             .and_then(|v| v.as_u64())
             .map(|v| v as usize);
 
-        let result = fetch::fetch_url(url, max_length)
+        let render = input
+            .get("render")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+
+        let result = fetch::fetch_url(url, max_length, self.render_provider.as_deref(), render)
             .await
             .map_err(|e| match e {
                 FetchError::InvalidInput(msg) => CapabilityError::InvalidInput { message: msg },
@@ -587,7 +610,8 @@ impl Capability for WebFetchCapability {
             "url": result.final_url,
             "content_type": result.content_type,
             "truncated": result.truncated,
-            "content_length": result.content_length
+            "content_length": result.content_length,
+            "rendered": result.rendered
         }))
     }
 }
@@ -604,6 +628,8 @@ pub fn register_builtins() -> CapabilityRegistry {
     registry.register(Box::new(InternetSearchCapability::new(
         search::create_search_provider(),
     )));
-    registry.register(Box::new(WebFetchCapability));
+    registry.register(Box::new(WebFetchCapability::new(
+        render::create_render_provider(),
+    )));
     registry
 }
