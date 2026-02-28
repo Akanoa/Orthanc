@@ -1,4 +1,8 @@
-# Internet Search Capability
+# Web Capabilities (Search & Fetch)
+
+This document covers the web-facing capabilities that allow AI agents to access public internet resources during task execution: `internet_search` for querying search engines and `web_fetch` for reading full web page content.
+
+## Internet Search
 
 The internet search capability allows AI agents to query the web for up-to-date information during task execution. It is registered as the `internet_search` tool in the capability system and is gated by the `internet_search` permission on agent roles.
 
@@ -130,3 +134,99 @@ export SEARCH_PROVIDER=searxng
 export SEARXNG_URL=http://localhost:8080
 export SEARXNG_API_KEY=my-secret  # must match SEARXNG_SECRET_KEY
 ```
+
+---
+
+## Web Fetch
+
+The web fetch capability allows AI agents to read the full content of a web page they already know the URL for. Where `internet_search` returns short snippets from search results, `web_fetch` retrieves and converts entire pages — giving agents access to detailed documentation, benchmark tables, pricing pages, and API references.
+
+It is registered as the `web_fetch` tool in the capability system and gated by the `web_fetch` permission (assigned to the Analyst and Developer roles by default).
+
+### Architecture
+
+```
+Agent ReAct loop
+  → web_fetch tool call (url, max_length?)
+    → URL validation (scheme, length)
+    → DNS pre-resolution + SSRF check
+    → HTTP GET with pinned IP (reqwest + resolve())
+    → Content-type routing:
+        text/html        → fast_html2md → Markdown
+        application/json → as-is
+        text/xml         → as-is
+        text/csv         → as-is
+        text/plain       → as-is
+        other            → reject (Permanent error)
+    → Download size enforcement (5 MB limit)
+    → Content truncation (max_length, default 100K chars)
+  ← FetchResult { content, url, content_type, truncated, content_length }
+```
+
+The fetch module lives in `node-agent/src/capability/fetch/` with two sub-modules:
+
+| File | Purpose |
+|------|---------|
+| `fetch/mod.rs` | URL validation, DNS resolution, HTTP client, content-type routing, download size enforcement, HTML-to-Markdown conversion, content truncation |
+| `fetch/ssrf.rs` | IP blocklist check (`is_blocked_ip`) for SSRF protection |
+
+### Tool Contract
+
+**Input**:
+- `url` (string, required): The URL to fetch. Must use `http://` or `https://`.
+- `max_length` (integer, optional): Maximum content characters to return (1,000–100,000). Default: 100,000.
+
+**Output**:
+- `content` (string): Page content as Markdown (HTML) or raw text (JSON/XML/CSV/plain text).
+- `url` (string): Final URL after following redirects.
+- `content_type` (string): Original Content-Type header.
+- `truncated` (boolean): True if content was truncated to fit `max_length`.
+- `content_length` (integer): Length of returned content in characters.
+
+### SSRF Protection
+
+To prevent Server-Side Request Forgery, the fetch module resolves DNS before making the HTTP request and checks all resolved IP addresses against a blocklist:
+
+| Blocked Range | Description |
+|---------------|-------------|
+| `127.0.0.0/8` | IPv4 loopback |
+| `::1` | IPv6 loopback |
+| `10.0.0.0/8` | Private class A |
+| `172.16.0.0/12` | Private class B |
+| `192.168.0.0/16` | Private class C |
+| `169.254.0.0/16` | Link-local (includes cloud metadata `169.254.169.254`) |
+| `fe80::/10` | IPv6 link-local |
+| `fc00::/7` | IPv6 unique local |
+| `0.0.0.0/8` | Unspecified / "this" network |
+| `100.64.0.0/10` | CGNAT (RFC 6598) |
+| `198.18.0.0/15` | Benchmarking (RFC 2544) |
+| `::ffff:x.x.x.x` | IPv4-mapped IPv6 (checked against IPv4 rules) |
+
+After SSRF validation, the verified IP is pinned via `reqwest::ClientBuilder::resolve()` to prevent TOCTOU race conditions between DNS resolution and the HTTP connection.
+
+### Content-Type Routing
+
+| Content-Type | Action |
+|-------------|--------|
+| `text/html`, `application/xhtml+xml` | Convert to Markdown via `fast_html2md` (Cloudflare `lol_html` streaming rewriter) |
+| `text/plain`, `application/json`, `text/xml`, `application/xml`, `text/csv` | Return as-is |
+| Everything else | Reject with Permanent error |
+
+### Error Handling
+
+| Condition | Error Type | Retry |
+|-----------|-----------|-------|
+| Malformed URL, non-HTTP scheme | InvalidInput | No |
+| SSRF blocked (private IP) | InvalidInput | No |
+| Timeout (15s) | Transient | Yes (5s) |
+| DNS failure | Transient | Yes (5s) |
+| HTTP 429 | Transient | Yes (10s) |
+| HTTP 5xx | Transient | Yes (5s) |
+| HTTP 401/403 | Permanent | No |
+| HTTP 404 | Permanent | No |
+| Unsupported content type | Permanent | No |
+| Download > 5 MB | Transient | No |
+
+### Permission
+
+The `web_fetch` permission (category: `operational`) is defined in Flyway migration V028 and assigned to the Analyst and Developer roles by default. Agents in other roles (Designer, Architect, Merge Master) do not have access unless explicitly granted.

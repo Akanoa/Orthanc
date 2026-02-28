@@ -81,8 +81,8 @@
 
 ### Implementation for User Story 3
 
-- [ ] T012 [P] [US3] Update `docs/ADR/0015-capability-model.md` — add `web_fetch` to the built-in capability table with description: "Fetch a web page and return content as Markdown (HTML) or raw text (JSON/XML/plain text)"
-- [ ] T013 [P] [US3] Update `docs/architecture/06-internet-search.md` — add `web_fetch` section documenting the tool's purpose, input/output contract (from contracts/web-fetch-tool.md), SSRF protection, content-type routing, and relationship to `internet_search`
+- [X] T012 [P] [US3] Update `docs/ADR/0015-capability-model.md` — add `web_fetch` to the built-in capability table with description: "Fetch a web page and return content as Markdown (HTML) or raw text (JSON/XML/plain text)"
+- [X] T013 [P] [US3] Update `docs/architecture/06-internet-search.md` — add `web_fetch` section documenting the tool's purpose, input/output contract (from contracts/web-fetch-tool.md), SSRF protection, content-type routing, and relationship to `internet_search`
 
 **Checkpoint**: All user stories should now be independently functional
 
