@@ -39,7 +39,7 @@ fn is_blocked_ipv6(ip: &Ipv6Addr) -> bool {
         || is_ipv6_link_local(ip)
         || is_ipv6_unique_local(ip)
         // Also check IPv4-mapped IPv6 addresses (e.g., ::ffff:127.0.0.1)
-        || ip.to_ipv4_mapped().map_or(false, |v4| is_blocked_ipv4(&v4))
+        || ip.to_ipv4_mapped().is_some_and(|v4| is_blocked_ipv4(&v4))
 }
 
 /// fe80::/10

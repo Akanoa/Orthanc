@@ -7,8 +7,8 @@ class PermissionCatalogSpec extends AnyWordSpec with Matchers:
 
   "PermissionCatalog" should {
 
-    "contain exactly 30 permissions" in {
-      PermissionCatalog.all.size shouldBe 30
+    "contain exactly 31 permissions" in {
+      PermissionCatalog.all.size shouldBe 31
     }
 
     "have no duplicate IDs" in {
@@ -67,8 +67,8 @@ class PermissionCatalogSpec extends AnyWordSpec with Matchers:
       }
     }
 
-    "assign 7 permissions to Analyst" in {
-      PermissionCatalog.defaultPermissionsForRole("Analyst").size shouldBe 7
+    "assign 8 permissions to Analyst" in {
+      PermissionCatalog.defaultPermissionsForRole("Analyst").size shouldBe 8
     }
 
     "assign 10 permissions to Architect" in {
@@ -83,7 +83,7 @@ class PermissionCatalogSpec extends AnyWordSpec with Matchers:
       PermissionCatalog.defaultPermissionsForRole("Merge Master").size shouldBe 8
     }
 
-    "assign 7 permissions to Developer" in {
-      PermissionCatalog.defaultPermissionsForRole("Developer").size shouldBe 7
+    "assign 8 permissions to Developer" in {
+      PermissionCatalog.defaultPermissionsForRole("Developer").size shouldBe 8
     }
   }
