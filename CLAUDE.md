@@ -52,6 +52,8 @@ Auto-generated from all feature plans. Last updated: 2026-02-11
 - Scala 3.5+ / JVM 21 (control plane backend), vanilla JavaScript ES2020+ (frontend) + ScalikeJDBC 4.3.2 (DB), Pekko HTTP 1.1.0 (REST), Tapir 1.11.11 (endpoint definitions), Circe (JSON) (069-chat-message-loading)
 - PostgreSQL (existing `conversation_messages` table, V027 migration, composite index on `(conversation_id, created_at)`) (069-chat-message-loading)
 - Rust stable (node-agent only — no control-plane changes) + reqwest 0.12 (existing), serde/serde_json 1 (existing), async-trait (existing), tokio 1 (existing) (070-searxng-search-provider)
+- Rust stable (node-agent), Scala 3.5+/JVM 21 (control plane — permission catalog only) + reqwest 0.12 (existing), fast_html2md (new — streaming HTML-to-Markdown via lol_html), async-trait (existing), serde_json (existing), tokio (existing) (071-web-fetch-capability)
+- PostgreSQL (Flyway migration V028 — permission catalog INSERT only) (071-web-fetch-capability)
 
 - Scala 3.5+/JVM 21 (control plane) + Rust stable (node agent) + sysinfo crate (RAM detection), Flyway V015 (NUMERIC CPU columns), pekko-grpc 1.1.1 (039-enrollment-resource-quota)
 - PostgreSQL (ALTER COLUMN INTEGER → NUMERIC(10,2) on enrollment_tokens.requested_cpu_cores, node_registrations.reserved_cpu_cores) (039-enrollment-resource-quota)
@@ -77,9 +79,9 @@ cargo test; cargo clippy
 Rust (stable) for node agents (ADR-0002); Scala 3.5+/JVM 21 for control-plane side (ADR-0002): Follow standard conventions
 
 ## Recent Changes
+- 071-web-fetch-capability: Added Rust stable (node-agent), Scala 3.5+/JVM 21 (control plane — permission catalog only) + reqwest 0.12 (existing), fast_html2md (new — streaming HTML-to-Markdown via lol_html), async-trait (existing), serde_json (existing), tokio (existing)
 - 070-searxng-search-provider: Added Rust stable (node-agent only — no control-plane changes) + reqwest 0.12 (existing), serde/serde_json 1 (existing), async-trait (existing), tokio 1 (existing)
 - 069-chat-message-loading: Added Scala 3.5+ / JVM 21 (control plane backend), vanilla JavaScript ES2020+ (frontend) + ScalikeJDBC 4.3.2 (DB), Pekko HTTP 1.1.0 (REST), Tapir 1.11.11 (endpoint definitions), Circe (JSON)
-- 068-internet-search-capability: Added Rust stable (node-agent only — no control-plane changes) + reqwest 0.12 (existing), scraper (new — HTML parsing), serde_json 1 (existing), async-trait (existing), tokio 1 (existing)
 
 
 

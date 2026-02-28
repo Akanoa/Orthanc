@@ -261,6 +261,8 @@ MVP agent workflows:
 | `file_write` | Path, content | Written path | Write access to task's scoped workspace only (`ScopedFileSystem`) |
 | `shell_exec` | Command, args, timeout | stdout, stderr, exit code | Sandboxed: no network, restricted filesystem, configurable timeout |
 | `spawn_child` | Role, task definition, context | Child task IDs | Organizer-grade only (FR-020); subject to task tree quota (ADR-0016) |
+| `internet_search` | Query, max_results | Array of {title, url, snippet} | Network access to configured search provider only |
+| `web_fetch` | URL, max_length | Markdown/text content, final URL, content-type, truncation flag | Network access to public HTTP(S) only; SSRF protection blocks private/reserved IPs |
 
 Each built-in capability is a struct implementing the `Capability`
 trait. For example, a simplified `git_commit`:

@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
+use super::fetch::{self, FetchError};
 use super::search::{self, SearchError, SearchProvider};
 use super::{Capability, CapabilityContext, CapabilityError, CapabilityRegistry};
 
@@ -493,6 +494,104 @@ impl Capability for InternetSearchCapability {
     }
 }
 
+// ── web_fetch ──
+
+pub struct WebFetchCapability;
+
+#[async_trait]
+impl Capability for WebFetchCapability {
+    fn name(&self) -> &str {
+        "web_fetch"
+    }
+    fn description(&self) -> &str {
+        "Fetch a web page and return its content as Markdown (for HTML) or raw text (for JSON, XML, CSV, plain text). Use this to read the full content of a URL you already know. Supports only public http:// and https:// pages."
+    }
+    fn input_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string",
+                    "description": "The URL to fetch. Must use http:// or https:// scheme.",
+                    "minLength": 10,
+                    "maxLength": 2048
+                },
+                "max_length": {
+                    "type": "integer",
+                    "description": "Maximum number of characters to return. Content exceeding this is truncated. Default: 100000.",
+                    "minimum": 1000,
+                    "maximum": 100000,
+                    "default": 100000
+                }
+            },
+            "required": ["url"],
+            "additionalProperties": false
+        })
+    }
+    fn output_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "content": {
+                    "type": "string",
+                    "description": "Page content as Markdown (for HTML) or raw text (for JSON/XML/plain text)"
+                },
+                "url": {
+                    "type": "string",
+                    "description": "Final URL after following redirects"
+                },
+                "content_type": {
+                    "type": "string",
+                    "description": "Original Content-Type header from the server response"
+                },
+                "truncated": {
+                    "type": "boolean",
+                    "description": "True if content was truncated to fit max_length"
+                },
+                "content_length": {
+                    "type": "integer",
+                    "description": "Length of the returned content in characters"
+                }
+            },
+            "required": ["content", "url", "content_type", "truncated", "content_length"]
+        })
+    }
+    async fn execute(
+        &self,
+        input: Value,
+        _ctx: &CapabilityContext,
+    ) -> Result<Value, CapabilityError> {
+        let url = input.get("url").and_then(|v| v.as_str()).unwrap_or("");
+
+        let max_length = input
+            .get("max_length")
+            .and_then(|v| v.as_u64())
+            .map(|v| v as usize);
+
+        let result = fetch::fetch_url(url, max_length)
+            .await
+            .map_err(|e| match e {
+                FetchError::InvalidInput(msg) => CapabilityError::InvalidInput { message: msg },
+                FetchError::Transient {
+                    message,
+                    retry_after_ms,
+                } => CapabilityError::Transient {
+                    message,
+                    retry_after_ms: Some(retry_after_ms),
+                },
+                FetchError::Permanent(msg) => CapabilityError::Permanent { message: msg },
+            })?;
+
+        Ok(json!({
+            "content": result.content,
+            "url": result.final_url,
+            "content_type": result.content_type,
+            "truncated": result.truncated,
+            "content_length": result.content_length
+        }))
+    }
+}
+
 /// Create a registry with all built-in capabilities registered.
 pub fn register_builtins() -> CapabilityRegistry {
     let mut registry = CapabilityRegistry::new();
@@ -505,5 +604,6 @@ pub fn register_builtins() -> CapabilityRegistry {
     registry.register(Box::new(InternetSearchCapability::new(
         search::create_search_provider(),
     )));
+    registry.register(Box::new(WebFetchCapability));
     registry
 }

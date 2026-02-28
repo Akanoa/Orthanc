@@ -31,6 +31,7 @@ object PermissionCatalog:
   val ShellExec: PermissionDef          = PermissionDef("shell_exec", "Shell Execute", "Execute shell commands in sandboxed environments", "operational")
   val SpawnChild: PermissionDef         = PermissionDef("spawn_child", "Spawn Child", "Create child tasks in the task execution tree", "operational")
   val InternetSearch: PermissionDef     = PermissionDef("internet_search", "Internet Search", "Perform web searches for research purposes", "operational")
+  val WebFetch: PermissionDef           = PermissionDef("web_fetch", "Web Fetch", "Fetch and read web page content", "operational")
   val PresentDesign: PermissionDef      = PermissionDef("present_design", "Present Design", "Present UI/UX designs to users for feedback", "operational")
   val Escalate: PermissionDef           = PermissionDef("escalate", "Escalate", "Escalate decisions to the ordering organizer agent", "operational")
   val RequestTools: PermissionDef       = PermissionDef("request_tools", "Request Tools", "Request development tools such as LSP servers", "operational")
@@ -51,12 +52,12 @@ object PermissionCatalog:
   val ApproveUxReview: PermissionDef    = PermissionDef("approve_ux_review", "Approve UX Review", "Authority to approve UX design feedback", "authority")
   val ApproveSecurityReview: PermissionDef = PermissionDef("approve_security_review", "Approve Security Review", "Authority to approve security review findings", "authority")
 
-  /** All 30 platform permissions. */
+  /** All 31 platform permissions. */
   val all: List[PermissionDef] = List(
     SendOrder, SendPeerMessage, SendResponse,
     GitCommit, GitRead, CreateBranch, MergeFeature, RequestProtectedMerge,
     FileRead, FileWrite, FilePermission,
-    AiComplete, ShellExec, SpawnChild, InternetSearch, PresentDesign, Escalate, RequestTools, TaskComplete,
+    AiComplete, ShellExec, SpawnChild, InternetSearch, WebFetch, PresentDesign, Escalate, RequestTools, TaskComplete,
     SpawnArchitect, SpawnDesigner, SpawnMergeMaster, SpawnDeveloper,
     InitiateAnalysis, RefineScope, ApproveDesign, AssignTask, ApproveMerge, ApproveUxReview, ApproveSecurityReview
   )
@@ -68,7 +69,7 @@ object PermissionCatalog:
   val defaultPermissionsForRole: Map[String, List[String]] = Map(
     "Analyst" -> List(
       SendOrder.id, SendPeerMessage.id, SendResponse.id,
-      InternetSearch.id, SpawnArchitect.id,
+      InternetSearch.id, WebFetch.id, SpawnArchitect.id,
       InitiateAnalysis.id, RefineScope.id
     ),
     "Architect" -> List(
@@ -91,6 +92,6 @@ object PermissionCatalog:
       SendResponse.id, Escalate.id,
       GitCommit.id, CreateBranch.id,
       FileRead.id, FileWrite.id,
-      RequestTools.id
+      WebFetch.id, RequestTools.id
     )
   )
