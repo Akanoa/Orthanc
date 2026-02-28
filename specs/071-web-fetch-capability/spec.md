@@ -17,7 +17,7 @@ An AI agent working on a task needs to read the full content of a specific web p
 
 **Acceptance Scenarios**:
 
-1. **Given** an agent with `web_fetch` permission, **When** it calls `web_fetch` with a valid URL, **Then** it receives the page content as readable text with HTML tags stripped.
+1. **Given** an agent with `web_fetch` permission, **When** it calls `web_fetch` with a valid URL, **Then** it receives the page content converted to Markdown — preserving headings, links, tables, and lists in a compact, LLM-friendly format.
 2. **Given** an agent with `web_fetch` permission, **When** it calls `web_fetch` with a URL that returns a redirect, **Then** redirects are followed automatically and the final page content is returned.
 3. **Given** an agent with `web_fetch` permission, **When** it calls `web_fetch` with a URL that times out, **Then** it receives a transient error indicating the page could not be reached.
 4. **Given** an agent with `web_fetch` permission, **When** it calls `web_fetch` with an invalid URL, **Then** it receives an input validation error explaining the URL is malformed.
@@ -75,8 +75,8 @@ The architecture documentation and ADR are updated to reflect the new `web_fetch
 
 ### Functional Requirements
 
-- **FR-001**: The system MUST provide a `web_fetch` tool that accepts a URL and returns the page content as readable text.
-- **FR-002**: The system MUST strip HTML tags and extract readable text from fetched pages, preserving meaningful structure (headings, lists, tables, paragraphs).
+- **FR-001**: The system MUST provide a `web_fetch` tool that accepts a URL and returns the page content converted to Markdown format, optimized for LLM consumption (compact, structured, minimal token usage).
+- **FR-002**: The system MUST convert HTML to Markdown, preserving meaningful structure: headings (`#`), links (`[text](url)`), tables (`| col |`), lists (`- item`), code blocks, and paragraphs. Scripts, styles, navigation, and ads MUST be stripped.
 - **FR-003**: The system MUST follow HTTP redirects automatically (up to a reasonable limit) and return the final page content.
 - **FR-004**: The system MUST enforce a request timeout (default 15 seconds) to prevent agents from blocking on slow pages.
 - **FR-005**: The system MUST truncate extracted content that exceeds the maximum allowed size (default 100 KB of text), and include a truncation indicator in the response.
@@ -88,11 +88,11 @@ The architecture documentation and ADR are updated to reflect the new `web_fetch
 - **FR-011**: The system MUST assign the `web_fetch` permission to the Analyst and Developer pre-seeded roles.
 - **FR-012**: The system MUST update the capability model ADR to include `web_fetch` in the built-in capability list.
 - **FR-013**: The system MUST update the internet search architecture document to cover the `web_fetch` tool.
-- **FR-014**: The system MUST include unit tests for HTML-to-text conversion covering common page structures (tables, lists, nested elements, scripts/styles stripped).
+- **FR-014**: The system MUST include unit tests for HTML-to-Markdown conversion covering common page structures (tables, lists, nested elements, scripts/styles stripped, links preserved).
 
 ### Key Entities
 
-- **WebFetchCapability**: A capability that fetches a URL and returns extracted text content. Inputs: URL (required), maximum content length. Outputs: extracted text, final URL (after redirects), content type, truncation flag.
+- **WebFetchCapability**: A capability that fetches a URL and returns content converted to Markdown. Inputs: URL (required), maximum content length. Outputs: Markdown content, final URL (after redirects), content type, truncation flag.
 - **Platform Permission — `web_fetch`**: A new entry in the permission catalog (category: "Operational") that gates access to the `web_fetch` tool.
 
 ## Success Criteria *(mandatory)*
@@ -100,7 +100,7 @@ The architecture documentation and ADR are updated to reflect the new `web_fetch
 ### Measurable Outcomes
 
 - **SC-001**: An agent can retrieve and read the full text content of any public web page within 15 seconds.
-- **SC-002**: Extracted text preserves the structure of the original page (tables render as readable text, headings are distinguishable, lists are formatted).
+- **SC-002**: Extracted Markdown preserves the structure of the original page (tables render as Markdown tables, headings use `#` notation, links are preserved, lists are formatted) while being significantly more compact than raw HTML.
 - **SC-003**: Content truncation at the size limit produces a coherent partial result (not cut mid-word or mid-sentence where feasible).
 - **SC-004**: Only agents with the `web_fetch` permission can see and use the tool — others cannot.
 - **SC-005**: Architecture documentation is updated and accurately reflects the new capability within the existing documentation structure.
@@ -110,7 +110,7 @@ The architecture documentation and ADR are updated to reflect the new `web_fetch
 - The `web_fetch` tool targets public web pages. Pages behind authentication (login walls) are out of scope — the tool reports an error for 401/403 responses.
 - JavaScript-rendered content (SPAs) is out of scope for the initial implementation. The tool fetches the raw HTML response and extracts text from it.
 - The tool does not cache responses. Each call fetches fresh content.
-- The `scraper` crate (already a dependency) can be used for HTML parsing. An additional HTML-to-text library may be needed for readable extraction.
+- HTML-to-Markdown conversion should use a streaming approach for memory efficiency. The `fast_html2md` crate (built on Cloudflare's `lol_html`) is a strong candidate — it uses only 5-6 KB of memory regardless of input size and correctly extracts content across diverse page structures. For article-heavy pages, `dom_smoothie` (Rust port of Mozilla Readability.js) can optionally strip boilerplate (nav, ads, footers) before conversion.
 - The Analyst and Developer roles are the appropriate default recipients of `web_fetch` permission, matching the pattern where Analyst has `internet_search` and Developer has `file_read`.
 
 ## Out of Scope
