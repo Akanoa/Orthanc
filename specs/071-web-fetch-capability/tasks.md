@@ -65,9 +65,9 @@
 
 ### Implementation for User Story 2
 
-- [ ] T009 [P] [US2] Create Flyway migration `control-plane/src/main/resources/db/migration/V028__add_web_fetch_permission.sql` — INSERT into `platform_permissions` (id='web_fetch', label='Web Fetch', description='Fetch and read web page content', category='operational'), INSERT into `project_agent_role_permissions` for Analyst and Developer roles (follow V024/V025 pattern)
-- [ ] T010 [P] [US2] Update `control-plane/src/main/scala/com/orthanc/controlplane/service/PermissionCatalog.scala` — add `WebFetch` permission val (id="web_fetch", label="Web Fetch", description="Fetch and read web page content", category="operational"), add to `all` list, add to Analyst and Developer in `defaultPermissionsForRole`
-- [ ] T011 [US2] Verify control plane compiles via `sbt compile` (Docker or local)
+- [X] T009 [P] [US2] Create Flyway migration `control-plane/src/main/resources/db/migration/V028__add_web_fetch_permission.sql` — INSERT into `platform_permissions` (id='web_fetch', label='Web Fetch', description='Fetch and read web page content', category='operational'), INSERT into `project_agent_role_permissions` for Analyst and Developer roles (follow V024/V025 pattern)
+- [X] T010 [P] [US2] Update `control-plane/src/main/scala/com/orthanc/controlplane/service/PermissionCatalog.scala` — add `WebFetch` permission val (id="web_fetch", label="Web Fetch", description="Fetch and read web page content", category="operational"), add to `all` list, add to Analyst and Developer in `defaultPermissionsForRole`
+- [X] T011 [US2] Verify control plane compiles via `sbt compile` (Docker or local)
 
 **Checkpoint**: At this point, User Stories 1 AND 2 should both work independently
 
