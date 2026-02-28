@@ -9,6 +9,14 @@
 
 The existing `web_fetch` capability retrieves raw HTML from web pages, but many modern websites rely on JavaScript to render their content (SPAs, client-side frameworks, lazy-loaded content). When fetching these pages, the returned content is mostly blank or contains only skeleton/loader markup because the JavaScript has not been executed. This makes `web_fetch` unreliable for a significant portion of the modern web.
 
+## Clarifications
+
+### Session 2026-02-28
+
+- Q: When the agent calls `web_fetch` without specifying a rendering preference, what should happen? → A: Always render — always use the JS rendering path for HTML pages by default
+- Q: How should the system handle concurrent rendering requests? → A: External rendering service — a dedicated container (like SearXNG) that the node agent calls via HTTP API, following the established provider pattern
+- Q: Should the rendering service be restricted from loading sub-resources from private/internal IPs? → A: Initial URL only — the node agent validates the initial URL against SSRF rules; the rendering service handles sub-resources freely (network isolation is a deployment concern)
+
 ## User Scenarios & Testing
 
 ### User Story 1 — Agent Fetches a JS-Rendered Page (Priority: P1)
@@ -54,7 +62,7 @@ The agent can explicitly request whether JS rendering should be attempted via an
 
 1. **Given** a `web_fetch` call with rendering explicitly enabled, **When** the page requires JS, **Then** the system renders it and returns full content
 2. **Given** a `web_fetch` call with rendering explicitly disabled, **When** the page requires JS, **Then** the system returns raw HTML (current behavior)
-3. **Given** a `web_fetch` call with no rendering preference specified, **When** the page is fetched, **Then** the system uses a sensible default (auto-detect or always-render)
+3. **Given** a `web_fetch` call with no rendering preference specified, **When** the page is fetched, **Then** the system always renders HTML pages with JavaScript (always-render default)
 
 ---
 
@@ -73,21 +81,25 @@ The agent can explicitly request whether JS rendering should be attempted via an
 - **FR-001**: System MUST execute JavaScript on fetched HTML pages to produce fully rendered DOM content before converting to Markdown
 - **FR-002**: System MUST wait for the page to reach a stable state (network idle or DOM settled) before extracting content, with a configurable maximum wait time
 - **FR-003**: System MUST fall back to raw HTML extraction (current behavior) when JS rendering fails or times out
-- **FR-004**: System MUST support an optional parameter on `web_fetch` to control rendering behavior (enable, disable, or auto)
+- **FR-004**: System MUST support an optional parameter on `web_fetch` to control rendering behavior (enable, disable); the default when omitted is always-render for HTML pages
 - **FR-005**: System MUST preserve all existing `web_fetch` behavior for non-HTML content types (JSON, XML, CSV, plain text are unaffected)
-- **FR-006**: System MUST enforce the same SSRF protections (DNS pre-resolution, IP blocklist) when rendering pages as when fetching raw HTML
+- **FR-006**: System MUST enforce SSRF protections (DNS pre-resolution, IP blocklist) on the initial URL before passing it to the rendering service; sub-resource requests made by the rendering service during page load are not subject to node-agent SSRF rules (network isolation of the rendering container is a deployment concern)
 - **FR-007**: System MUST enforce the same download size limits and content truncation as the existing `web_fetch` capability
 - **FR-008**: System MUST not execute JavaScript that navigates away from the target page (no popup windows, no cross-origin navigations)
 - **FR-009**: System MUST strip cookie consent banners, overlay dialogs, and non-content elements where feasible during content extraction
 - **FR-010**: System MUST include a `rendered` flag in the response indicating whether JS rendering was applied to the returned content
 - **FR-011**: System MUST complete the full fetch-and-render cycle within a total timeout (rendering timeout is a subset of the overall request timeout)
+- **FR-012**: System MUST delegate JS rendering to an external rendering service via HTTP API, following the established provider pattern (like SearXNG for search)
+- **FR-013**: System MUST be configurable via environment variables to connect to the rendering service (service URL, optional API key)
+- **FR-014**: System MUST treat the rendering service as an optional dependency — when unavailable or unconfigured, the system falls back to raw HTML extraction for all pages
 
 ### Assumptions
 
-- A headless browser engine will be available on the node agent's host environment (deployment concern, not a spec concern)
+- JS rendering is performed by an external rendering service (dedicated container), not embedded in the node agent — following the same pattern as SearXNG for internet search
+- The rendering service is configured via environment variables (e.g., service URL) and is an optional dependency — when unavailable, the system falls back to raw HTML
 - The rendering timeout default is sufficient for most modern web pages (exact value determined during planning)
 - Pages requiring authentication will not be rendered differently than today — no login automation
-- The rendering engine runs in a sandboxed/isolated context with no access to local filesystem or network beyond the target page
+- Concurrency and resource management (browser pool, memory limits) are the responsibility of the external rendering service, not the node agent
 
 ## Success Criteria
 
