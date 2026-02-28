@@ -49,15 +49,31 @@ impl DuckDuckGoProvider {
             .await
             .map_err(map_reqwest_error)?;
 
-        check_status(&response)?;
+        let status = response.status();
+
+        // Only reject hard failures (403, 5xx). Accept 200 and 202 — DDG may serve
+        // the page (including the VQD token) with a 202 status on some IPs.
+        if status.as_u16() == 403 {
+            return Err(SearchError::Transient {
+                message: "Blocked by search provider (HTTP 403). Try again later.".to_string(),
+            });
+        }
+        if status.is_server_error() {
+            return Err(SearchError::Transient {
+                message: format!("Search provider server error (HTTP {})", status.as_u16()),
+            });
+        }
 
         let body = response.text().await.map_err(|e| SearchError::Transient {
             message: format!("Failed to read VQD response: {}", e),
         })?;
 
-        // Extract VQD token — appears as vqd="..." or vqd='...' in the page
+        // Try to extract VQD regardless of status code — DDG may embed it even in 202 responses
         extract_vqd(&body).ok_or_else(|| SearchError::Transient {
-            message: "Could not extract VQD session token from DuckDuckGo".to_string(),
+            message: format!(
+                "Could not extract VQD session token from DuckDuckGo (HTTP {})",
+                status.as_u16()
+            ),
         })
     }
 
