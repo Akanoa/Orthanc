@@ -1,4 +1,4 @@
-FROM searxng/searxng:latest
+FROM searxng/searxng:2026.2.23-4964d664f
 
 # Install nginx for the auth reverse proxy
 RUN apk add --no-cache nginx
