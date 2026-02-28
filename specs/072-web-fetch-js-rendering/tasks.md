@@ -85,7 +85,7 @@
 
 **Purpose**: Docker setup, code quality, backward compatibility verification.
 
-- [X] T014 [P] Create Docker Compose snippet for Browserless in `docker/docker-compose.browserless.yml` with `ghcr.io/browserless/chromium` image, port 3000, `MAX_CONCURRENT_SESSIONS=5`, `TIMEOUT=30000` environment variables. Add a brief comment explaining how to start it for local development
+- [X] T014 [P] Create Dockerfile for Browserless in `docker/browserless.Dockerfile` with `ghcr.io/browserless/chromium` image, port 3000, `MAX_CONCURRENT_SESSIONS=5`, `TIMEOUT=30000` environment variables. Add a brief comment explaining how to build and run it for local development
 - [X] T015 Run `cargo fmt` on all modified and new files in `node-agent/`
 - [X] T016 Run `cargo clippy` on `node-agent/` and fix any warnings
 - [X] T017 Verify all existing `web_fetch` unit tests in `node-agent/src/capability/fetch/mod.rs` pass without modification (backward compatibility per SC-005)
