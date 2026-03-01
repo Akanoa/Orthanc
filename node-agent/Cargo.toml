@@ -8,6 +8,7 @@ edition = "2021"
 rust-version = "1.93"
 description = "Orthanc node agent — enrollment and heartbeat client"
 license = "MIT"
+default-run = "orthanc-agent"
 
 [dependencies]
 tonic = { version = "0.14", features = ["tls-ring"] }
