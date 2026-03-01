@@ -989,6 +989,9 @@ async function loadAiProviders(app, tenantId, projectId) {
       setupRoleActions(app, tenantId, projectId, roles, permissionCatalog);
     }
 
+    // Load providers (needed by agents edit form)
+    const providers = await api.listAiProviders(projectId);
+
     // Load agents
     const agentListEl = app.querySelector("#agent-list");
     const agents = await api.listAgents(projectId);
@@ -999,11 +1002,8 @@ async function loadAiProviders(app, tenantId, projectId) {
       agentListEl.innerHTML = `<div class="empty-state"><p>No agents yet. Create agents from the chat view.</p></div>`;
     } else {
       agentListEl.innerHTML = agents.map(a => renderAgentCard(a, canManage)).join("");
-      if (canManage) setupAgentActions(app, tenantId, projectId);
+      if (canManage) setupAgentActions(app, tenantId, projectId, providers);
     }
-
-    // Load providers
-    const providers = await api.listAiProviders(projectId);
     const provCountEl = app.querySelector("#provider-count");
     if (provCountEl) provCountEl.textContent = `(${providers.length})`;
 
@@ -1489,7 +1489,7 @@ function clearRoleForm(app) {
 function renderAgentCard(a, canManage) {
   const actions = canManage
     ? `
-      <button class="small edit-agent-btn" data-agent-id="${a.id}" data-name="${escapeAttr(a.persona_name)}">Edit</button>
+      <button class="small edit-agent-btn" data-agent-id="${a.id}" data-name="${escapeAttr(a.persona_name)}" data-provider-id="${a.provider_id}">Edit</button>
       <button class="small danger remove-agent-btn" data-agent-id="${a.id}" data-name="${escapeAttr(a.persona_name)}">Remove</button>
     `
     : "";
@@ -1511,21 +1511,35 @@ function renderAgentCard(a, canManage) {
   `;
 }
 
-function setupAgentActions(app, tenantId, projectId) {
-  // Edit (inline rename)
+function setupAgentActions(app, tenantId, projectId, providers = []) {
+  // Edit (inline rename + provider change)
   app.querySelectorAll(".edit-agent-btn").forEach(btn => {
     btn.addEventListener("click", () => {
       const agentId = btn.dataset.agentId;
       const currentName = btn.dataset.name;
+      const currentProviderId = btn.dataset.providerId;
       const card = app.querySelector(`[data-agent-card="${agentId}"]`);
       const msgEl = card.querySelector(`[data-agent-msg-for="${agentId}"]`);
 
+      const providerOptions = providers.map(p =>
+        `<option value="${p.id}" ${p.id === currentProviderId ? "selected" : ""}>${escapeHtml(p.label)}</option>`
+      ).join("");
+
       // Show inline edit form
       msgEl.innerHTML = `
-        <div style="display:flex;gap:8px;align-items:center;padding:8px 0;">
-          <input type="text" class="agent-rename-input" value="${escapeAttr(currentName)}" maxlength="50" style="flex:1;padding:6px 8px;border:1px solid #d1d5db;border-radius:4px;" />
-          <button class="small primary agent-save-btn">Save</button>
-          <button class="small agent-cancel-btn">Cancel</button>
+        <div style="padding:8px 0;display:flex;flex-direction:column;gap:6px;">
+          <div style="display:flex;gap:8px;align-items:center;">
+            <label style="min-width:60px;font-size:0.85em;color:#666;">Name</label>
+            <input type="text" class="agent-rename-input" value="${escapeAttr(currentName)}" maxlength="50" style="flex:1;padding:6px 8px;border:1px solid #d1d5db;border-radius:4px;" />
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <label style="min-width:60px;font-size:0.85em;color:#666;">Provider</label>
+            <select class="agent-provider-select" style="flex:1;padding:6px 8px;border:1px solid #d1d5db;border-radius:4px;">${providerOptions}</select>
+          </div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button class="small primary agent-save-btn">Save</button>
+            <button class="small agent-cancel-btn">Cancel</button>
+          </div>
         </div>
       `;
 
@@ -1539,10 +1553,15 @@ function setupAgentActions(app, tenantId, projectId) {
 
       msgEl.querySelector(".agent-save-btn").addEventListener("click", async () => {
         const newName = input.value.trim();
+        const newProviderId = msgEl.querySelector(".agent-provider-select").value;
         if (!newName) return;
         try {
-          await api.updateAgent(projectId, agentId, newName);
-          // Reload the whole section
+          const data = {};
+          if (newName !== currentName) data.persona_name = newName;
+          if (newProviderId !== currentProviderId) data.provider_id = newProviderId;
+          if (Object.keys(data).length > 0) {
+            await api.updateAgent(projectId, agentId, data);
+          }
           await loadAiProviders(app, tenantId, projectId);
         } catch (err) {
           msgEl.innerHTML = `<div class="error">${escapeHtml(err.message)}</div>`;

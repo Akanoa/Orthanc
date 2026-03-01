@@ -123,7 +123,8 @@ class AgentEndpoints(
       .out(jsonBody[AgentResponse])
       .summary("Update an agent")
       .description(
-        "Updates the agent's persona name. Must be unique within the project."
+        "Updates the agent's persona name and/or AI provider. " +
+        "All fields are optional — omit to keep existing values."
       )
       .tag("Agents")
 
@@ -143,7 +144,7 @@ class AgentEndpoints(
                 .left
                 .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
               result <- agentService
-                .updateAgent(ctx.accountId, projectId, agentId, req.persona_name)
+                .updateAgent(ctx.accountId, projectId, agentId, req.persona_name, req.provider_id)
                 .left
                 .map(mapServiceError)
             yield result

@@ -83,13 +83,23 @@ class AgentRepository:
       .list
       .apply()
 
-  def update(id: UUID, personaName: String)(implicit session: DBSession): Int =
-    sql"""UPDATE project_agents
-          SET persona_name = $personaName,
-              updated_at = now()
-          WHERE id = ${id.toString}::uuid"""
-      .update
-      .apply()
+  def update(id: UUID, personaName: String, providerId: Option[UUID] = None)(implicit session: DBSession): Int =
+    providerId match
+      case Some(pid) =>
+        sql"""UPDATE project_agents
+              SET persona_name = $personaName,
+                  provider_id = ${pid.toString}::uuid,
+                  updated_at = now()
+              WHERE id = ${id.toString}::uuid"""
+          .update
+          .apply()
+      case None =>
+        sql"""UPDATE project_agents
+              SET persona_name = $personaName,
+                  updated_at = now()
+              WHERE id = ${id.toString}::uuid"""
+          .update
+          .apply()
 
   def delete(id: UUID)(implicit session: DBSession): Int =
     sql"""DELETE FROM project_agents WHERE id = ${id.toString}::uuid"""

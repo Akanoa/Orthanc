@@ -205,8 +205,8 @@ export function createAgent(projectId, roleId, providerId, personaName) {
   return request("POST", `/api/v1/projects/${projectId}/agents`, data);
 }
 
-export function updateAgent(projectId, agentId, personaName) {
-  return request("PUT", `/api/v1/projects/${projectId}/agents/${agentId}`, { persona_name: personaName });
+export function updateAgent(projectId, agentId, data) {
+  return request("PUT", `/api/v1/projects/${projectId}/agents/${agentId}`, data);
 }
 
 export function deleteAgent(projectId, agentId) {

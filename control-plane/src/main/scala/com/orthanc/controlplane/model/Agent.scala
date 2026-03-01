@@ -49,9 +49,10 @@ object CreateAgentRequest:
   given Decoder[CreateAgentRequest] = deriveDecoder
   given Schema[CreateAgentRequest] = Schema.derived
 
-/** Request to update an agent (only persona_name is editable). */
+/** Request to update an agent. */
 final case class UpdateAgentRequest(
-    persona_name: String
+    persona_name: Option[String] = None,
+    provider_id: Option[UUID] = None
 )
 
 object UpdateAgentRequest:

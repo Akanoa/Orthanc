@@ -158,7 +158,7 @@ class AgentServiceSpec extends PostgresSpec:
 
       val created = service.createAgent(accountId, projectId, roleId, providerId, Some("Alice")).toOption.get
 
-      val result = service.updateAgent(accountId, projectId, created.id, "Alicia")
+      val result = service.updateAgent(accountId, projectId, created.id, Some("Alicia"))
 
       result.isRight shouldBe true
       result.toOption.get.persona_name shouldBe "Alicia"
@@ -170,7 +170,7 @@ class AgentServiceSpec extends PostgresSpec:
       service.createAgent(accountId, projectId, roleId, providerId, Some("Alice"))
       val bob = service.createAgent(accountId, projectId, roleId, providerId, Some("Bob")).toOption.get
 
-      val result = service.updateAgent(accountId, projectId, bob.id, "Alice")
+      val result = service.updateAgent(accountId, projectId, bob.id, Some("Alice"))
 
       result.isLeft shouldBe true
       result.left.toOption.get should include("already used")
@@ -181,7 +181,7 @@ class AgentServiceSpec extends PostgresSpec:
 
       val created = service.createAgent(accountId, projectId, roleId, providerId, Some("Alice")).toOption.get
 
-      val result = service.updateAgent(accountId, projectId, created.id, "Alice")
+      val result = service.updateAgent(accountId, projectId, created.id, Some("Alice"))
 
       result.isRight shouldBe true
     }
@@ -189,7 +189,36 @@ class AgentServiceSpec extends PostgresSpec:
     "reject nonexistent agent" in {
       val (accountId, projectId, _, _) = setupProject()
 
-      val result = service.updateAgent(accountId, projectId, UUID.randomUUID(), "Alice")
+      val result = service.updateAgent(accountId, projectId, UUID.randomUUID(), Some("Alice"))
+
+      result.isLeft shouldBe true
+      result.left.toOption.get should include("not found")
+    }
+
+    "update provider" in {
+      val (accountId, projectId, roleId, providerId) = setupProject()
+
+      val created = service.createAgent(accountId, projectId, roleId, providerId, Some("Alice")).toOption.get
+
+      // Create a second provider
+      val provider2Id = DB.autoCommit { implicit session =>
+        val cred = aiCredentialRepository.insert(projectId, "cred-2", "ollama", "http://localhost:11435", None, accountId)
+        aiProviderRepository.insert(projectId, "provider-2", cred.id, Some("llama2"), accountId).id
+      }
+
+      val result = service.updateAgent(accountId, projectId, created.id, None, Some(provider2Id))
+
+      result.isRight shouldBe true
+      result.toOption.get.provider_id shouldBe provider2Id
+      result.toOption.get.persona_name shouldBe "Alice" // name unchanged
+    }
+
+    "reject nonexistent provider on update" in {
+      val (accountId, projectId, roleId, providerId) = setupProject()
+
+      val created = service.createAgent(accountId, projectId, roleId, providerId, Some("Alice")).toOption.get
+
+      val result = service.updateAgent(accountId, projectId, created.id, None, Some(UUID.randomUUID()))
 
       result.isLeft shouldBe true
       result.left.toOption.get should include("not found")

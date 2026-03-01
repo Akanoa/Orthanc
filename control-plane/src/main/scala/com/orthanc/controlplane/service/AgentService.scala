@@ -117,39 +117,59 @@ class AgentService(
       accountId: UUID,
       projectId: UUID,
       agentId: UUID,
-      personaName: String
+      personaName: Option[String],
+      providerId: Option[UUID] = None
   ): Either[String, AgentResponse] =
     for
-      _ <- validatePersonaName(personaName)
+      _ <- personaName.map(validatePersonaName).getOrElse(Right(()))
       result <- DB.localTx { implicit session =>
         agentRepository.findById(agentId) match
           case None => Left("Agent not found")
           case Some(agent) if agent.projectId != projectId => Left("Agent not found")
           case Some(agent) =>
-            val trimmed = personaName.trim
-            // Check uniqueness
-            agentRepository.findByProjectIdAndPersonaName(projectId, trimmed) match
-              case Some(conflict) if conflict.id != agentId =>
-                Left(s"Persona name '$trimmed' is already used in this project")
-              case _ =>
-                agentRepository.update(agentId, trimmed)
-                // Re-fetch to get updated_at
-                agentRepository.findById(agentId) match
-                  case Some(updated) =>
-                    val roleLabel = agentRoleRepository.findById(updated.roleId).map(_.label).getOrElse("Unknown")
-                    val providerLabel = aiProviderRepository.findById(updated.providerId).map(_.provider.label).getOrElse("Unknown")
-                    Right(AgentResponse(
-                      id = updated.id,
-                      project_id = updated.projectId,
-                      role_id = updated.roleId,
-                      role_label = roleLabel,
-                      provider_id = updated.providerId,
-                      provider_label = providerLabel,
-                      persona_name = updated.personaName,
-                      created_at = updated.createdAt,
-                      updated_at = updated.updatedAt
-                    ))
-                  case None => Left("Agent not found after update")
+            val newName = personaName.map(_.trim).filter(_.nonEmpty).getOrElse(agent.personaName)
+            // Check persona name uniqueness if changed
+            val nameCheck =
+              if newName != agent.personaName then
+                agentRepository.findByProjectIdAndPersonaName(projectId, newName) match
+                  case Some(conflict) if conflict.id != agentId =>
+                    Left(s"Persona name '$newName' is already used in this project")
+                  case _ => Right(())
+              else Right(())
+
+            nameCheck match
+              case Left(err) => Left(err)
+              case Right(_) =>
+                // Validate provider if changed
+                val providerCheck = providerId match
+                  case Some(pid) if pid != agent.providerId =>
+                    aiProviderRepository.findById(pid) match
+                      case None => Left("Provider not found")
+                      case Some(pwc) if pwc.provider.projectId != projectId => Left("Provider not found")
+                      case Some(_) => Right(())
+                  case _ => Right(())
+
+                providerCheck match
+                  case Left(err) => Left(err)
+                  case Right(_) =>
+                    agentRepository.update(agentId, newName, providerId)
+                    // Re-fetch to get updated_at
+                    agentRepository.findById(agentId) match
+                      case Some(updated) =>
+                        val roleLabel = agentRoleRepository.findById(updated.roleId).map(_.label).getOrElse("Unknown")
+                        val providerLabel = aiProviderRepository.findById(updated.providerId).map(_.provider.label).getOrElse("Unknown")
+                        Right(AgentResponse(
+                          id = updated.id,
+                          project_id = updated.projectId,
+                          role_id = updated.roleId,
+                          role_label = roleLabel,
+                          provider_id = updated.providerId,
+                          provider_label = providerLabel,
+                          persona_name = updated.personaName,
+                          created_at = updated.createdAt,
+                          updated_at = updated.updatedAt
+                        ))
+                      case None => Left("Agent not found after update")
       }
     yield result
 
