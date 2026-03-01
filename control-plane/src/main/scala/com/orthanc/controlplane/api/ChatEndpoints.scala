@@ -44,22 +44,24 @@ class ChatEndpoints(
       ErrorResponse(503, "Service Unavailable", msg)
     else if msg.contains("not configured") || msg.contains("no API key") then
       ErrorResponse(404, "Not Found", msg)
+    else if msg.contains("not linked to this role") then
+      ErrorResponse(400, "Bad Request", msg)
     else ErrorResponse(400, "Bad Request", msg)
 
-  // --- GET /api/v1/projects/{projectId}/chat/{roleId}/messages ---
+  // --- GET /api/v1/projects/{projectId}/chat/{agentId}/messages ---
 
   val getMessagesEndpoint =
     base.get
       .in("api" / "v1" / "projects")
       .in(
-        path[UUID]("projectId") / "chat" / path[UUID]("roleId") / "messages"
+        path[UUID]("projectId") / "chat" / path[UUID]("agentId") / "messages"
       )
       .in(query[Option[Int]]("limit"))
       .in(query[Option[UUID]]("before"))
       .out(jsonBody[MessagesResponse])
       .summary("Get chat messages")
       .description(
-        "Returns paginated messages for the conversation between the user and the specified agent role. " +
+        "Returns paginated messages for the conversation between the user and the specified agent. " +
           "Use `before` (message UUID) for cursor-based pagination."
       )
       .tag("Chat")
@@ -68,7 +70,7 @@ class ChatEndpoints(
     PekkoHttpServerInterpreter().toRoute(
       getMessagesEndpoint.serverLogic(ctx =>
         input =>
-          val (projectId, roleId, limitOpt, beforeOpt) = input
+          val (projectId, agentId, limitOpt, beforeOpt) = input
           Future {
             for
               project <- projectService
@@ -86,7 +88,7 @@ class ChatEndpoints(
               result <- chatService
                 .getMessages(
                   projectId,
-                  roleId,
+                  agentId,
                   limitOpt.getOrElse(50),
                   beforeOpt
                 )
@@ -97,13 +99,13 @@ class ChatEndpoints(
       )
     )
 
-  // --- POST /api/v1/projects/{projectId}/chat/{roleId}/messages ---
+  // --- POST /api/v1/projects/{projectId}/chat/{agentId}/messages ---
 
   val sendMessageEndpoint =
     base.post
       .in("api" / "v1" / "projects")
       .in(
-        path[UUID]("projectId") / "chat" / path[UUID]("roleId") / "messages"
+        path[UUID]("projectId") / "chat" / path[UUID]("agentId") / "messages"
       )
       .in(jsonBody[SendMessageRequest])
       .out(
@@ -112,7 +114,7 @@ class ChatEndpoints(
       )
       .summary("Send a chat message")
       .description(
-        "Sends a message to the specified agent role. The agent's response will be streamed " +
+        "Sends a message to the specified agent. The agent's response will be streamed " +
           "via the SSE endpoint. Returns the persisted user message."
       )
       .tag("Chat")
@@ -121,7 +123,7 @@ class ChatEndpoints(
     PekkoHttpServerInterpreter().toRoute(
       sendMessageEndpoint.serverLogic(ctx =>
         input =>
-          val (projectId, roleId, req) = input
+          val (projectId, agentId, req) = input
           Future {
             for
               project <- projectService
@@ -141,7 +143,7 @@ class ChatEndpoints(
                   ctx.accountId,
                   "User",
                   projectId,
-                  roleId,
+                  agentId,
                   req.content
                 )
                 .left
@@ -151,13 +153,13 @@ class ChatEndpoints(
       )
     )
 
-  // --- SSE GET /api/v1/projects/{projectId}/chat/{roleId}/stream ---
+  // --- SSE GET /api/v1/projects/{projectId}/chat/{agentId}/stream ---
 
   val sseRoute: Route =
     import Directives.*
     path(
       "api" / "v1" / "projects" / JavaUUID / "chat" / JavaUUID / "stream"
-    ) { (projectId, roleId) =>
+    ) { (projectId, agentId) =>
       get {
         optionalCookie("session") { cookieOpt =>
           AuthDirectives.authenticateSession(
@@ -179,7 +181,7 @@ class ChatEndpoints(
                       complete(StatusCodes.NotFound)
                     case Right(_) =>
                       val (source, queueId) =
-                        chatStreamManager.subscribe(projectId, roleId)
+                        chatStreamManager.subscribe(projectId, agentId)
                       val heartbeat = Source.tick(
                         30.seconds,
                         30.seconds,
@@ -193,7 +195,7 @@ class ChatEndpoints(
                         .watchTermination() { (_, done) =>
                           done.onComplete(_ =>
                             chatStreamManager
-                              .unsubscribe(projectId, roleId, queueId)
+                              .unsubscribe(projectId, agentId, queueId)
                           )
                           org.apache.pekko.NotUsed
                         }
@@ -209,7 +211,7 @@ class ChatEndpoints(
       .in(
         "api" / "v1" / "projects" / path[UUID]("projectId") / "chat" / path[
           UUID
-        ]("roleId") / "stream"
+        ]("agentId") / "stream"
       )
       .out(stringBody.description("text/event-stream"))
       .summary("Stream agent responses (SSE)")

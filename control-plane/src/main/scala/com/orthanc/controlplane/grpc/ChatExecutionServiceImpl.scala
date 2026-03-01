@@ -122,7 +122,7 @@ class ChatExecutionServiceImpl(
             )
             .noSpaces
           val sseEvent = ServerSentEvent(data = errorJson, eventType = Some("chat_error"))
-          chatStreamManager.publish(task.projectId, task.roleId, sseEvent)
+          chatStreamManager.publish(task.projectId, task.agentId, sseEvent)
 
           activeConversations.remove(task.conversationId)
           logger.warn(s"Orphaned chat task cleaned up: task=${task.taskId} node=$nodeId")
@@ -144,7 +144,7 @@ class ChatExecutionServiceImpl(
 
       val tokenJson = Json.obj("token" -> Json.fromString(token.token)).noSpaces
       val sseEvent = ServerSentEvent(data = tokenJson, eventType = Some("token"))
-      chatStreamManager.publish(task.projectId, task.roleId, sseEvent)
+      chatStreamManager.publish(task.projectId, task.agentId, sseEvent)
     }
 
   private def handleComplete(taskIdStr: String, complete: ChatComplete): Unit =
@@ -155,7 +155,7 @@ class ChatExecutionServiceImpl(
         val msg = messageRepository.insert(
           task.conversationId,
           "agent",
-          task.roleName,
+          task.agentName,
           complete.fullResponse
         )
         msg
@@ -174,7 +174,7 @@ class ChatExecutionServiceImpl(
         data = response.asJson.noSpaces,
         eventType = Some("message")
       )
-      chatStreamManager.publish(task.projectId, task.roleId, sseEvent)
+      chatStreamManager.publish(task.projectId, task.agentId, sseEvent)
 
       // Release concurrency guard
       activeConversations.remove(task.conversationId)
@@ -192,7 +192,7 @@ class ChatExecutionServiceImpl(
         )
         .noSpaces
       val sseEvent = ServerSentEvent(data = errorJson, eventType = Some("chat_error"))
-      chatStreamManager.publish(task.projectId, task.roleId, sseEvent)
+      chatStreamManager.publish(task.projectId, task.agentId, sseEvent)
 
       // Persist error as system message
       DB.autoCommit { implicit session =>

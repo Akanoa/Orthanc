@@ -6,7 +6,7 @@ import {
   addAiCredential,
   addAiProvider,
   addAgentRole,
-  updateAiProvider,
+  createAgent,
   fetchAiCredentialModels,
   createProjectEnrollmentToken,
   listEnrolledNodes,
@@ -461,16 +461,8 @@ function updateProviderDropdown(app, state) {
   const providerSection = app.querySelector("#providerSection");
   const roleValue = roleSelect.value;
 
-  let filtered;
-  if (roleValue === "__new__") {
-    // New role → show ALL existing providers
-    filtered = state.providers;
-  } else {
-    // Existing role → show only providers whose roles[] includes this role
-    filtered = state.providers.filter((p) =>
-      (p.roles || []).some((r) => r.id === roleValue)
-    );
-  }
+  // Show all providers regardless of role (agents bridge roles and providers)
+  const filtered = state.providers;
 
   // Build options — use placeholder when only __new__ is available
   if (filtered.length > 0) {
@@ -731,11 +723,6 @@ async function handleCreateProvider(app, state) {
 
   const model = app.querySelector("#wizProvModel")?.value?.trim() || null;
 
-  // Include current role if it's an existing one
-  const roleSelect = app.querySelector("#wizRoleSelect");
-  const roleIds = (roleSelect.value && roleSelect.value !== "__new__")
-    ? [roleSelect.value] : [];
-
   const btn = app.querySelector("#wizCreateProviderBtn");
   btn.disabled = true;
   btn.textContent = "Creating\u2026";
@@ -745,15 +732,9 @@ async function handleCreateProvider(app, state) {
       label,
       credential_id: credVal,
       default_model: model,
-      role_ids: roleIds,
     });
 
-    // Build roles info for state
-    const roles = roleIds.map((id) => {
-      const r = state.roles.find((x) => x.id === id);
-      return r ? { id: r.id, label: r.label } : { id, label: "" };
-    });
-    state.providers.push({ ...result, roles });
+    state.providers.push(result);
 
     // Update dropdown: insert before __new__, select the new provider
     const providerSelect = app.querySelector("#wizProviderSelect");
@@ -809,14 +790,8 @@ async function handleSubmit(app, state, onComplete) {
       roleId = result.id;
     }
 
-    // Step 2: Link role to provider if not already linked
-    const provider = state.providers.find((p) => p.id === providerId);
-    if (provider && !(provider.roles || []).some((r) => r.id === roleId)) {
-      const updatedRoleIds = [...(provider.roles || []).map((r) => r.id), roleId];
-      await updateAiProvider(state.projectId, providerId, {
-        role_ids: updatedRoleIds,
-      });
-    }
+    // Step 2: Create an agent linking the role and provider
+    await createAgent(state.projectId, roleId, providerId);
 
     // Step 3: Set localStorage flag
     localStorage.setItem(`orthanc-started-${state.projectId}`, "true");

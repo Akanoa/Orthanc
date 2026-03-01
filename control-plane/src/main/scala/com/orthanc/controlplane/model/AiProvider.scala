@@ -41,7 +41,6 @@ final case class AiProviderResponse(
     endpoint_url: String,
     default_model: Option[String],
     has_api_key: Boolean,
-    roles: List[AgentRoleSummary] = List.empty,
     created_at: Instant,
     updated_at: Instant
 )
@@ -55,8 +54,7 @@ object AiProviderResponse:
 final case class AddAiProviderRequest(
     label: String,
     credential_id: UUID,
-    default_model: Option[String] = None,
-    role_ids: Option[List[UUID]] = None
+    default_model: Option[String] = None
 )
 
 object AddAiProviderRequest:
@@ -68,8 +66,7 @@ object AddAiProviderRequest:
 final case class UpdateAiProviderRequest(
     label: Option[String] = None,
     credential_id: Option[UUID] = None,
-    default_model: Option[String] = None,
-    role_ids: Option[List[UUID]] = None
+    default_model: Option[String] = None
 )
 
 object UpdateAiProviderRequest:

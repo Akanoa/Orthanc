@@ -125,7 +125,6 @@ async function createProviderViaApi(
     label: string;
     credential_id: string;
     default_model?: string;
-    role_ids?: string[];
   },
 ): Promise<{ id: string; [key: string]: any }> {
   const res = await request.post(
@@ -206,7 +205,6 @@ test.describe("Startup Wizard", () => {
       await createProviderViaApi(request, cookie!, projectId, {
         label: "test-provider",
         credential_id: cred.id,
-        role_ids: [role.id],
       });
 
       await test.step("CTA card is visible", async () => {
@@ -280,7 +278,6 @@ test.describe("Startup Wizard", () => {
       await createProviderViaApi(request, cookie!, projectId, {
         label: "nr-provider",
         credential_id: cred.id,
-        role_ids: [devRole.id],
       });
 
       await resetStartupState(page, projectId);
@@ -540,7 +537,7 @@ test.describe("Startup Wizard", () => {
   // -------------------------------------------------------------------------
   // 6. Provider filtering: providers filtered by role
   // -------------------------------------------------------------------------
-  test("Provider filtering — changing role updates provider dropdown", async ({
+  test("All providers shown regardless of role selection", async ({
     page,
     request,
   }) => {
@@ -560,21 +557,19 @@ test.describe("Startup Wizard", () => {
       const roleAnalyst = await findRoleByLabel(request, cookie!, projectId, "Analyst");
       const roleDev = await findRoleByLabel(request, cookie!, projectId, "Developer");
 
-      // Seed: credential + 2 providers each linked to different role
+      // Seed: credential + 2 providers
       const cred = await createCredentialViaApi(request, cookie!, projectId, {
         label: "filter-cred",
         provider_type: "ollama",
         endpoint_url: "http://localhost:11434",
       });
       await createProviderViaApi(request, cookie!, projectId, {
-        label: "Provider for Analyst",
+        label: "Provider Alpha",
         credential_id: cred.id,
-        role_ids: [roleAnalyst.id],
       });
       await createProviderViaApi(request, cookie!, projectId, {
-        label: "Provider for Developer",
+        label: "Provider Beta",
         credential_id: cred.id,
-        role_ids: [roleDev.id],
       });
 
       await resetStartupState(page, projectId);
@@ -584,27 +579,26 @@ test.describe("Startup Wizard", () => {
       await page.locator("#startProjectBtn").click();
       await expect(page.locator(".startup-form")).toBeVisible({ timeout: 5_000 });
 
-      await test.step("Analyst selected → only Analyst provider shown", async () => {
+      await test.step("Analyst selected → both providers shown", async () => {
         await page.locator("#wizRoleSelect").selectOption(roleAnalyst.id);
-        // Provider dropdown should have Provider for Analyst + __new__
         const options = await page.locator("#wizProviderSelect option").allTextContents();
-        expect(options).toContain("Provider for Analyst");
-        expect(options).not.toContain("Provider for Developer");
+        expect(options).toContain("Provider Alpha");
+        expect(options).toContain("Provider Beta");
         expect(options).toContain("+ New provider\u2026");
       });
 
-      await test.step("Switch to Developer → only Developer provider shown", async () => {
+      await test.step("Switch to Developer → both providers still shown", async () => {
         await page.locator("#wizRoleSelect").selectOption(roleDev.id);
         const options = await page.locator("#wizProviderSelect option").allTextContents();
-        expect(options).toContain("Provider for Developer");
-        expect(options).not.toContain("Provider for Analyst");
+        expect(options).toContain("Provider Alpha");
+        expect(options).toContain("Provider Beta");
       });
 
-      await test.step("Switch to __new__ role → all providers shown", async () => {
+      await test.step("Switch to __new__ role → both providers still shown", async () => {
         await page.locator("#wizRoleSelect").selectOption("__new__");
         const options = await page.locator("#wizProviderSelect option").allTextContents();
-        expect(options).toContain("Provider for Analyst");
-        expect(options).toContain("Provider for Developer");
+        expect(options).toContain("Provider Alpha");
+        expect(options).toContain("Provider Beta");
       });
     } finally {
       await cleanup(cdpSession, authenticatorId);
@@ -887,7 +881,6 @@ test.describe("Startup Wizard", () => {
       await createProviderViaApi(request, cookie!, projectId, {
         label: "gate-provider",
         credential_id: cred.id,
-        role_ids: [role.id],
       });
 
       await resetStartupState(page, projectId);

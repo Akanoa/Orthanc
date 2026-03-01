@@ -3,6 +3,7 @@ package com.orthanc.controlplane.api
 import com.orthanc.controlplane.auth.{AuthorizationService, SessionManager}
 import com.orthanc.controlplane.model.TenantRole
 import com.orthanc.controlplane.repository.{
+  AgentRepository,
   AgentRoleRepository,
   AiCredentialRepository,
   AiProviderRepository,
@@ -56,7 +57,8 @@ class ChatEndpointsSpec
            tenant_memberships, tenants, credentials, accounts,
            node_credentials, node_registrations, enrollment_tokens,
            conversation_messages, project_conversations,
-           project_ai_providers, project_ai_credentials, system_settings
+           project_ai_providers, project_ai_credentials, system_settings,
+           project_agents, project_agent_roles
            CASCADE"""
       ).execute.apply()
       SQL(
@@ -75,6 +77,7 @@ class ChatEndpointsSpec
   private val tokenRepository = EnrollmentTokenRepository()
   private val registrationRepository = NodeRegistrationRepository()
   private val agentRoleRepository = AgentRoleRepository()
+  private val agentRepository = AgentRepository()
   private val aiProviderRepository = AiProviderRepository()
   private val aiCredentialRepository = AiCredentialRepository()
   private val conversationRepository = ConversationRepository()
@@ -101,6 +104,7 @@ class ChatEndpointsSpec
     aiChatService,
     chatStreamManager,
     chatNodeManager,
+    agentRepository,
     aiProviderRepository,
     agentRoleRepository,
     registrationRepository,
@@ -141,21 +145,22 @@ class ChatEndpointsSpec
       node.id
     }
 
-  private def setupRoleAndProvider(projectId: UUID, accountId: UUID): UUID =
+  /** Creates role + credential + provider + agent. Returns agentId. */
+  private def setupAgent(projectId: UUID, accountId: UUID): UUID =
     DB.autoCommit { implicit session =>
       val role = agentRoleRepository.insert(projectId, "analyst", Some("You are a test analyst."), accountId)
       val cred = aiCredentialRepository.insert(projectId, "test-cred", "ollama", "http://localhost:11434", None, accountId)
       val provider = aiProviderRepository.insert(projectId, "test-provider", cred.id, Some("llama2"), accountId)
-      agentRoleRepository.insertAssignment(provider.id, role.id)
-      role.id
+      val agent = agentRepository.insert(projectId, role.id, provider.id, "Alice", accountId)
+      agent.id
     }
 
-  "GET /api/v1/projects/{projectId}/chat/{roleId}/messages" should {
+  "GET /api/v1/projects/{projectId}/chat/{agentId}/messages" should {
     "return 200 with empty messages for new conversation" in {
       val (_, _, projectId, sessionToken) = setupProject()
-      val roleId = UUID.randomUUID()
+      val agentId = UUID.randomUUID()
 
-      Get(s"/api/v1/projects/$projectId/chat/$roleId/messages") ~>
+      Get(s"/api/v1/projects/$projectId/chat/$agentId/messages") ~>
         addHeader(Cookie("session", sessionToken)) ~>
         getRoute ~> check {
           status shouldBe StatusCodes.OK
@@ -169,19 +174,22 @@ class ChatEndpointsSpec
     "return 200 with existing messages" in {
       val (accountId, _, projectId, sessionToken) = setupProject()
 
-      val roleId = DB.autoCommit { implicit session =>
-        agentRoleRepository.insert(projectId, "msg-test-role", None, accountId).id
+      val agentId = DB.autoCommit { implicit session =>
+        val role = agentRoleRepository.insert(projectId, "msg-test-role", None, accountId)
+        val cred = aiCredentialRepository.insert(projectId, "test-cred", "ollama", "http://localhost:11434", None, accountId)
+        val provider = aiProviderRepository.insert(projectId, "test-provider", cred.id, None, accountId)
+        agentRepository.insert(projectId, role.id, provider.id, "TestBot", accountId).id
       }
 
       val conv = DB.autoCommit { implicit session =>
-        conversationRepository.findOrCreate(projectId, roleId, accountId)
+        conversationRepository.findOrCreate(projectId, agentId, accountId)
       }
       DB.autoCommit { implicit session =>
         messageRepository.insert(conv.id, "user", "User", "Hello")
         messageRepository.insert(conv.id, "agent", "Agent", "Hi there")
       }
 
-      Get(s"/api/v1/projects/$projectId/chat/$roleId/messages") ~>
+      Get(s"/api/v1/projects/$projectId/chat/$agentId/messages") ~>
         addHeader(Cookie("session", sessionToken)) ~>
         getRoute ~> check {
           status shouldBe StatusCodes.OK
@@ -193,9 +201,9 @@ class ChatEndpointsSpec
 
     "return 401 without session cookie" in {
       val (_, _, projectId, _) = setupProject()
-      val roleId = UUID.randomUUID()
+      val agentId = UUID.randomUUID()
 
-      Get(s"/api/v1/projects/$projectId/chat/$roleId/messages") ~>
+      Get(s"/api/v1/projects/$projectId/chat/$agentId/messages") ~>
         getRoute ~> check {
           status shouldBe StatusCodes.Unauthorized
         }
@@ -204,9 +212,9 @@ class ChatEndpointsSpec
     "return 404 for nonexistent project" in {
       val (_, _, _, sessionToken) = setupProject()
       val fakeProjectId = UUID.randomUUID()
-      val roleId = UUID.randomUUID()
+      val agentId = UUID.randomUUID()
 
-      Get(s"/api/v1/projects/$fakeProjectId/chat/$roleId/messages") ~>
+      Get(s"/api/v1/projects/$fakeProjectId/chat/$agentId/messages") ~>
         addHeader(Cookie("session", sessionToken)) ~>
         getRoute ~> check {
           status shouldBe StatusCodes.NotFound
@@ -214,13 +222,13 @@ class ChatEndpointsSpec
     }
   }
 
-  "POST /api/v1/projects/{projectId}/chat/{roleId}/messages" should {
+  "POST /api/v1/projects/{projectId}/chat/{agentId}/messages" should {
     "return 201 with user message on valid send" in {
       val (accountId, _, projectId, sessionToken) = setupProject()
       setupWithNode(accountId, projectId)
-      val roleId = setupRoleAndProvider(projectId, accountId)
+      val agentId = setupAgent(projectId, accountId)
 
-      Post(s"/api/v1/projects/$projectId/chat/$roleId/messages")
+      Post(s"/api/v1/projects/$projectId/chat/$agentId/messages")
         .withEntity(ContentTypes.`application/json`, """{"content":"Hello agent"}""") ~>
         addHeader(Cookie("session", sessionToken)) ~>
         postRoute ~> check {
@@ -234,9 +242,9 @@ class ChatEndpointsSpec
     "return 400 on empty content" in {
       val (accountId, _, projectId, sessionToken) = setupProject()
       setupWithNode(accountId, projectId)
-      val roleId = setupRoleAndProvider(projectId, accountId)
+      val agentId = setupAgent(projectId, accountId)
 
-      Post(s"/api/v1/projects/$projectId/chat/$roleId/messages")
+      Post(s"/api/v1/projects/$projectId/chat/$agentId/messages")
         .withEntity(ContentTypes.`application/json`, """{"content":""}""") ~>
         addHeader(Cookie("session", sessionToken)) ~>
         postRoute ~> check {
@@ -246,9 +254,9 @@ class ChatEndpointsSpec
 
     "return 401 without session cookie" in {
       val (_, _, projectId, _) = setupProject()
-      val roleId = UUID.randomUUID()
+      val agentId = UUID.randomUUID()
 
-      Post(s"/api/v1/projects/$projectId/chat/$roleId/messages")
+      Post(s"/api/v1/projects/$projectId/chat/$agentId/messages")
         .withEntity(ContentTypes.`application/json`, """{"content":"hello"}""") ~>
         postRoute ~> check {
           status shouldBe StatusCodes.Unauthorized
@@ -258,9 +266,9 @@ class ChatEndpointsSpec
     "return 404 for nonexistent project" in {
       val (_, _, _, sessionToken) = setupProject()
       val fakeProjectId = UUID.randomUUID()
-      val roleId = UUID.randomUUID()
+      val agentId = UUID.randomUUID()
 
-      Post(s"/api/v1/projects/$fakeProjectId/chat/$roleId/messages")
+      Post(s"/api/v1/projects/$fakeProjectId/chat/$agentId/messages")
         .withEntity(ContentTypes.`application/json`, """{"content":"hello"}""") ~>
         addHeader(Cookie("session", sessionToken)) ~>
         postRoute ~> check {
@@ -270,10 +278,10 @@ class ChatEndpointsSpec
 
     "return 503 when no active nodes" in {
       val (accountId, _, projectId, sessionToken) = setupProject()
-      val roleId = setupRoleAndProvider(projectId, accountId)
+      val agentId = setupAgent(projectId, accountId)
       // No node enrolled
 
-      Post(s"/api/v1/projects/$projectId/chat/$roleId/messages")
+      Post(s"/api/v1/projects/$projectId/chat/$agentId/messages")
         .withEntity(ContentTypes.`application/json`, """{"content":"hello"}""") ~>
         addHeader(Cookie("session", sessionToken)) ~>
         postRoute ~> check {

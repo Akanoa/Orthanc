@@ -112,22 +112,28 @@ class AiProviderRepository:
       .update
       .apply()
 
-  /** Find the first provider linked to a role, with full credential data including encrypted API key. */
-  def findByRoleId(projectId: UUID, roleId: UUID)(implicit session: DBSession): Option[AiProviderWithCredentialAndKey] =
+  /** Find a provider by ID with full credential data including encrypted API key. */
+  def findByIdWithKey(providerId: UUID)(implicit session: DBSession): Option[AiProviderWithCredentialAndKey] =
     sql"""SELECT p.id, p.project_id, p.label, p.credential_id, p.default_model,
                  p.updated_by, p.created_at, p.updated_at,
                  c.id AS cred_id, c.project_id AS cred_project_id, c.label AS credential_label,
                  c.provider_type, c.endpoint_url, c.encrypted_api_key,
                  c.updated_by AS cred_updated_by, c.created_at AS cred_created_at, c.updated_at AS cred_updated_at
           FROM project_ai_providers p
-          JOIN project_ai_provider_roles pr ON pr.provider_id = p.id
           JOIN project_ai_credentials c ON p.credential_id = c.id
-          WHERE pr.role_id = ${roleId.toString}::uuid
-            AND p.project_id = ${projectId.toString}::uuid
-          ORDER BY p.created_at
-          LIMIT 1"""
+          WHERE p.id = ${providerId.toString}::uuid"""
       .map(toProviderWithCredentialAndKey)
       .single
+      .apply()
+
+  /** Find agent persona names that reference this provider (for deletion error messages). */
+  def findAgentLabelsByProviderId(providerId: UUID)(implicit session: DBSession): List[String] =
+    sql"""SELECT a.persona_name
+          FROM project_agents a
+          WHERE a.provider_id = ${providerId.toString}::uuid
+          ORDER BY a.persona_name"""
+      .map(rs => rs.string("persona_name"))
+      .list
       .apply()
 
   private def toProviderWithCredentialAndKey(rs: WrappedResultSet): AiProviderWithCredentialAndKey =

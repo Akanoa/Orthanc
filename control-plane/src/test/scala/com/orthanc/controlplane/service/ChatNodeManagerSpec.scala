@@ -94,7 +94,7 @@ class ChatNodeManagerSpec extends AnyWordSpec with Matchers:
       active shouldBe defined
       active.get.taskId shouldBe taskId
       active.get.nodeId shouldBe nodeId
-      active.get.roleId shouldBe roleId
+      active.get.agentId shouldBe roleId
     }
 
     "remove active task on completion" in {

@@ -32,8 +32,8 @@ class ChatNodeManager extends LazyLogging:
       conversationId: UUID,
       nodeId: UUID,
       projectId: UUID,
-      roleId: UUID,
-      roleName: String,
+      agentId: UUID,
+      agentName: String,
       assignedAt: Instant,
       @volatile var lastActivityAt: Instant,
       @volatile var firstTokenLogged: Boolean = false
@@ -107,8 +107,8 @@ class ChatNodeManager extends LazyLogging:
     */
   def assignTask(
       projectId: UUID,
-      roleId: UUID,
-      roleName: String,
+      agentId: UUID,
+      agentName: String,
       taskId: UUID,
       assignment: ChatTaskAssignment
   ): Either[String, UUID] =
@@ -128,8 +128,8 @@ class ChatNodeManager extends LazyLogging:
         conversationId = UUID.fromString(assignment.conversationId),
         nodeId = node.nodeId,
         projectId = projectId,
-        roleId = roleId,
-        roleName = roleName,
+        agentId = agentId,
+        agentName = agentName,
         assignedAt = now,
         lastActivityAt = now
       )

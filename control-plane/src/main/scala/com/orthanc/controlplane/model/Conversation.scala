@@ -9,7 +9,7 @@ import java.util.UUID
 final case class ConversationEntity(
     id: UUID,
     projectId: UUID,
-    roleId: UUID,
+    agentId: UUID,
     createdBy: UUID,
     createdAt: Instant,
     updatedAt: Instant
@@ -18,7 +18,7 @@ final case class ConversationEntity(
 final case class ConversationResponse(
     id: UUID,
     project_id: UUID,
-    role_id: UUID,
+    agent_id: UUID,
     created_at: Instant,
     updated_at: Instant
 )

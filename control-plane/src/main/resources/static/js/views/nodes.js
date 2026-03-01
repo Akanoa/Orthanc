@@ -179,6 +179,14 @@ export async function renderNodes(app, params) {
         <div id="role-list"></div>
         </div>
       </div>
+      <div class="ai-subsection collapsed" data-subsection="agents">
+        <div class="ai-subsection-header">
+          <h3><span class="subsection-chevron">▸</span>Agents <span id="agent-count"></span></h3>
+        </div>
+        <div class="ai-subsection-body">
+        <div id="agent-list"></div>
+        </div>
+      </div>
       <div class="ai-subsection">
         <div class="ai-subsection-header">
           <h3>Provider Configurations <span id="provider-count"></span></h3>
@@ -981,8 +989,21 @@ async function loadAiProviders(app, tenantId, projectId) {
       setupRoleActions(app, tenantId, projectId, roles, permissionCatalog);
     }
 
-    // Load providers
+    // Load providers (needed by agents edit form)
     const providers = await api.listAiProviders(projectId);
+
+    // Load agents
+    const agentListEl = app.querySelector("#agent-list");
+    const agents = await api.listAgents(projectId);
+    const agentCountEl = app.querySelector("#agent-count");
+    if (agentCountEl) agentCountEl.textContent = `(${agents.length})`;
+
+    if (agents.length === 0) {
+      agentListEl.innerHTML = `<div class="empty-state"><p>No agents yet. Create agents from the chat view.</p></div>`;
+    } else {
+      agentListEl.innerHTML = agents.map(a => renderAgentCard(a, canManage)).join("");
+      if (canManage) setupAgentActions(app, tenantId, projectId, providers);
+    }
     const provCountEl = app.querySelector("#provider-count");
     if (provCountEl) provCountEl.textContent = `(${providers.length})`;
 
@@ -1425,6 +1446,20 @@ function setupRoleActions(app, tenantId, projectId, roles, permissionCatalog = [
         await api.removeAgentRole(projectId, roleId);
         await loadAiProviders(app, tenantId, projectId);
       } catch (e) {
+        // 409 = dependent agents exist — offer cascade confirmation
+        if (e.message && e.message.includes("dependent agents")) {
+          if (confirm(`${e.message}\n\nProceed with deletion?`)) {
+            try {
+              await api.removeAgentRole(projectId, roleId, true);
+              await loadAiProviders(app, tenantId, projectId);
+              return;
+            } catch (e2) {
+              e = e2;
+            }
+          } else {
+            return;
+          }
+        }
         const msgEl = app.querySelector(`[data-role-msg-for="${roleId}"]`);
         if (msgEl) {
           msgEl.textContent = e.message;
@@ -1447,6 +1482,110 @@ function clearRoleForm(app) {
   if (permContainer) permContainer.classList.add("hidden");
   const permCheckboxes = app.querySelector("#permissionCheckboxes");
   if (permCheckboxes) permCheckboxes.innerHTML = "";
+}
+
+// --- Agent rendering & actions ---
+
+function renderAgentCard(a, canManage) {
+  const actions = canManage
+    ? `
+      <button class="small edit-agent-btn" data-agent-id="${a.id}" data-name="${escapeAttr(a.persona_name)}" data-provider-id="${a.provider_id}">Edit</button>
+      <button class="small danger remove-agent-btn" data-agent-id="${a.id}" data-name="${escapeAttr(a.persona_name)}">Remove</button>
+    `
+    : "";
+
+  return `
+    <div class="repo-card" data-agent-card="${a.id}">
+      <div class="repo-card-header">
+        <div class="repo-card-info">
+          <div class="repo-card-label">
+            <span class="card-title">${escapeHtml(a.persona_name)}</span>
+            <span class="badge badge-active">${escapeHtml(a.role_label)}</span>
+          </div>
+          <div class="repo-card-cred">Provider: ${escapeHtml(a.provider_label)}</div>
+        </div>
+        <div class="repo-card-actions">${actions}</div>
+      </div>
+      <div class="repo-card-msg" data-agent-msg-for="${a.id}"></div>
+    </div>
+  `;
+}
+
+function setupAgentActions(app, tenantId, projectId, providers = []) {
+  // Edit (inline rename + provider change)
+  app.querySelectorAll(".edit-agent-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const agentId = btn.dataset.agentId;
+      const currentName = btn.dataset.name;
+      const currentProviderId = btn.dataset.providerId;
+      const card = app.querySelector(`[data-agent-card="${agentId}"]`);
+      const msgEl = card.querySelector(`[data-agent-msg-for="${agentId}"]`);
+
+      const providerOptions = providers.map(p =>
+        `<option value="${p.id}" ${p.id === currentProviderId ? "selected" : ""}>${escapeHtml(p.label)}</option>`
+      ).join("");
+
+      // Show inline edit form
+      msgEl.innerHTML = `
+        <div style="padding:8px 0;display:flex;flex-direction:column;gap:6px;">
+          <div style="display:flex;gap:8px;align-items:center;">
+            <label style="min-width:60px;font-size:0.85em;color:#666;">Name</label>
+            <input type="text" class="agent-rename-input" value="${escapeAttr(currentName)}" maxlength="50" style="flex:1;padding:6px 8px;border:1px solid #d1d5db;border-radius:4px;" />
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <label style="min-width:60px;font-size:0.85em;color:#666;">Provider</label>
+            <select class="agent-provider-select" style="flex:1;padding:6px 8px;border:1px solid #d1d5db;border-radius:4px;">${providerOptions}</select>
+          </div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button class="small primary agent-save-btn">Save</button>
+            <button class="small agent-cancel-btn">Cancel</button>
+          </div>
+        </div>
+      `;
+
+      const input = msgEl.querySelector(".agent-rename-input");
+      input.focus();
+      input.select();
+
+      msgEl.querySelector(".agent-cancel-btn").addEventListener("click", () => {
+        msgEl.innerHTML = "";
+      });
+
+      msgEl.querySelector(".agent-save-btn").addEventListener("click", async () => {
+        const newName = input.value.trim();
+        const newProviderId = msgEl.querySelector(".agent-provider-select").value;
+        if (!newName) return;
+        try {
+          const data = {};
+          if (newName !== currentName) data.persona_name = newName;
+          if (newProviderId !== currentProviderId) data.provider_id = newProviderId;
+          if (Object.keys(data).length > 0) {
+            await api.updateAgent(projectId, agentId, data);
+          }
+          await loadAiProviders(app, tenantId, projectId);
+        } catch (err) {
+          msgEl.innerHTML = `<div class="error">${escapeHtml(err.message)}</div>`;
+        }
+      });
+    });
+  });
+
+  // Delete
+  app.querySelectorAll(".remove-agent-btn").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const agentId = btn.dataset.agentId;
+      const name = btn.dataset.name;
+      if (!confirm(`Delete agent "${name}"? This will also remove its conversation history.`)) return;
+      try {
+        await api.deleteAgent(projectId, agentId);
+        await loadAiProviders(app, tenantId, projectId);
+      } catch (err) {
+        const card = app.querySelector(`[data-agent-card="${agentId}"]`);
+        const msgEl = card?.querySelector(`[data-agent-msg-for="${agentId}"]`);
+        if (msgEl) msgEl.innerHTML = `<div class="error">${escapeHtml(err.message)}</div>`;
+      }
+    });
+  });
 }
 
 // --- Provider rendering & actions ---

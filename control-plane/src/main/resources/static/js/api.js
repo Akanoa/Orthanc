@@ -160,8 +160,9 @@ export function updateAgentRole(projectId, roleId, data) {
   return request("PUT", `/api/v1/projects/${projectId}/agent-roles/${roleId}`, data);
 }
 
-export function removeAgentRole(projectId, roleId) {
-  return request("DELETE", `/api/v1/projects/${projectId}/agent-roles/${roleId}`);
+export function removeAgentRole(projectId, roleId, confirmCascade = false) {
+  const qs = confirmCascade ? "?confirm=true" : "";
+  return request("DELETE", `/api/v1/projects/${projectId}/agent-roles/${roleId}${qs}`);
 }
 
 // --- Permissions ---
@@ -192,19 +193,39 @@ export function testAiProviderConnection(projectId, providerId) {
   return request("POST", `/api/v1/projects/${projectId}/ai-providers/${providerId}/test-connection`);
 }
 
+// --- Agents ---
+
+export function listAgents(projectId) {
+  return request("GET", `/api/v1/projects/${projectId}/agents`);
+}
+
+export function createAgent(projectId, roleId, providerId, personaName) {
+  const data = { role_id: roleId, provider_id: providerId };
+  if (personaName) data.persona_name = personaName;
+  return request("POST", `/api/v1/projects/${projectId}/agents`, data);
+}
+
+export function updateAgent(projectId, agentId, data) {
+  return request("PUT", `/api/v1/projects/${projectId}/agents/${agentId}`, data);
+}
+
+export function deleteAgent(projectId, agentId) {
+  return request("DELETE", `/api/v1/projects/${projectId}/agents/${agentId}`);
+}
+
 // --- Chat ---
 
-export function getMessages(projectId, roleId, { limit, before } = {}) {
+export function getMessages(projectId, agentId, { limit, before } = {}) {
   const params = new URLSearchParams();
   if (limit != null) params.set("limit", limit);
   if (before != null) params.set("before", before);
   const qs = params.toString();
-  const url = `/api/v1/projects/${projectId}/chat/${roleId}/messages${qs ? `?${qs}` : ""}`;
+  const url = `/api/v1/projects/${projectId}/chat/${agentId}/messages${qs ? `?${qs}` : ""}`;
   return request("GET", url);
 }
 
-export function sendMessage(projectId, roleId, content) {
-  return request("POST", `/api/v1/projects/${projectId}/chat/${roleId}/messages`, { content });
+export function sendMessage(projectId, agentId, content) {
+  return request("POST", `/api/v1/projects/${projectId}/chat/${agentId}/messages`, { content });
 }
 
 export function logout() {
