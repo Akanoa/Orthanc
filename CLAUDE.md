@@ -62,6 +62,8 @@ Auto-generated from all feature plans. Last updated: 2026-02-11
 - PostgreSQL (existing `project_agent_roles` table, Flyway migration) (074-chat-agent-persona)
 - Scala 3.5+ / JVM 21 (control plane), Rust stable (node agent — no changes), vanilla JavaScript ES2020+ (frontend) + Pekko HTTP 1.1.0, Tapir 1.11.11, Circe (JSON), ScalikeJDBC 4.3.2, pekko-grpc 1.1.1 (075-agent-role-separation)
 - PostgreSQL (Flyway V030) (075-agent-role-separation)
+- Rust stable (node agent), Scala 3.5+/JVM 21 (control plane) + git2 (new), secrecy (new), tokio (existing), tonic 0.14 (existing), git CLI >= 2.30 (runtime), ScalikeJDBC (existing), pekko-grpc 1.1.1 (existing) (076-agent-git-workspace)
+- No schema changes. Existing `project_repositories` table (V019) provides encrypted git credentials. (076-agent-git-workspace)
 
 - Scala 3.5+/JVM 21 (control plane) + Rust stable (node agent) + sysinfo crate (RAM detection), Flyway V015 (NUMERIC CPU columns), pekko-grpc 1.1.1 (039-enrollment-resource-quota)
 - PostgreSQL (ALTER COLUMN INTEGER → NUMERIC(10,2) on enrollment_tokens.requested_cpu_cores, node_registrations.reserved_cpu_cores) (039-enrollment-resource-quota)
@@ -87,9 +89,9 @@ cargo test; cargo clippy
 Rust (stable) for node agents (ADR-0002); Scala 3.5+/JVM 21 for control-plane side (ADR-0002): Follow standard conventions
 
 ## Recent Changes
+- 076-agent-git-workspace: Added Rust stable (node agent), Scala 3.5+/JVM 21 (control plane) + git2 (new), secrecy (new), tokio (existing), tonic 0.14 (existing), git CLI >= 2.30 (runtime), ScalikeJDBC (existing), pekko-grpc 1.1.1 (existing)
 - 075-agent-role-separation: Added Scala 3.5+ / JVM 21 (control plane), Rust stable (node agent — no changes), vanilla JavaScript ES2020+ (frontend) + Pekko HTTP 1.1.0, Tapir 1.11.11, Circe (JSON), ScalikeJDBC 4.3.2, pekko-grpc 1.1.1
 - 074-chat-agent-persona: Added Scala 3.5+ / JVM 21 (control plane backend), vanilla JavaScript ES2020+ (frontend) + Pekko HTTP 1.1.0, Tapir 1.11.11, Circe (JSON), ScalikeJDBC 4.3.2
-- 073-ai-rate-limit: Added Rust stable (node-agent only — no control plane changes) + reqwest 0.12 (existing), tokio 1 (existing, full features), tracing (existing), async-trait (existing)
 
 
 

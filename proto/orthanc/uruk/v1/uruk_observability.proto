@@ -140,6 +140,10 @@ enum UrukEventType {
   EVENT_TYPE_RESUMED_FROM_SIGNAL = 12;
   EVENT_TYPE_CHILD_RESULT_RECEIVED = 13;
   EVENT_TYPE_CONTEXT_WINDOW_APPLIED = 14; // Working memory was windowed/summarized
+
+  // Git operation event (clone, fetch, read).
+  // See: ADR-0021 §12 (Observability)
+  EVENT_TYPE_GIT_OPERATION = 24;
 }
 
 message EventAck {

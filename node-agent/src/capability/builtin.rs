@@ -54,12 +54,159 @@ impl Capability for GitReadCapability {
     }
     async fn execute(
         &self,
-        _input: Value,
-        _ctx: &CapabilityContext,
+        input: Value,
+        ctx: &CapabilityContext,
     ) -> Result<Value, CapabilityError> {
-        Err(CapabilityError::Permanent {
-            message: "Capability 'git_read' is not yet implemented".to_string(),
-        })
+        let read_start = std::time::Instant::now();
+
+        let file_path = input
+            .get("file_path")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| CapabilityError::InvalidInput {
+                message: "file_path is required".to_string(),
+            })?;
+
+        let git_ref = input
+            .get("git_ref")
+            .and_then(|v| v.as_str())
+            .unwrap_or("HEAD");
+
+        let workspace_path =
+            ctx.workspace_path
+                .as_ref()
+                .ok_or_else(|| {
+                    CapabilityError::Permanent {
+                message:
+                    "No git workspace available. The project may not have a repository configured."
+                        .to_string(),
+            }
+                })?;
+
+        // Open the repository using git2
+        let repo =
+            git2::Repository::open(workspace_path).map_err(|e| CapabilityError::Permanent {
+                message: format!("Failed to open git repository: {}", e),
+            })?;
+
+        // Resolve the reference
+        let obj = repo
+            .revparse_single(git_ref)
+            .map_err(|e| CapabilityError::InvalidInput {
+                message: format!("Failed to resolve git ref '{}': {}", git_ref, e),
+            })?;
+
+        let commit = obj
+            .peel_to_commit()
+            .map_err(|e| CapabilityError::InvalidInput {
+                message: format!("Ref '{}' does not point to a commit: {}", git_ref, e),
+            })?;
+
+        let tree = commit.tree().map_err(|e| CapabilityError::Permanent {
+            message: format!("Failed to get tree for commit: {}", e),
+        })?;
+
+        // Find the file in the tree
+        let entry = tree
+            .get_path(std::path::Path::new(file_path))
+            .map_err(|e| {
+                let elapsed = read_start.elapsed();
+                tracing::debug!(
+                    file_path = %file_path,
+                    git_ref = %git_ref,
+                    operation_type = "READ",
+                    outcome = "FAILED",
+                    duration_ms = elapsed.as_millis() as u64,
+                    error = "file not found",
+                    "git_read failed (GitOperationEvent)"
+                );
+                CapabilityError::InvalidInput {
+                    message: format!("File '{}' not found at ref '{}': {}", file_path, git_ref, e),
+                }
+            })?;
+
+        let blob = repo
+            .find_blob(entry.id())
+            .map_err(|e| CapabilityError::Permanent {
+                message: format!("Failed to read file blob: {}", e),
+            })?;
+
+        // Determine if content is text or binary
+        let content = blob.content();
+        let result = if blob.is_binary() {
+            use std::io::Write;
+            let mut encoded = String::new();
+            {
+                let mut encoder = base64_encode_writer(&mut encoded);
+                encoder
+                    .write_all(content)
+                    .map_err(|e| CapabilityError::Permanent {
+                        message: format!("Failed to base64 encode binary file: {}", e),
+                    })?;
+            }
+            json!({
+                "content": encoded,
+                "encoding": "base64"
+            })
+        } else {
+            let text = String::from_utf8_lossy(content);
+            json!({
+                "content": text,
+                "encoding": "utf-8"
+            })
+        };
+
+        let elapsed = read_start.elapsed();
+        tracing::debug!(
+            file_path = %file_path,
+            git_ref = %git_ref,
+            operation_type = "READ",
+            outcome = "SUCCESS",
+            duration_ms = elapsed.as_millis() as u64,
+            bytes = content.len(),
+            "git_read completed (GitOperationEvent)"
+        );
+
+        Ok(result)
+    }
+}
+
+/// Simple base64 encoder (no external dependency needed).
+fn base64_encode_writer(output: &mut String) -> Base64Writer<'_> {
+    Base64Writer { output }
+}
+
+struct Base64Writer<'a> {
+    output: &'a mut String,
+}
+
+impl std::io::Write for Base64Writer<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        // Simple base64 encoding
+        const CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        for chunk in buf.chunks(3) {
+            let b0 = chunk[0] as u32;
+            let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+            let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+            let n = (b0 << 16) | (b1 << 8) | b2;
+
+            self.output.push(CHARS[(n >> 18 & 63) as usize] as char);
+            self.output.push(CHARS[(n >> 12 & 63) as usize] as char);
+            if chunk.len() > 1 {
+                self.output.push(CHARS[(n >> 6 & 63) as usize] as char);
+            } else {
+                self.output.push('=');
+            }
+            if chunk.len() > 2 {
+                self.output.push(CHARS[(n & 63) as usize] as char);
+            } else {
+                self.output.push('=');
+            }
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
     }
 }
 
