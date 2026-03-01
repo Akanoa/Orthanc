@@ -26,7 +26,7 @@ class AgentService(
       personaName: Option[String]
   ): Either[String, AgentResponse] =
     for
-      _ <- personaName.map(validatePersonaName).getOrElse(Right(()))
+      _ <- personaName.filter(_.trim.nonEmpty).map(validatePersonaName).getOrElse(Right(()))
       result <- DB.localTx { implicit session =>
         // Validate role exists in this project
         agentRoleRepository.findById(roleId) match
