@@ -2,6 +2,7 @@ package com.orthanc.controlplane.service
 
 import com.orthanc.controlplane.model.{ConversationMessageResponse, MessageEntity, MessagesResponse}
 import com.orthanc.controlplane.repository.{
+  AgentRepository,
   AiProviderRepository,
   AiProviderWithCredentialAndKey,
   AgentRoleRepository,
@@ -25,6 +26,7 @@ class ChatService(
     aiChatService: AiChatService,
     chatStreamManager: ChatStreamManager,
     chatNodeManager: ChatNodeManager,
+    agentRepository: AgentRepository,
     aiProviderRepository: AiProviderRepository,
     agentRoleRepository: AgentRoleRepository,
     nodeRegistrationRepository: NodeRegistrationRepository,
@@ -41,9 +43,8 @@ class ChatService(
       accountId: UUID,
       accountDisplayName: String,
       projectId: UUID,
-      roleId: UUID,
-      content: String,
-      providerId: Option[UUID] = None
+      agentId: UUID,
+      content: String
   ): Either[String, ConversationMessageResponse] =
     // 1. Validate content
     if content.trim.isEmpty then
@@ -60,19 +61,19 @@ class ChatService(
         "No active nodes are enrolled for this project. Please check your node enrollment."
       )
 
-    // 3. Find provider linked to the role (use explicit provider_id if given)
+    // 3. Resolve agent → role + provider
+    val agent = DB.readOnly { implicit session =>
+      agentRepository.findById(agentId)
+    } match
+      case None => return Left("Agent not found")
+      case Some(a) if a.projectId != projectId => return Left("Agent not found")
+      case Some(a) => a
+
     val pwc = DB.readOnly { implicit session =>
-      providerId match
-        case Some(pid) =>
-          aiProviderRepository.findByRoleIdAndProviderId(projectId, roleId, pid)
-        case None =>
-          aiProviderRepository.findByRoleId(projectId, roleId)
+      aiProviderRepository.findByIdWithKey(agent.providerId)
     } match
       case None =>
-        return Left(
-          if providerId.isDefined then "The specified provider is not linked to this role."
-          else "No AI provider is configured for this role. Please link a provider in Settings."
-        )
+        return Left("No AI provider is configured for this agent.")
       case Some(p) =>
         if p.encryptedApiKey.isEmpty && p.credential.providerType != "ollama" then
           return Left("The AI credential has no API key configured.")
@@ -82,10 +83,10 @@ class ChatService(
 
     // 4. Find or create conversation
     val conversation = DB.autoCommit { implicit session =>
-      conversationRepository.findOrCreate(projectId, roleId, accountId)
+      conversationRepository.findOrCreate(projectId, agentId, accountId)
     }
 
-    // Check for in-flight AI call (FR-011: per-conversation concurrency guard)
+    // Check for in-flight AI call (per-conversation concurrency guard)
     if !activeConversations.add(conversation.id) then
       return Left("Agent is already processing a message")
 
@@ -101,12 +102,12 @@ class ChatService(
 
     // 6. Look up role for system prompt and permissions
     val (role, rolePermissions) = DB.readOnly { implicit session =>
-      (agentRoleRepository.findById(roleId), agentRoleRepository.findPermissionsByRoleId(roleId))
+      (agentRoleRepository.findById(agent.roleId), agentRoleRepository.findPermissionsByRoleId(agent.roleId))
     }
     val systemPrompt = role
       .flatMap(_.defaultContext)
       .getOrElse("You are a helpful AI assistant.")
-    val roleName = role.map(r => s"${r.personaName} (${r.label})").getOrElse("Agent")
+    val agentName = role.map(r => s"${agent.personaName} (${r.label})").getOrElse(agent.personaName)
     val model = pwc.provider.defaultModel.getOrElse("claude-sonnet-4-20250514")
 
     // 7. Build conversation history (last 100 messages for AI context)
@@ -123,12 +124,12 @@ class ChatService(
     //    otherwise fall back to direct AI call from the control plane.
     if chatNodeManager.hasConnectedNodes(projectId) then
       routeThroughNode(
-        projectId, roleId, roleName, conversation.id,
+        projectId, agentId, agentName, conversation.id,
         pwc, model, systemPrompt, history, rolePermissions
       )
     else
       routeDirectly(
-        projectId, roleId, roleName, conversation.id,
+        projectId, agentId, agentName, conversation.id,
         pwc, model, systemPrompt, history
       )
 
@@ -138,14 +139,14 @@ class ChatService(
   /** Route chat task through a connected node agent via gRPC bidirectional stream. */
   private def routeThroughNode(
       projectId: UUID,
-      roleId: UUID,
-      roleName: String,
+      agentId: UUID,
+      agentName: String,
       conversationId: UUID,
       pwc: AiProviderWithCredentialAndKey,
       model: String,
       systemPrompt: String,
       history: List[ChatMessage],
-      rolePermissions: List[String]
+      capabilityWhitelist: List[String]
   ): Unit =
     val taskId = UUID.randomUUID()
 
@@ -161,12 +162,12 @@ class ChatService(
       model = model,
       systemPrompt = systemPrompt,
       messages = history.map(m => ConversationMessage(role = m.role, content = m.content)),
-      capabilityWhitelist = rolePermissions
+      capabilityWhitelist = capabilityWhitelist
     )
 
-    logger.debug(s"Routing chat task through node: task=$taskId project=$projectId")
+    logger.debug(s"Routing chat task through node: task=$taskId project=$projectId agent=$agentId")
 
-    chatNodeManager.assignTask(projectId, roleId, roleName, taskId, assignment) match
+    chatNodeManager.assignTask(projectId, agentId, agentName, taskId, assignment) match
       case Right(nodeId) =>
         logger.debug(s"Chat task assigned: task=$taskId node=$nodeId project=$projectId provider=${pwc.credential.providerType} model=$model")
       case Left(error) =>
@@ -175,13 +176,13 @@ class ChatService(
         activeConversations.remove(conversationId)
         // Re-add the concurrency guard for direct routing
         if activeConversations.add(conversationId) then
-          routeDirectly(projectId, roleId, roleName, conversationId, pwc, model, systemPrompt, history)
+          routeDirectly(projectId, agentId, agentName, conversationId, pwc, model, systemPrompt, history)
 
   /** Fall back: call the AI provider directly from the control plane. */
   private def routeDirectly(
       projectId: UUID,
-      roleId: UUID,
-      roleName: String,
+      agentId: UUID,
+      agentName: String,
       conversationId: UUID,
       pwc: AiProviderWithCredentialAndKey,
       model: String,
@@ -204,13 +205,13 @@ class ChatService(
               data = tokenJson,
               eventType = Some("token")
             )
-            chatStreamManager.publish(projectId, roleId, event),
+            chatStreamManager.publish(projectId, agentId, event),
           onDone = fullResponse =>
             val agentMessage = DB.autoCommit { implicit session =>
               val msg = messageRepository.insert(
                 conversationId,
                 "agent",
-                roleName,
+                agentName,
                 fullResponse
               )
               conversationRepository.updateTimestamp(conversationId)
@@ -222,7 +223,7 @@ class ChatService(
               data = response.asJson.noSpaces,
               eventType = Some("message")
             )
-            chatStreamManager.publish(projectId, roleId, event)
+            chatStreamManager.publish(projectId, agentId, event)
             activeConversations.remove(conversationId)
             logger.debug(
               s"AI response completed for conversation $conversationId"
@@ -238,7 +239,7 @@ class ChatService(
               data = errorJson,
               eventType = Some("chat_error")
             )
-            chatStreamManager.publish(projectId, roleId, event)
+            chatStreamManager.publish(projectId, agentId, event)
             DB.autoCommit { implicit session =>
               messageRepository.insert(
                 conversationId,
@@ -263,7 +264,7 @@ class ChatService(
 
   def getMessages(
       projectId: UUID,
-      roleId: UUID,
+      agentId: UUID,
       limit: Int,
       beforeId: Option[UUID]
   ): Either[String, MessagesResponse] =
@@ -271,7 +272,7 @@ class ChatService(
       if limit <= 0 then 50 else Math.min(limit, 200)
 
     DB.readOnly { implicit session =>
-      conversationRepository.findByProjectAndRole(projectId, roleId) match
+      conversationRepository.findByProjectAndAgent(projectId, agentId) match
         case None =>
           Right(MessagesResponse(messages = List.empty, has_more = false))
         case Some(conversation) =>

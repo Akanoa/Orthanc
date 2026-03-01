@@ -1,16 +1,15 @@
 // Chat view — IRC-style messaging between user and agent
 // This IS the project page. Default agent: Analyst.
 
-import { getMessages, sendMessage, listAgentRoles, listAiCredentials, listAiProviders, listEnrolledNodes, listProvidersForRole } from "/js/api.js";
+import { getMessages, sendMessage, listAgents, createAgent, listAgentRoles, listAiCredentials, listAiProviders, listEnrolledNodes } from "/js/api.js";
 import { renderMarkdown } from "/js/markdown.js";
 import { navigate } from "/js/router.js";
 import { renderStartupWizard, isProjectStarted } from "/js/views/startup-wizard.js";
 
 let activeStream = null;
-let currentRole = null;
-let currentRoleName = null;
-let currentProviderId = null;
-let rolesData = [];
+let currentAgent = null;
+let currentAgentName = null;
+let agentsData = [];
 let cleanupHashListener = null;
 let streamingBubble = null;
 let isStreaming = false;
@@ -46,9 +45,7 @@ export function renderChat(app, params) {
     return;
   }
 
-  currentRole = null;
-  const roleName = "Agent";
-  const initials = "AG";
+  currentAgent = null;
 
   app.innerHTML = `
     <div class="toolbar">
@@ -58,15 +55,11 @@ export function renderChat(app, params) {
     <div class="chat-container">
       <div class="chat-header">
         <div class="chat-header-left">
-          <div class="chat-avatar" id="chatAvatar">${initials}</div>
+          <div class="chat-avatar" id="chatAvatar">AG</div>
           <div class="chat-header-info">
             <select class="chat-agent-select" id="agentSelect">
-              <option value="" disabled selected>${roleName}</option>
+              <option value="" disabled selected>Agent</option>
             </select>
-            <select class="chat-provider-select hidden" id="providerSelect">
-              <option value="">Default</option>
-            </select>
-            <div class="chat-header-role" id="providerIndicator"></div>
           </div>
         </div>
         <div class="connection-status" id="connectionStatus">
@@ -104,57 +97,50 @@ export function renderChat(app, params) {
   const statusDot = app.querySelector("#statusDot");
   const statusLabel = app.querySelector("#statusLabel");
   const agentSelect = app.querySelector("#agentSelect");
-  const providerSelect = app.querySelector("#providerSelect");
-  const providerIndicator = app.querySelector("#providerIndicator");
   const avatarEl = app.querySelector("#chatAvatar");
 
-  // --- Load available agent roles into the dropdown (also loads messages + connects SSE) ---
-  loadAgentRoles(agentSelect, projectId, messagesEl, statusDot, statusLabel);
+  // --- Load available agents into the dropdown (also loads messages + connects SSE) ---
+  loadAgentsList(agentSelect, projectId, messagesEl, statusDot, statusLabel);
 
   // --- Scroll-to-top pagination trigger ---
   messagesEl.addEventListener("scroll", () => {
     if (messagesEl.scrollTop < 100 && hasMore && !isLoadingMore) {
-      loadOlderMessages(messagesEl, projectId, currentRole);
+      loadOlderMessages(messagesEl, projectId, currentAgent);
     }
   });
 
   // --- Agent selector ---
   agentSelect.addEventListener("change", () => {
-    currentRole = agentSelect.value;
-    const role = rolesData.find(r => r.id === currentRole);
-    const personaName = role ? role.persona_name : "Agent";
-    currentRoleName = role ? `${role.persona_name} (${role.label})` : "Agent";
+    const val = agentSelect.value;
+
+    // Handle "+ Create Agent..." option
+    if (val === "__create__") {
+      // Revert to previous selection
+      if (currentAgent) {
+        agentSelect.value = currentAgent;
+      }
+      openCreateAgentDialog(projectId, agentSelect, messagesEl, statusDot, statusLabel, avatarEl, inputEl, sendBtn);
+      return;
+    }
+
+    currentAgent = val;
+    const agent = agentsData.find(a => a.id === currentAgent);
+    const personaName = agent ? agent.persona_name : "Agent";
+    currentAgentName = agent ? `${agent.persona_name} (${agent.role_label})` : "Agent";
     avatarEl.textContent = personaName.slice(0, 2).toUpperCase();
-    // Reset streaming and pagination state, reconnect for the new role
+    // Reset streaming and pagination state, reconnect for the new agent
     streamingBubble = null;
     isStreaming = false;
     isProcessing = false;
     hasMore = false;
     isLoadingMore = false;
     oldestMessageId = null;
-    currentProviderId = null;
     inputEl.disabled = false;
     sendBtn.disabled = false;
     cleanup();
     messagesEl.innerHTML = "";
-    loadMessages(messagesEl, projectId, currentRole);
-    connectToStream(projectId, currentRole, messagesEl, statusDot, statusLabel);
-    loadProviders(providerSelect, providerIndicator, projectId, currentRole);
-  });
-
-  // Provider selector
-  providerSelect.addEventListener("change", () => {
-    currentProviderId = providerSelect.value || null;
-    const selectedOption = providerSelect.options[providerSelect.selectedIndex];
-    if (currentProviderId && selectedOption) {
-      providerIndicator.textContent = selectedOption.textContent;
-      providerIndicator.classList.remove("hidden");
-      localStorage.setItem(`orthanc_provider_${projectId}_${currentRole}`, currentProviderId);
-    } else {
-      providerIndicator.textContent = "";
-      providerIndicator.classList.add("hidden");
-      localStorage.removeItem(`orthanc_provider_${projectId}_${currentRole}`);
-    }
+    loadMessages(messagesEl, projectId, currentAgent);
+    connectToStream(projectId, currentAgent, messagesEl, statusDot, statusLabel);
   });
 
   // --- Enable/disable send button ---
@@ -190,7 +176,7 @@ export function renderChat(app, params) {
     scrollToBottom(messagesEl);
 
     try {
-      await sendMessage(projectId, currentRole, content, currentProviderId);
+      await sendMessage(projectId, currentAgent, content);
     } catch (err) {
       isProcessing = false;
       inputEl.disabled = false;
@@ -219,87 +205,170 @@ export function renderChat(app, params) {
     window.removeEventListener("hashchange", onHashChange);
 }
 
-// --- Agent role loading ---
+// --- Agent loading ---
 
-async function loadAgentRoles(selectEl, projectId, messagesEl, statusDot, statusLabel) {
+async function loadAgentsList(selectEl, projectId, messagesEl, statusDot, statusLabel) {
   try {
-    const roles = await listAgentRoles(projectId);
-    if (roles.length === 0) return;
-    rolesData = roles;
+    const agents = await listAgents(projectId);
+    agentsData = agents;
 
     // Build option list using persona format: "Firstname (Role)"
-    selectEl.innerHTML = roles
+    const agentOptions = agents
       .map(
-        (r, i) =>
-          `<option value="${escapeAttr(r.id)}"${i === 0 ? " selected" : ""}>${escapeHtml(r.persona_name)} (${escapeHtml(r.label)})</option>`,
+        (a, i) =>
+          `<option value="${escapeAttr(a.id)}"${i === 0 ? " selected" : ""}>${escapeHtml(a.persona_name)} (${escapeHtml(a.role_label)})</option>`,
       )
       .join("");
 
-    // Set currentRole to the first role's ID and load its data
-    currentRole = roles[0].id;
-    const personaName = roles[0].persona_name;
-    currentRoleName = `${personaName} (${roles[0].label})`;
+    // Always append "+ Create Agent..." option
+    selectEl.innerHTML = agentOptions +
+      `<option value="__create__">+ Create Agent...</option>`;
+
+    if (agents.length === 0) return;
+
+    // Set currentAgent to the first agent's ID and load its data
+    currentAgent = agents[0].id;
+    const personaName = agents[0].persona_name;
+    currentAgentName = `${personaName} (${agents[0].role_label})`;
     const avatarEl = document.querySelector("#chatAvatar");
     if (avatarEl) avatarEl.textContent = personaName.slice(0, 2).toUpperCase();
 
-    loadMessages(messagesEl, projectId, currentRole);
-    connectToStream(projectId, currentRole, messagesEl, statusDot, statusLabel);
-
-    // Load providers for the first role
-    const providerSelect = document.querySelector("#providerSelect");
-    const providerIndicator = document.querySelector("#providerIndicator");
-    if (providerSelect) loadProviders(providerSelect, providerIndicator, projectId, currentRole);
+    loadMessages(messagesEl, projectId, currentAgent);
+    connectToStream(projectId, currentAgent, messagesEl, statusDot, statusLabel);
   } catch (_) {
     // Keep the default option if API fails
   }
 }
 
-// --- Provider loading ---
+// --- Create Agent dialog ---
 
-async function loadProviders(selectEl, indicatorEl, projectId, roleId) {
+async function openCreateAgentDialog(projectId, selectEl, messagesEl, statusDot, statusLabel, avatarEl, inputEl, sendBtn) {
+  // Fetch roles and providers for the dialog selectors
+  let roles = [];
+  let providers = [];
   try {
-    const providers = await listProvidersForRole(projectId, roleId);
-    if (providers.length < 2) {
-      selectEl.classList.add("hidden");
-      indicatorEl.textContent = "";
-      indicatorEl.classList.add("hidden");
-      currentProviderId = null;
-      return;
-    }
-    selectEl.classList.remove("hidden");
-    selectEl.innerHTML =
-      `<option value="">Default</option>` +
-      providers
-        .map(
-          (p) =>
-            `<option value="${escapeAttr(p.id)}">${escapeHtml(p.label)} (${escapeHtml(p.provider_type)})</option>`,
-        )
-        .join("");
-
-    // Restore previous selection from localStorage
-    const saved = localStorage.getItem(`orthanc_provider_${projectId}_${roleId}`);
-    if (saved) {
-      selectEl.value = saved;
-      currentProviderId = saved;
-      const selectedOption = selectEl.options[selectEl.selectedIndex];
-      if (selectedOption && selectedOption.value) {
-        indicatorEl.textContent = selectedOption.textContent;
-        indicatorEl.classList.remove("hidden");
-      }
-    } else {
-      currentProviderId = null;
-      indicatorEl.textContent = "";
-      indicatorEl.classList.add("hidden");
-    }
+    [roles, providers] = await Promise.all([
+      listAgentRoles(projectId),
+      listAiProviders(projectId),
+    ]);
   } catch (_) {
-    selectEl.classList.add("hidden");
-    currentProviderId = null;
+    // Fall through — dialog will show empty state
+  }
+
+  // Build overlay
+  const overlay = document.createElement("div");
+  overlay.className = "agent-dialog-overlay";
+
+  if (roles.length === 0 || providers.length === 0) {
+    // Empty state: guide user to settings
+    overlay.innerHTML = `
+      <div class="agent-dialog">
+        <div class="agent-dialog-title">Create Agent</div>
+        <div class="agent-dialog-empty">
+          ${roles.length === 0 ? "<p>No roles configured. Please create a role in project settings first.</p>" : ""}
+          ${providers.length === 0 ? "<p>No AI providers configured. Please add an AI provider in project settings first.</p>" : ""}
+        </div>
+        <div class="agent-dialog-actions">
+          <button class="agent-dialog-btn agent-dialog-btn-cancel" id="agentDialogCancel">Close</button>
+        </div>
+      </div>
+    `;
+  } else {
+    const roleOptions = roles
+      .map((r, i) => `<option value="${escapeAttr(r.id)}"${i === 0 ? " selected" : ""}>${escapeHtml(r.label)}</option>`)
+      .join("");
+    const providerOptions = providers
+      .map((p, i) => `<option value="${escapeAttr(p.id)}"${i === 0 ? " selected" : ""}>${escapeHtml(p.label)}</option>`)
+      .join("");
+
+    overlay.innerHTML = `
+      <div class="agent-dialog">
+        <div class="agent-dialog-title">Create Agent</div>
+        <div class="agent-dialog-field">
+          <label for="agentDialogRole">Role</label>
+          <select id="agentDialogRole">${roleOptions}</select>
+        </div>
+        <div class="agent-dialog-field">
+          <label for="agentDialogProvider">AI Provider</label>
+          <select id="agentDialogProvider">${providerOptions}</select>
+        </div>
+        <div class="agent-dialog-field">
+          <label for="agentDialogName">Persona name <span class="agent-dialog-optional">(optional)</span></label>
+          <input type="text" id="agentDialogName" placeholder="Auto-assigned if empty" maxlength="50" />
+        </div>
+        <div class="agent-dialog-error" id="agentDialogError"></div>
+        <div class="agent-dialog-actions">
+          <button class="agent-dialog-btn agent-dialog-btn-cancel" id="agentDialogCancel">Cancel</button>
+          <button class="agent-dialog-btn agent-dialog-btn-create" id="agentDialogCreate">Create</button>
+        </div>
+      </div>
+    `;
+  }
+
+  document.body.appendChild(overlay);
+
+  // Close on cancel or overlay click
+  const closeDialog = () => overlay.remove();
+  overlay.querySelector("#agentDialogCancel").addEventListener("click", closeDialog);
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) closeDialog();
+  });
+
+  // Handle create
+  const createBtn = overlay.querySelector("#agentDialogCreate");
+  if (createBtn) {
+    createBtn.addEventListener("click", async () => {
+      const roleId = overlay.querySelector("#agentDialogRole").value;
+      const providerId = overlay.querySelector("#agentDialogProvider").value;
+      const personaName = overlay.querySelector("#agentDialogName").value.trim() || null;
+      const errorEl = overlay.querySelector("#agentDialogError");
+
+      createBtn.disabled = true;
+      createBtn.textContent = "Creating...";
+      errorEl.textContent = "";
+
+      try {
+        const newAgent = await createAgent(projectId, roleId, providerId, personaName);
+        closeDialog();
+
+        // Reload agent list and select the new agent
+        const agents = await listAgents(projectId);
+        agentsData = agents;
+        const agentOptions = agents
+          .map(a => `<option value="${escapeAttr(a.id)}">${escapeHtml(a.persona_name)} (${escapeHtml(a.role_label)})</option>`)
+          .join("");
+        selectEl.innerHTML = agentOptions +
+          `<option value="__create__">+ Create Agent...</option>`;
+
+        // Select and activate the new agent
+        selectEl.value = newAgent.id;
+        currentAgent = newAgent.id;
+        currentAgentName = `${newAgent.persona_name} (${newAgent.role_label})`;
+        avatarEl.textContent = newAgent.persona_name.slice(0, 2).toUpperCase();
+        streamingBubble = null;
+        isStreaming = false;
+        isProcessing = false;
+        hasMore = false;
+        isLoadingMore = false;
+        oldestMessageId = null;
+        inputEl.disabled = false;
+        sendBtn.disabled = false;
+        cleanup();
+        messagesEl.innerHTML = "";
+        loadMessages(messagesEl, projectId, currentAgent);
+        connectToStream(projectId, currentAgent, messagesEl, statusDot, statusLabel);
+      } catch (err) {
+        errorEl.textContent = err.message || "Failed to create agent";
+        createBtn.disabled = false;
+        createBtn.textContent = "Create";
+      }
+    });
   }
 }
 
 // --- Stream connection ---
 
-function connectToStream(projectId, roleId, messagesEl, statusDot, statusLabel) {
+function connectToStream(projectId, agentId, messagesEl, statusDot, statusLabel) {
   if (activeStream) {
     activeStream.close();
     activeStream = null;
@@ -307,7 +376,7 @@ function connectToStream(projectId, roleId, messagesEl, statusDot, statusLabel) 
 
   const inputEl = document.querySelector("#chatInput");
   const sendBtn = document.querySelector("#sendBtn");
-  const stream = new EventSource(`/api/v1/projects/${projectId}/chat/${roleId}/stream`);
+  const stream = new EventSource(`/api/v1/projects/${projectId}/chat/${agentId}/stream`);
 
   // Token-by-token streaming (T017)
   stream.addEventListener("token", (e) => {
@@ -320,7 +389,7 @@ function connectToStream(projectId, roleId, messagesEl, statusDot, statusLabel) 
       isProcessing = false;
       const el = document.createElement("div");
       el.className = "message message-agent message-streaming";
-      const senderName = currentRoleName || "Agent";
+      const senderName = currentAgentName || "Agent";
       el.innerHTML = `
         <div class="message-bubble message-bubble-agent">
           <div class="message-sender">${escapeHtml(senderName)}</div>
@@ -406,9 +475,9 @@ function connectToStream(projectId, roleId, messagesEl, statusDot, statusLabel) 
 
 // --- Message loading ---
 
-async function loadMessages(container, projectId, agentRole) {
+async function loadMessages(container, projectId, agentId) {
   try {
-    const response = await getMessages(projectId, agentRole);
+    const response = await getMessages(projectId, agentId);
     const { messages } = response;
     container.innerHTML = "";
     if (messages.length === 0) {
@@ -431,14 +500,14 @@ async function loadMessages(container, projectId, agentRole) {
 
 // --- Load older messages (scroll-up pagination) ---
 
-async function loadOlderMessages(container, projectId, roleId) {
+async function loadOlderMessages(container, projectId, agentId) {
   if (isLoadingMore || !hasMore) return;
   isLoadingMore = true;
   showLoadingIndicator(container);
   const previousScrollHeight = container.scrollHeight;
 
   try {
-    const response = await getMessages(projectId, roleId, { before: oldestMessageId });
+    const response = await getMessages(projectId, agentId, { before: oldestMessageId });
     const { messages } = response;
 
     if (messages.length > 0) {

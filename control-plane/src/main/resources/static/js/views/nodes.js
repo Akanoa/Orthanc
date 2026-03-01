@@ -156,11 +156,6 @@ export async function renderNodes(app, params) {
                 <input type="text" id="roleLabelInput" placeholder="e.g. Architect, Developer" maxlength="100" />
                 <div></div>
               </div>
-              <div class="repo-form-row">
-                <label class="repo-form-label" for="rolePersonaInput">Persona Name <span style="font-weight:normal;color:#888;">(optional — auto-assigned if empty)</span></label>
-                <input type="text" id="rolePersonaInput" placeholder="e.g. Alice, Bruno" maxlength="50" />
-                <div></div>
-              </div>
             </div>
             <div style="margin: 8px 0;">
               <label class="repo-form-label" for="roleContextInput">Default Context <span style="font-weight:normal;color:#888;">(optional)</span></label>
@@ -182,6 +177,14 @@ export async function renderNodes(app, params) {
           </div>
         </div>
         <div id="role-list"></div>
+        </div>
+      </div>
+      <div class="ai-subsection collapsed" data-subsection="agents">
+        <div class="ai-subsection-header">
+          <h3><span class="subsection-chevron">▸</span>Agents <span id="agent-count"></span></h3>
+        </div>
+        <div class="ai-subsection-body">
+        <div id="agent-list"></div>
         </div>
       </div>
       <div class="ai-subsection">
@@ -986,6 +989,19 @@ async function loadAiProviders(app, tenantId, projectId) {
       setupRoleActions(app, tenantId, projectId, roles, permissionCatalog);
     }
 
+    // Load agents
+    const agentListEl = app.querySelector("#agent-list");
+    const agents = await api.listAgents(projectId);
+    const agentCountEl = app.querySelector("#agent-count");
+    if (agentCountEl) agentCountEl.textContent = `(${agents.length})`;
+
+    if (agents.length === 0) {
+      agentListEl.innerHTML = `<div class="empty-state"><p>No agents yet. Create agents from the chat view.</p></div>`;
+    } else {
+      agentListEl.innerHTML = agents.map(a => renderAgentCard(a, canManage)).join("");
+      if (canManage) setupAgentActions(app, tenantId, projectId);
+    }
+
     // Load providers
     const providers = await api.listAiProviders(projectId);
     const provCountEl = app.querySelector("#provider-count");
@@ -1226,7 +1242,7 @@ function renderRoleCard(r, canManage, permissionCatalog = []) {
 
   const actions = canManage
     ? `
-      <button class="small edit-role-btn" data-role-id="${r.id}" data-label="${escapeAttr(r.label)}" data-persona-name="${escapeAttr(r.persona_name || "")}" data-context="${escapeAttr(r.default_context || "")}" data-spawn-targets="${spawnDataAttr}" data-permissions="${permDataAttr}">Edit</button>
+      <button class="small edit-role-btn" data-role-id="${r.id}" data-label="${escapeAttr(r.label)}" data-context="${escapeAttr(r.default_context || "")}" data-spawn-targets="${spawnDataAttr}" data-permissions="${permDataAttr}">Edit</button>
       <button class="small danger remove-role-btn" data-role-id="${r.id}" data-label="${escapeAttr(r.label)}" data-provider-count="${r.provider_count}">Remove</button>
     `
     : "";
@@ -1236,7 +1252,7 @@ function renderRoleCard(r, canManage, permissionCatalog = []) {
       <div class="repo-card-header">
         <div class="repo-card-info">
           <div class="repo-card-label">
-            <span class="card-title">${escapeHtml(r.persona_name)} (${escapeHtml(r.label)})</span>
+            <span class="card-title">${escapeHtml(r.label)}</span>
             <span class="badge badge-viewer">${providerInfo}</span>
           </div>
           ${contextPreview}
@@ -1356,7 +1372,6 @@ function setupRoleForm(app, tenantId, projectId, roles, permissionCatalog = []) 
     errEl.textContent = "";
 
     const label = app.querySelector("#roleLabelInput").value.trim();
-    const personaName = app.querySelector("#rolePersonaInput").value.trim();
     const context = app.querySelector("#roleContextInput").value;
 
     if (!label) {
@@ -1370,14 +1385,12 @@ function setupRoleForm(app, tenantId, projectId, roles, permissionCatalog = []) 
       if (editId) {
         const data = {};
         data.label = label;
-        if (personaName) data.persona_name = personaName;
         data.default_context = context || null;
         data.spawn_target_ids = spawnIds;
         data.permission_ids = getSelectedPermissionIds(app);
         await api.updateAgentRole(projectId, editId, data);
       } else {
         const data = { label };
-        if (personaName) data.persona_name = personaName;
         if (context) data.default_context = context;
         if (spawnIds.length > 0) data.spawn_target_ids = spawnIds;
         const permIds = getSelectedPermissionIds(app);
@@ -1404,7 +1417,6 @@ function setupRoleActions(app, tenantId, projectId, roles, permissionCatalog = [
       app.querySelector("#role-form-title").textContent = "Edit Role";
       app.querySelector("#saveRoleBtn").textContent = "Update Role";
       app.querySelector("#roleLabelInput").value = btn.dataset.label;
-      app.querySelector("#rolePersonaInput").value = btn.dataset.personaName || "";
       app.querySelector("#roleContextInput").value = btn.dataset.context || "";
       // Populate spawn target checkboxes (excluding self) and pre-select current targets
       populateSpawnTargetCheckboxes(app, roles, btn.dataset.roleId);
@@ -1434,6 +1446,20 @@ function setupRoleActions(app, tenantId, projectId, roles, permissionCatalog = [
         await api.removeAgentRole(projectId, roleId);
         await loadAiProviders(app, tenantId, projectId);
       } catch (e) {
+        // 409 = dependent agents exist — offer cascade confirmation
+        if (e.message && e.message.includes("dependent agents")) {
+          if (confirm(`${e.message}\n\nProceed with deletion?`)) {
+            try {
+              await api.removeAgentRole(projectId, roleId, true);
+              await loadAiProviders(app, tenantId, projectId);
+              return;
+            } catch (e2) {
+              e = e2;
+            }
+          } else {
+            return;
+          }
+        }
         const msgEl = app.querySelector(`[data-role-msg-for="${roleId}"]`);
         if (msgEl) {
           msgEl.textContent = e.message;
@@ -1446,7 +1472,6 @@ function setupRoleActions(app, tenantId, projectId, roles, permissionCatalog = [
 
 function clearRoleForm(app) {
   app.querySelector("#roleLabelInput").value = "";
-  app.querySelector("#rolePersonaInput").value = "";
   app.querySelector("#roleContextInput").value = "";
   app.querySelector("#role-form-error").textContent = "";
   const spawnContainer = app.querySelector("#spawnTargetsContainer");
@@ -1457,6 +1482,91 @@ function clearRoleForm(app) {
   if (permContainer) permContainer.classList.add("hidden");
   const permCheckboxes = app.querySelector("#permissionCheckboxes");
   if (permCheckboxes) permCheckboxes.innerHTML = "";
+}
+
+// --- Agent rendering & actions ---
+
+function renderAgentCard(a, canManage) {
+  const actions = canManage
+    ? `
+      <button class="small edit-agent-btn" data-agent-id="${a.id}" data-name="${escapeAttr(a.persona_name)}">Edit</button>
+      <button class="small danger remove-agent-btn" data-agent-id="${a.id}" data-name="${escapeAttr(a.persona_name)}">Remove</button>
+    `
+    : "";
+
+  return `
+    <div class="repo-card" data-agent-card="${a.id}">
+      <div class="repo-card-header">
+        <div class="repo-card-info">
+          <div class="repo-card-label">
+            <span class="card-title">${escapeHtml(a.persona_name)}</span>
+            <span class="badge badge-active">${escapeHtml(a.role_label)}</span>
+          </div>
+          <div class="repo-card-cred">Provider: ${escapeHtml(a.provider_label)}</div>
+        </div>
+        <div class="repo-card-actions">${actions}</div>
+      </div>
+      <div class="repo-card-msg" data-agent-msg-for="${a.id}"></div>
+    </div>
+  `;
+}
+
+function setupAgentActions(app, tenantId, projectId) {
+  // Edit (inline rename)
+  app.querySelectorAll(".edit-agent-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const agentId = btn.dataset.agentId;
+      const currentName = btn.dataset.name;
+      const card = app.querySelector(`[data-agent-card="${agentId}"]`);
+      const msgEl = card.querySelector(`[data-agent-msg-for="${agentId}"]`);
+
+      // Show inline edit form
+      msgEl.innerHTML = `
+        <div style="display:flex;gap:8px;align-items:center;padding:8px 0;">
+          <input type="text" class="agent-rename-input" value="${escapeAttr(currentName)}" maxlength="50" style="flex:1;padding:6px 8px;border:1px solid #d1d5db;border-radius:4px;" />
+          <button class="small primary agent-save-btn">Save</button>
+          <button class="small agent-cancel-btn">Cancel</button>
+        </div>
+      `;
+
+      const input = msgEl.querySelector(".agent-rename-input");
+      input.focus();
+      input.select();
+
+      msgEl.querySelector(".agent-cancel-btn").addEventListener("click", () => {
+        msgEl.innerHTML = "";
+      });
+
+      msgEl.querySelector(".agent-save-btn").addEventListener("click", async () => {
+        const newName = input.value.trim();
+        if (!newName) return;
+        try {
+          await api.updateAgent(projectId, agentId, newName);
+          // Reload the whole section
+          await loadAiProviders(app, tenantId, projectId);
+        } catch (err) {
+          msgEl.innerHTML = `<div class="error">${escapeHtml(err.message)}</div>`;
+        }
+      });
+    });
+  });
+
+  // Delete
+  app.querySelectorAll(".remove-agent-btn").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const agentId = btn.dataset.agentId;
+      const name = btn.dataset.name;
+      if (!confirm(`Delete agent "${name}"? This will also remove its conversation history.`)) return;
+      try {
+        await api.deleteAgent(projectId, agentId);
+        await loadAiProviders(app, tenantId, projectId);
+      } catch (err) {
+        const card = app.querySelector(`[data-agent-card="${agentId}"]`);
+        const msgEl = card?.querySelector(`[data-agent-msg-for="${agentId}"]`);
+        if (msgEl) msgEl.innerHTML = `<div class="error">${escapeHtml(err.message)}</div>`;
+      }
+    });
+  });
 }
 
 // --- Provider rendering & actions ---

@@ -1,7 +1,10 @@
 package com.orthanc.controlplane.grpc
 
 import com.orthanc.controlplane.repository.{
+  AgentRepository,
   AgentRoleRepository,
+  AiCredentialRepository,
+  AiProviderRepository,
   ConversationMessageRepository,
   ConversationRepository
 }
@@ -32,6 +35,9 @@ class ChatExecutionServiceSpec extends PostgresSpec:
   private val messageRepository = ConversationMessageRepository()
   private val conversationRepository = ConversationRepository()
   private val agentRoleRepository = AgentRoleRepository()
+  private val agentRepository = AgentRepository()
+  private val aiCredentialRepository = AiCredentialRepository()
+  private val aiProviderRepository = AiProviderRepository()
 
   private var chatNodeManager: ChatNodeManager = _
   private var chatStreamManager: ChatStreamManager = _
@@ -86,6 +92,17 @@ class ChatExecutionServiceSpec extends PostgresSpec:
     }
     (accountId, projectId)
 
+  /** Creates role + credential + provider + agent + conversation. Returns (agentId, conversationId). */
+  private def setupAgentAndConversation(projectId: UUID, accountId: UUID, roleName: String, personaName: String): (UUID, UUID) =
+    DB.autoCommit { implicit session =>
+      val role = agentRoleRepository.insert(projectId, roleName, Some(s"Test $roleName"), accountId)
+      val cred = aiCredentialRepository.insert(projectId, "test-cred", "ollama", "http://localhost:11434", None, accountId)
+      val provider = aiProviderRepository.insert(projectId, "test-provider", cred.id, Some("llama2"), accountId)
+      val agent = agentRepository.insert(projectId, role.id, provider.id, personaName, accountId)
+      val conv = conversationRepository.findOrCreate(projectId, agent.id, accountId)
+      (agent.id, conv.id)
+    }
+
   /** Create metadata with peer certificate identity headers. */
   private def metadataWithPeerIdentity(nodeId: UUID, projectId: UUID): Metadata =
     val headers = Map(
@@ -134,10 +151,10 @@ class ChatExecutionServiceSpec extends PostgresSpec:
       messages = Seq(ConversationMessage("user", "hello"))
     )
 
-  /** Subscribe to SSE events for a project/role. */
-  private def subscribeSSE(projectId: UUID, roleId: UUID): java.util.concurrent.CopyOnWriteArrayList[ServerSentEvent] =
+  /** Subscribe to SSE events for a project/agent. */
+  private def subscribeSSE(projectId: UUID, agentId: UUID): java.util.concurrent.CopyOnWriteArrayList[ServerSentEvent] =
     val events = new java.util.concurrent.CopyOnWriteArrayList[ServerSentEvent]()
-    val (source, _) = chatStreamManager.subscribe(projectId, roleId)
+    val (source, _) = chatStreamManager.subscribe(projectId, agentId)
     source.runForeach(e => events.add(e))
     events
 
@@ -175,16 +192,16 @@ class ChatExecutionServiceSpec extends PostgresSpec:
     "relay ChatToken to SSE subscribers" in {
       val projectId = UUID.randomUUID()
       val nodeId = UUID.randomUUID()
-      val roleId = UUID.randomUUID()
+      val agentId = UUID.randomUUID()
       val taskId = UUID.randomUUID()
       val conversationId = UUID.randomUUID()
 
       val (inQueue, outFuture) = openChannel()
       sendNodeReady(inQueue, nodeId, projectId)
 
-      val sseEvents = subscribeSSE(projectId, roleId)
+      val sseEvents = subscribeSSE(projectId, agentId)
 
-      chatNodeManager.assignTask(projectId, roleId, "Agent", taskId, createAssignment(taskId, conversationId))
+      chatNodeManager.assignTask(projectId, agentId, "Agent", taskId, createAssignment(taskId, conversationId))
 
       inQueue.offer(NodeChatEvent(
         taskId = taskId.toString,
@@ -205,19 +222,15 @@ class ChatExecutionServiceSpec extends PostgresSpec:
       val nodeId = UUID.randomUUID()
       val taskId = UUID.randomUUID()
 
-      val (roleId, conversationId) = DB.autoCommit { implicit session =>
-        val role = agentRoleRepository.insert(projectId, "analyst", "Alice", Some("Test analyst"), accountId)
-        val conv = conversationRepository.findOrCreate(projectId, role.id, accountId)
-        (role.id, conv.id)
-      }
+      val (agentId, conversationId) = setupAgentAndConversation(projectId, accountId, "analyst", "Alice")
 
       val (inQueue, outFuture) = openChannel()
       sendNodeReady(inQueue, nodeId, projectId)
 
-      val sseEvents = subscribeSSE(projectId, roleId)
+      val sseEvents = subscribeSSE(projectId, agentId)
       activeConversations.add(conversationId)
 
-      chatNodeManager.assignTask(projectId, roleId, "analyst", taskId, createAssignment(taskId, conversationId))
+      chatNodeManager.assignTask(projectId, agentId, "analyst", taskId, createAssignment(taskId, conversationId))
 
       inQueue.offer(NodeChatEvent(
         taskId = taskId.toString,
@@ -255,19 +268,15 @@ class ChatExecutionServiceSpec extends PostgresSpec:
       val nodeId = UUID.randomUUID()
       val taskId = UUID.randomUUID()
 
-      val (roleId, conversationId) = DB.autoCommit { implicit session =>
-        val role = agentRoleRepository.insert(projectId, "error-agent", "ErrorBot", None, accountId)
-        val conv = conversationRepository.findOrCreate(projectId, role.id, accountId)
-        (role.id, conv.id)
-      }
+      val (agentId, conversationId) = setupAgentAndConversation(projectId, accountId, "error-agent", "ErrorBot")
 
       val (inQueue, outFuture) = openChannel()
       sendNodeReady(inQueue, nodeId, projectId)
 
-      val sseEvents = subscribeSSE(projectId, roleId)
+      val sseEvents = subscribeSSE(projectId, agentId)
       activeConversations.add(conversationId)
 
-      chatNodeManager.assignTask(projectId, roleId, "error-agent", taskId, createAssignment(taskId, conversationId))
+      chatNodeManager.assignTask(projectId, agentId, "error-agent", taskId, createAssignment(taskId, conversationId))
 
       inQueue.offer(NodeChatEvent(
         taskId = taskId.toString,
@@ -299,17 +308,17 @@ class ChatExecutionServiceSpec extends PostgresSpec:
     "clean up orphaned tasks and publish errors on node disconnect" in {
       val projectId = UUID.randomUUID()
       val nodeId = UUID.randomUUID()
-      val roleId = UUID.randomUUID()
+      val agentId = UUID.randomUUID()
       val taskId = UUID.randomUUID()
       val conversationId = UUID.randomUUID()
 
       val (inQueue, outFuture) = openChannel()
       sendNodeReady(inQueue, nodeId, projectId)
 
-      val sseEvents = subscribeSSE(projectId, roleId)
+      val sseEvents = subscribeSSE(projectId, agentId)
       activeConversations.add(conversationId)
 
-      chatNodeManager.assignTask(projectId, roleId, "Agent", taskId, createAssignment(taskId, conversationId))
+      chatNodeManager.assignTask(projectId, agentId, "Agent", taskId, createAssignment(taskId, conversationId))
       chatNodeManager.getActiveTask(taskId) shouldBe defined
 
       // Disconnect by completing input stream
@@ -394,7 +403,7 @@ class ChatExecutionServiceSpec extends PostgresSpec:
     "push task assignments through output stream" in {
       val projectId = UUID.randomUUID()
       val nodeId = UUID.randomUUID()
-      val roleId = UUID.randomUUID()
+      val agentId = UUID.randomUUID()
       val taskId = UUID.randomUUID()
       val conversationId = UUID.randomUUID()
 
@@ -402,7 +411,7 @@ class ChatExecutionServiceSpec extends PostgresSpec:
       sendNodeReady(inQueue, nodeId, projectId)
 
       val assignment = createAssignment(taskId, conversationId)
-      chatNodeManager.assignTask(projectId, roleId, "Agent", taskId, assignment)
+      chatNodeManager.assignTask(projectId, agentId, "Agent", taskId, assignment)
 
       // Allow the assignment to flow through the queue
       Thread.sleep(200)

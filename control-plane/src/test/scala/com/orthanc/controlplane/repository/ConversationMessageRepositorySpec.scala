@@ -10,8 +10,11 @@ class ConversationMessageRepositorySpec extends PostgresSpec:
   private val conversationRepo = ConversationRepository()
   private val messageRepo = ConversationMessageRepository()
   private val agentRoleRepo = AgentRoleRepository()
+  private val agentRepo = AgentRepository()
+  private val aiCredentialRepo = AiCredentialRepository()
+  private val aiProviderRepo = AiProviderRepository()
 
-  /** Creates account + tenant + project + agent role + conversation. Returns conversationId. */
+  /** Creates account + tenant + project + role + provider + agent + conversation. Returns conversationId. */
   private def setupConversation(): UUID =
     val accountId = UUID.randomUUID()
     val suffix = UUID.randomUUID().toString.take(8)
@@ -19,8 +22,11 @@ class ConversationMessageRepositorySpec extends PostgresSpec:
       TestDataFactory.createAccount(accountId)
       val (tenant, _) = TestDataFactory.createTenantWithOwner(accountId, s"Msg Test Org $suffix")
       val project = TestDataFactory.createProject(tenant.id, accountId, s"Msg Proj $suffix")
-      val role = agentRoleRepo.insert(project.id, s"test-role-$suffix", s"TestBot$suffix", None, accountId)
-      val conv = conversationRepo.findOrCreate(project.id, role.id, accountId)
+      val role = agentRoleRepo.insert(project.id, s"test-role-$suffix", None, accountId)
+      val cred = aiCredentialRepo.insert(project.id, "test-cred", "ollama", "http://localhost:11434", None, accountId)
+      val provider = aiProviderRepo.insert(project.id, "test-provider", cred.id, None, accountId)
+      val agent = agentRepo.insert(project.id, role.id, provider.id, s"TestBot$suffix", accountId)
+      val conv = conversationRepo.findOrCreate(project.id, agent.id, accountId)
       conv.id
     }
 

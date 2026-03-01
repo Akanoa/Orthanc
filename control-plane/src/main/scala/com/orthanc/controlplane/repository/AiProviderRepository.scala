@@ -1,6 +1,6 @@
 package com.orthanc.controlplane.repository
 
-import com.orthanc.controlplane.model.{AiCredentialEntity, AiProviderEntity, AiProviderWithCredential, RoleProviderSummary}
+import com.orthanc.controlplane.model.{AiCredentialEntity, AiProviderEntity, AiProviderWithCredential}
 import scalikejdbc.*
 
 import java.time.Instant
@@ -112,58 +112,28 @@ class AiProviderRepository:
       .update
       .apply()
 
-  /** Find all providers linked to a role (for provider selector dropdown). */
-  def findAllByRoleId(projectId: UUID, roleId: UUID)(implicit session: DBSession): List[RoleProviderSummary] =
-    sql"""SELECT p.id, p.label, c.provider_type, p.default_model
+  /** Find a provider by ID with full credential data including encrypted API key. */
+  def findByIdWithKey(providerId: UUID)(implicit session: DBSession): Option[AiProviderWithCredentialAndKey] =
+    sql"""SELECT p.id, p.project_id, p.label, p.credential_id, p.default_model,
+                 p.updated_by, p.created_at, p.updated_at,
+                 c.id AS cred_id, c.project_id AS cred_project_id, c.label AS credential_label,
+                 c.provider_type, c.endpoint_url, c.encrypted_api_key,
+                 c.updated_by AS cred_updated_by, c.created_at AS cred_created_at, c.updated_at AS cred_updated_at
           FROM project_ai_providers p
-          JOIN project_ai_provider_roles pr ON pr.provider_id = p.id
           JOIN project_ai_credentials c ON p.credential_id = c.id
-          WHERE pr.role_id = ${roleId.toString}::uuid
-            AND p.project_id = ${projectId.toString}::uuid
-          ORDER BY p.created_at"""
-      .map(rs => RoleProviderSummary(
-        id = UUID.fromString(rs.string("id")),
-        label = rs.string("label"),
-        provider_type = rs.string("provider_type"),
-        default_model = rs.stringOpt("default_model").getOrElse("")
-      ))
+          WHERE p.id = ${providerId.toString}::uuid"""
+      .map(toProviderWithCredentialAndKey)
+      .single
+      .apply()
+
+  /** Find agent persona names that reference this provider (for deletion error messages). */
+  def findAgentLabelsByProviderId(providerId: UUID)(implicit session: DBSession): List[String] =
+    sql"""SELECT a.persona_name
+          FROM project_agents a
+          WHERE a.provider_id = ${providerId.toString}::uuid
+          ORDER BY a.persona_name"""
+      .map(rs => rs.string("persona_name"))
       .list
-      .apply()
-
-  /** Find a specific provider linked to a role by provider ID, with full credential data. */
-  def findByRoleIdAndProviderId(projectId: UUID, roleId: UUID, providerId: UUID)(implicit session: DBSession): Option[AiProviderWithCredentialAndKey] =
-    sql"""SELECT p.id, p.project_id, p.label, p.credential_id, p.default_model,
-                 p.updated_by, p.created_at, p.updated_at,
-                 c.id AS cred_id, c.project_id AS cred_project_id, c.label AS credential_label,
-                 c.provider_type, c.endpoint_url, c.encrypted_api_key,
-                 c.updated_by AS cred_updated_by, c.created_at AS cred_created_at, c.updated_at AS cred_updated_at
-          FROM project_ai_providers p
-          JOIN project_ai_provider_roles pr ON pr.provider_id = p.id
-          JOIN project_ai_credentials c ON p.credential_id = c.id
-          WHERE pr.role_id = ${roleId.toString}::uuid
-            AND p.id = ${providerId.toString}::uuid
-            AND p.project_id = ${projectId.toString}::uuid
-          LIMIT 1"""
-      .map(toProviderWithCredentialAndKey)
-      .single
-      .apply()
-
-  /** Find the first provider linked to a role, with full credential data including encrypted API key. */
-  def findByRoleId(projectId: UUID, roleId: UUID)(implicit session: DBSession): Option[AiProviderWithCredentialAndKey] =
-    sql"""SELECT p.id, p.project_id, p.label, p.credential_id, p.default_model,
-                 p.updated_by, p.created_at, p.updated_at,
-                 c.id AS cred_id, c.project_id AS cred_project_id, c.label AS credential_label,
-                 c.provider_type, c.endpoint_url, c.encrypted_api_key,
-                 c.updated_by AS cred_updated_by, c.created_at AS cred_created_at, c.updated_at AS cred_updated_at
-          FROM project_ai_providers p
-          JOIN project_ai_provider_roles pr ON pr.provider_id = p.id
-          JOIN project_ai_credentials c ON p.credential_id = c.id
-          WHERE pr.role_id = ${roleId.toString}::uuid
-            AND p.project_id = ${projectId.toString}::uuid
-          ORDER BY p.created_at
-          LIMIT 1"""
-      .map(toProviderWithCredentialAndKey)
-      .single
       .apply()
 
   private def toProviderWithCredentialAndKey(rs: WrappedResultSet): AiProviderWithCredentialAndKey =

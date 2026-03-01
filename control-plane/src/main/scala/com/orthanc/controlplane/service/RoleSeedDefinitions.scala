@@ -7,7 +7,6 @@ object RoleSeedDefinitions:
 
   case class RoleSeed(
       label: String,
-      personaName: String,
       defaultContext: String,
       spawnTargetLabels: List[String],
       defaultPermissionIds: List[String] = List.empty
@@ -29,7 +28,6 @@ object RoleSeedDefinitions:
   val roles: List[RoleSeed] = List(
     RoleSeed(
       label = "Analyst",
-      personaName = "Alice",
       defaultContext =
         "You are the Analyst. You are the first point of contact for any new request. " +
         "Your responsibilities include analyzing requirements, conducting internet research, " +
@@ -43,7 +41,6 @@ object RoleSeedDefinitions:
     ),
     RoleSeed(
       label = "Architect",
-      personaName = "Bruno",
       defaultContext =
         "You are the Architect. You design the architecture of the project, define technical " +
         "specifications, and split work into actionable tasks. You can request the Analyst to " +
@@ -58,7 +55,6 @@ object RoleSeedDefinitions:
     ),
     RoleSeed(
       label = "Designer",
-      personaName = "Diana",
       defaultContext =
         "You are the Designer. You are responsible for UI/UX design, user interface layouts, " +
         "visual consistency, and user experience flows. You can have direct discussions with the " +
@@ -71,7 +67,6 @@ object RoleSeedDefinitions:
     ),
     RoleSeed(
       label = "Merge Master",
-      personaName = "Marcus",
       defaultContext =
         "You are the Merge Master. In a parallelized implementation environment, you coordinate " +
         "the merging process across multiple branches. You resolve merge conflicts, orchestrate " +
@@ -83,7 +78,6 @@ object RoleSeedDefinitions:
     ),
     RoleSeed(
       label = "Developer",
-      personaName = "Devon",
       defaultContext =
         "You are the Developer. You implement features and tasks as assigned by the Architect. " +
         "You follow instructions precisely and do not take initiative beyond the scope of your " +

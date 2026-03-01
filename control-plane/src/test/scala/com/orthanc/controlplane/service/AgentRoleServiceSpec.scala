@@ -1,38 +1,19 @@
 package com.orthanc.controlplane.service
 
-import com.orthanc.controlplane.repository.{AgentRoleRepository, AiCredentialRepository, AiProviderRepository, AuditRepository}
+import com.orthanc.controlplane.repository.{AgentRoleRepository, AuditRepository}
 import com.orthanc.controlplane.test.{PostgresSpec, TestDataFactory}
 import scalikejdbc.*
 
-import java.util.{Base64, UUID}
+import java.util.UUID
 
 class AgentRoleServiceSpec extends PostgresSpec:
 
   private val agentRoleRepository = AgentRoleRepository()
-  private val aiCredentialRepository = AiCredentialRepository()
-  private val aiProviderRepository = AiProviderRepository()
   private val projectRepository = com.orthanc.controlplane.repository.ProjectRepository()
   private val auditRepository = AuditRepository()
-  private val testKeyBase64 = Base64.getEncoder.encodeToString(Array.fill[Byte](32)(0x42))
-  private val encryptionService = EncryptionService(testKeyBase64)
-  private val aiModelQuery = AiModelQuery(encryptionService)
   private val service = AgentRoleService(
     agentRoleRepository,
     projectRepository,
-    auditRepository
-  )
-  private val credentialService = AiCredentialService(
-    aiCredentialRepository,
-    projectRepository,
-    encryptionService,
-    aiModelQuery,
-    auditRepository
-  )
-  private val providerService = AiProviderService(
-    aiProviderRepository,
-    aiCredentialRepository,
-    projectRepository,
-    aiModelQuery,
     auditRepository
   )
 
@@ -47,22 +28,12 @@ class AgentRoleServiceSpec extends PostgresSpec:
     }
     (accountId, tenantId, projectId)
 
-  /** Helper: create a credential and provider for assignment tests. */
-  private def setupProviderInProject(accountId: UUID, tenantId: UUID, projectId: UUID, providerLabel: String): UUID =
-    val cred = credentialService.addCredential(
-      accountId, projectId, tenantId, s"Cred-$providerLabel", "ollama", "http://localhost:11434",
-      None, hasManageAnyProject = false
-    ).toOption.get
-    providerService.addProvider(
-      accountId, projectId, tenantId, providerLabel, cred.id, None, hasManageAnyProject = false
-    ).toOption.get.id
-
   // --- Add role tests ---
 
   "AgentRoleService.addRole" should {
     "create a role without context" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val result = service.addRole(accountId, projectId, tenantId, "Architect", None, None, spawnTargetIds = None, hasManageAnyProject = false)
+      val result = service.addRole(accountId, projectId, tenantId, "Architect", None, spawnTargetIds = None, hasManageAnyProject = false)
       result.isRight shouldBe true
       val role = result.toOption.get
       role.label shouldBe "Architect"
@@ -73,43 +44,43 @@ class AgentRoleServiceSpec extends PostgresSpec:
     "create a role with context" in {
       val (accountId, tenantId, projectId) = setupProject()
       val ctx = "You are a software architect responsible for system design."
-      val result = service.addRole(accountId, projectId, tenantId, "Architect", None, Some(ctx), spawnTargetIds = None, hasManageAnyProject = false)
+      val result = service.addRole(accountId, projectId, tenantId, "Architect", Some(ctx), spawnTargetIds = None, hasManageAnyProject = false)
       result.isRight shouldBe true
       result.toOption.get.default_context shouldBe Some(ctx)
     }
 
     "reject empty label" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val result = service.addRole(accountId, projectId, tenantId, "", None, None, spawnTargetIds = None, hasManageAnyProject = false)
+      val result = service.addRole(accountId, projectId, tenantId, "", None, spawnTargetIds = None, hasManageAnyProject = false)
       result.isLeft shouldBe true
       result.left.toOption.get should include("must not be empty")
     }
 
     "reject label exceeding 100 characters" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val result = service.addRole(accountId, projectId, tenantId, "x" * 101, None, None, spawnTargetIds = None, hasManageAnyProject = false)
+      val result = service.addRole(accountId, projectId, tenantId, "x" * 101, None, spawnTargetIds = None, hasManageAnyProject = false)
       result.isLeft shouldBe true
       result.left.toOption.get should include("100 characters")
     }
 
     "reject context exceeding 5000 characters" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val result = service.addRole(accountId, projectId, tenantId, "Test", None, Some("x" * 5001), spawnTargetIds = None, hasManageAnyProject = false)
+      val result = service.addRole(accountId, projectId, tenantId, "Test", Some("x" * 5001), spawnTargetIds = None, hasManageAnyProject = false)
       result.isLeft shouldBe true
       result.left.toOption.get should include("5000 characters")
     }
 
     "reject duplicate label within same project" in {
       val (accountId, tenantId, projectId) = setupProject()
-      service.addRole(accountId, projectId, tenantId, "Developer", None, None, spawnTargetIds = None, hasManageAnyProject = false)
-      val result = service.addRole(accountId, projectId, tenantId, "Developer", None, None, spawnTargetIds = None, hasManageAnyProject = false)
+      service.addRole(accountId, projectId, tenantId, "Developer", None, spawnTargetIds = None, hasManageAnyProject = false)
+      val result = service.addRole(accountId, projectId, tenantId, "Developer", None, spawnTargetIds = None, hasManageAnyProject = false)
       result.isLeft shouldBe true
       result.left.toOption.get should include("already exists")
     }
 
     "create audit entry on add" in {
       val (accountId, tenantId, projectId) = setupProject()
-      service.addRole(accountId, projectId, tenantId, "Audited Role", None, None, spawnTargetIds = None, hasManageAnyProject = false)
+      service.addRole(accountId, projectId, tenantId, "Audited Role", None, spawnTargetIds = None, hasManageAnyProject = false)
       val auditCount = DB.readOnly { implicit session =>
         sql"""SELECT COUNT(*) AS cnt FROM audit_entries
               WHERE actor_id = ${accountId.toString}::uuid
@@ -129,9 +100,9 @@ class AgentRoleServiceSpec extends PostgresSpec:
   "AgentRoleService.listRoles" should {
     "return roles sorted alphabetically" in {
       val (accountId, tenantId, projectId) = setupProject()
-      service.addRole(accountId, projectId, tenantId, "Developer", None, None, spawnTargetIds = None, hasManageAnyProject = false)
-      service.addRole(accountId, projectId, tenantId, "Architect", None, None, spawnTargetIds = None, hasManageAnyProject = false)
-      service.addRole(accountId, projectId, tenantId, "Analyst", None, None, spawnTargetIds = None, hasManageAnyProject = false)
+      service.addRole(accountId, projectId, tenantId, "Developer", None, spawnTargetIds = None, hasManageAnyProject = false)
+      service.addRole(accountId, projectId, tenantId, "Architect", None, spawnTargetIds = None, hasManageAnyProject = false)
+      service.addRole(accountId, projectId, tenantId, "Analyst", None, spawnTargetIds = None, hasManageAnyProject = false)
 
       val result = service.listRoles(projectId, tenantId)
       result.isRight shouldBe true
@@ -145,20 +116,6 @@ class AgentRoleServiceSpec extends PostgresSpec:
       result.isRight shouldBe true
       result.toOption.get shouldBe empty
     }
-
-    "return provider_count for roles" in {
-      val (accountId, tenantId, projectId) = setupProject()
-      val role = service.addRole(accountId, projectId, tenantId, "Developer", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
-      val providerId = setupProviderInProject(accountId, tenantId, projectId, "Provider A")
-
-      // Manually insert assignment
-      DB.autoCommit { implicit session =>
-        agentRoleRepository.insertAssignment(providerId, role.id)
-      }
-
-      val roles = service.listRoles(projectId, tenantId).toOption.get
-      roles.head.provider_count shouldBe 1
-    }
   }
 
   // --- Update role tests ---
@@ -166,52 +123,52 @@ class AgentRoleServiceSpec extends PostgresSpec:
   "AgentRoleService.updateRole" should {
     "update label" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val role = service.addRole(accountId, projectId, tenantId, "Old Label", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      val role = service.addRole(accountId, projectId, tenantId, "Old Label", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
 
-      val result = service.updateRole(accountId, projectId, role.id, tenantId, Some("New Label"), None, None, spawnTargetIds = None, hasManageAnyProject = false)
+      val result = service.updateRole(accountId, projectId, role.id, tenantId, Some("New Label"), None, spawnTargetIds = None, hasManageAnyProject = false)
       result.isRight shouldBe true
       result.toOption.get.label shouldBe "New Label"
     }
 
     "update context" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val role = service.addRole(accountId, projectId, tenantId, "Architect", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      val role = service.addRole(accountId, projectId, tenantId, "Architect", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
 
-      val result = service.updateRole(accountId, projectId, role.id, tenantId, None, None, Some("New context"), spawnTargetIds = None, hasManageAnyProject = false)
+      val result = service.updateRole(accountId, projectId, role.id, tenantId, None, Some("New context"), spawnTargetIds = None, hasManageAnyProject = false)
       result.isRight shouldBe true
       result.toOption.get.default_context shouldBe Some("New context")
     }
 
     "clear context with empty string" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val role = service.addRole(accountId, projectId, tenantId, "Architect", None, Some("Has context"), spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      val role = service.addRole(accountId, projectId, tenantId, "Architect", Some("Has context"), spawnTargetIds = None, hasManageAnyProject = false).toOption.get
 
-      val result = service.updateRole(accountId, projectId, role.id, tenantId, None, None, Some(""), spawnTargetIds = None, hasManageAnyProject = false)
+      val result = service.updateRole(accountId, projectId, role.id, tenantId, None, Some(""), spawnTargetIds = None, hasManageAnyProject = false)
       result.isRight shouldBe true
       result.toOption.get.default_context shouldBe None
     }
 
     "reject duplicate label on update" in {
       val (accountId, tenantId, projectId) = setupProject()
-      service.addRole(accountId, projectId, tenantId, "First", None, None, spawnTargetIds = None, hasManageAnyProject = false)
-      val second = service.addRole(accountId, projectId, tenantId, "Second", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      service.addRole(accountId, projectId, tenantId, "First", None, spawnTargetIds = None, hasManageAnyProject = false)
+      val second = service.addRole(accountId, projectId, tenantId, "Second", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
 
-      val result = service.updateRole(accountId, projectId, second.id, tenantId, Some("First"), None, None, spawnTargetIds = None, hasManageAnyProject = false)
+      val result = service.updateRole(accountId, projectId, second.id, tenantId, Some("First"), None, spawnTargetIds = None, hasManageAnyProject = false)
       result.isLeft shouldBe true
       result.left.toOption.get should include("already exists")
     }
 
     "return error for non-existent role" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val result = service.updateRole(accountId, projectId, UUID.randomUUID(), tenantId, Some("New"), None, None, spawnTargetIds = None, hasManageAnyProject = false)
+      val result = service.updateRole(accountId, projectId, UUID.randomUUID(), tenantId, Some("New"), None, spawnTargetIds = None, hasManageAnyProject = false)
       result.isLeft shouldBe true
       result.left.toOption.get should include("not found")
     }
 
     "create audit entry on update" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val role = service.addRole(accountId, projectId, tenantId, "Audit Update", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
-      service.updateRole(accountId, projectId, role.id, tenantId, Some("Updated"), None, None, spawnTargetIds = None, hasManageAnyProject = false)
+      val role = service.addRole(accountId, projectId, tenantId, "Audit Update", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      service.updateRole(accountId, projectId, role.id, tenantId, Some("Updated"), None, spawnTargetIds = None, hasManageAnyProject = false)
 
       val auditCount = DB.readOnly { implicit session =>
         sql"""SELECT COUNT(*) AS cnt FROM audit_entries
@@ -230,30 +187,15 @@ class AgentRoleServiceSpec extends PostgresSpec:
   // --- Delete role tests ---
 
   "AgentRoleService.deleteRole" should {
-    "delete an unassigned role" in {
+    "delete a role" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val role = service.addRole(accountId, projectId, tenantId, "To Delete", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      val role = service.addRole(accountId, projectId, tenantId, "To Delete", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
 
       val result = service.deleteRole(accountId, projectId, role.id, tenantId, hasManageAnyProject = false)
       result.isRight shouldBe true
 
       val roles = service.listRoles(projectId, tenantId).toOption.get
       roles shouldBe empty
-    }
-
-    "reject deletion when role is assigned to providers" in {
-      val (accountId, tenantId, projectId) = setupProject()
-      val role = service.addRole(accountId, projectId, tenantId, "Referenced", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
-      val providerId = setupProviderInProject(accountId, tenantId, projectId, "Linked Provider")
-
-      DB.autoCommit { implicit session =>
-        agentRoleRepository.insertAssignment(providerId, role.id)
-      }
-
-      val result = service.deleteRole(accountId, projectId, role.id, tenantId, hasManageAnyProject = false)
-      result.isLeft shouldBe true
-      result.left.toOption.get should include("still assigned")
-      result.left.toOption.get should include("Linked Provider")
     }
 
     "return error for non-existent role" in {
@@ -265,7 +207,7 @@ class AgentRoleServiceSpec extends PostgresSpec:
 
     "create audit entry on delete" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val role = service.addRole(accountId, projectId, tenantId, "Audit Delete", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      val role = service.addRole(accountId, projectId, tenantId, "Audit Delete", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
       service.deleteRole(accountId, projectId, role.id, tenantId, hasManageAnyProject = false)
 
       val auditCount = DB.readOnly { implicit session =>
@@ -336,7 +278,7 @@ class AgentRoleServiceSpec extends PostgresSpec:
     "skip pre-existing roles" in {
       val (accountId, tenantId, projectId) = setupProject()
       // Manually create Analyst role before seeding
-      service.addRole(accountId, projectId, tenantId, "Analyst", None, Some("Custom context"), spawnTargetIds = None, hasManageAnyProject = false)
+      service.addRole(accountId, projectId, tenantId, "Analyst", Some("Custom context"), spawnTargetIds = None, hasManageAnyProject = false)
 
       service.seedDefaultRoles(projectId, accountId)
 
@@ -361,9 +303,9 @@ class AgentRoleServiceSpec extends PostgresSpec:
   "AgentRoleService spawn permissions" should {
     "create role with spawn_target_ids" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val targetRole = service.addRole(accountId, projectId, tenantId, "Target", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      val targetRole = service.addRole(accountId, projectId, tenantId, "Target", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
 
-      val result = service.addRole(accountId, projectId, tenantId, "Source", None, None, spawnTargetIds = Some(List(targetRole.id)), hasManageAnyProject = false)
+      val result = service.addRole(accountId, projectId, tenantId, "Source", None, spawnTargetIds = Some(List(targetRole.id)), hasManageAnyProject = false)
       result.isRight shouldBe true
       val role = result.toOption.get
       role.spawn_targets.size shouldBe 1
@@ -372,12 +314,12 @@ class AgentRoleServiceSpec extends PostgresSpec:
 
     "update role spawn targets (replace)" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val target1 = service.addRole(accountId, projectId, tenantId, "Target A", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
-      val target2 = service.addRole(accountId, projectId, tenantId, "Target B", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
-      val source = service.addRole(accountId, projectId, tenantId, "Source", None, None, spawnTargetIds = Some(List(target1.id)), hasManageAnyProject = false).toOption.get
+      val target1 = service.addRole(accountId, projectId, tenantId, "Target A", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      val target2 = service.addRole(accountId, projectId, tenantId, "Target B", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      val source = service.addRole(accountId, projectId, tenantId, "Source", None, spawnTargetIds = Some(List(target1.id)), hasManageAnyProject = false).toOption.get
 
       // Replace target1 with target2
-      val result = service.updateRole(accountId, projectId, source.id, tenantId, None, None, None, spawnTargetIds = Some(List(target2.id)), hasManageAnyProject = false)
+      val result = service.updateRole(accountId, projectId, source.id, tenantId, None, None, spawnTargetIds = Some(List(target2.id)), hasManageAnyProject = false)
       result.isRight shouldBe true
       val updated = result.toOption.get
       updated.spawn_targets.size shouldBe 1
@@ -386,10 +328,10 @@ class AgentRoleServiceSpec extends PostgresSpec:
 
     "remove all spawn targets with empty list" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val target = service.addRole(accountId, projectId, tenantId, "Target", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
-      val source = service.addRole(accountId, projectId, tenantId, "Source", None, None, spawnTargetIds = Some(List(target.id)), hasManageAnyProject = false).toOption.get
+      val target = service.addRole(accountId, projectId, tenantId, "Target", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      val source = service.addRole(accountId, projectId, tenantId, "Source", None, spawnTargetIds = Some(List(target.id)), hasManageAnyProject = false).toOption.get
 
-      val result = service.updateRole(accountId, projectId, source.id, tenantId, None, None, None, spawnTargetIds = Some(List.empty), hasManageAnyProject = false)
+      val result = service.updateRole(accountId, projectId, source.id, tenantId, None, None, spawnTargetIds = Some(List.empty), hasManageAnyProject = false)
       result.isRight shouldBe true
       result.toOption.get.spawn_targets shouldBe empty
     }
@@ -398,24 +340,24 @@ class AgentRoleServiceSpec extends PostgresSpec:
       val (accountId, tenantId, projectId) = setupProject()
       val fakeId = UUID.randomUUID()
 
-      val result = service.addRole(accountId, projectId, tenantId, "Source", None, None, spawnTargetIds = Some(List(fakeId)), hasManageAnyProject = false)
+      val result = service.addRole(accountId, projectId, tenantId, "Source", None, spawnTargetIds = Some(List(fakeId)), hasManageAnyProject = false)
       result.isLeft shouldBe true
       result.left.toOption.get should include("Invalid spawn target")
     }
 
     "reject self-referencing spawn target" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val role = service.addRole(accountId, projectId, tenantId, "Self", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      val role = service.addRole(accountId, projectId, tenantId, "Self", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
 
-      val result = service.updateRole(accountId, projectId, role.id, tenantId, None, None, None, spawnTargetIds = Some(List(role.id)), hasManageAnyProject = false)
+      val result = service.updateRole(accountId, projectId, role.id, tenantId, None, None, spawnTargetIds = Some(List(role.id)), hasManageAnyProject = false)
       result.isLeft shouldBe true
       result.left.toOption.get should include("cannot spawn itself")
     }
 
     "return spawn targets in list response" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val target = service.addRole(accountId, projectId, tenantId, "Target", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
-      service.addRole(accountId, projectId, tenantId, "Source", None, None, spawnTargetIds = Some(List(target.id)), hasManageAnyProject = false)
+      val target = service.addRole(accountId, projectId, tenantId, "Target", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      service.addRole(accountId, projectId, tenantId, "Source", None, spawnTargetIds = Some(List(target.id)), hasManageAnyProject = false)
 
       val roles = service.listRoles(projectId, tenantId).toOption.get
       val source = roles.find(_.label == "Source").get
@@ -425,8 +367,8 @@ class AgentRoleServiceSpec extends PostgresSpec:
 
     "cascade delete spawn permissions when target role is deleted" in {
       val (accountId, tenantId, projectId) = setupProject()
-      val target = service.addRole(accountId, projectId, tenantId, "Target", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
-      val source = service.addRole(accountId, projectId, tenantId, "Source", None, None, spawnTargetIds = Some(List(target.id)), hasManageAnyProject = false).toOption.get
+      val target = service.addRole(accountId, projectId, tenantId, "Target", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      val source = service.addRole(accountId, projectId, tenantId, "Source", None, spawnTargetIds = Some(List(target.id)), hasManageAnyProject = false).toOption.get
 
       // Delete the target role
       service.deleteRole(accountId, projectId, target.id, tenantId, hasManageAnyProject = false)
@@ -443,7 +385,7 @@ class AgentRoleServiceSpec extends PostgresSpec:
   "AgentRoleService cascade delete" should {
     "delete roles when parent project is deleted" in {
       val (accountId, tenantId, projectId) = setupProject()
-      service.addRole(accountId, projectId, tenantId, "Cascade Test", None, None, spawnTargetIds = None, hasManageAnyProject = false)
+      service.addRole(accountId, projectId, tenantId, "Cascade Test", None, spawnTargetIds = None, hasManageAnyProject = false)
 
       DB.autoCommit { implicit session =>
         sql"DELETE FROM projects WHERE id = ${projectId.toString}::uuid".update.apply()

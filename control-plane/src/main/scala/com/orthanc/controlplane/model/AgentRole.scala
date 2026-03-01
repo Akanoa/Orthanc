@@ -7,24 +7,22 @@ import sttp.tapir.Schema
 import java.time.Instant
 import java.util.UUID
 
-/** Domain model for a project agent role. */
+/** Domain model for a project agent role (template). */
 final case class AgentRoleEntity(
     id: UUID,
     projectId: UUID,
     label: String,
-    personaName: String,
     defaultContext: Option[String],
     updatedBy: UUID,
     createdAt: Instant,
     updatedAt: Instant
 )
 
-/** API response model for a role (includes provider usage count, spawn targets, and permissions). */
+/** API response model for a role (includes spawn targets and permissions). */
 final case class AgentRoleResponse(
     id: UUID,
     project_id: UUID,
     label: String,
-    persona_name: String,
     default_context: Option[String],
     provider_count: Int,
     spawn_targets: List[AgentRoleSummary] = List.empty,
@@ -52,7 +50,6 @@ object AgentRoleSummary:
 /** Add-role request. */
 final case class AddAgentRoleRequest(
     label: String,
-    persona_name: Option[String] = None,
     default_context: Option[String] = None,
     spawn_target_ids: Option[List[UUID]] = None,
     permission_ids: Option[List[String]] = None
@@ -66,7 +63,6 @@ object AddAgentRoleRequest:
 /** Update-role request (all fields optional). */
 final case class UpdateAgentRoleRequest(
     label: Option[String] = None,
-    persona_name: Option[String] = None,
     default_context: Option[String] = None,
     spawn_target_ids: Option[List[UUID]] = None,
     permission_ids: Option[List[String]] = None
@@ -76,19 +72,6 @@ object UpdateAgentRoleRequest:
   given Encoder[UpdateAgentRoleRequest] = deriveEncoder
   given Decoder[UpdateAgentRoleRequest] = deriveDecoder
   given Schema[UpdateAgentRoleRequest] = Schema.derived
-
-/** Summary of a provider linked to a role (for provider selector dropdown). */
-final case class RoleProviderSummary(
-    id: UUID,
-    label: String,
-    provider_type: String,
-    default_model: String
-)
-
-object RoleProviderSummary:
-  given Encoder[RoleProviderSummary] = deriveEncoder
-  given Decoder[RoleProviderSummary] = deriveDecoder
-  given Schema[RoleProviderSummary] = Schema.derived
 
 /** API response model for a platform permission (from the global catalog). */
 final case class PlatformPermissionResponse(

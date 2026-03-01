@@ -6,12 +6,10 @@ import com.orthanc.controlplane.model.{
   AgentRoleResponse,
   ErrorResponse,
   Permission,
-  RoleProviderSummary,
   TenantRole,
   UpdateAgentRoleRequest
 }
 import com.orthanc.controlplane.service.{AgentRoleService, ProjectService}
-import com.orthanc.controlplane.repository.AiProviderRepository
 import com.typesafe.scalalogging.LazyLogging
 import org.apache.pekko.http.scaladsl.server.Route
 import sttp.model.StatusCode
@@ -25,7 +23,6 @@ import scala.concurrent.{ExecutionContext, Future}
 class AgentRoleEndpoints(
     agentRoleService: AgentRoleService,
     projectService: ProjectService,
-    aiProviderRepository: AiProviderRepository,
     sessionManager: SessionManager,
     authorizationService: AuthorizationService
 )(using ec: ExecutionContext)
@@ -37,6 +34,7 @@ class AgentRoleEndpoints(
     if msg.contains("already exists") then ErrorResponse(409, "Conflict", msg)
     else if msg.contains("already used by role") then ErrorResponse(409, "Conflict", msg)
     else if msg.contains("still assigned") then ErrorResponse(409, "Conflict", msg)
+    else if msg.contains("dependent agents") then ErrorResponse(409, "Conflict", msg)
     else if msg.contains("must be") || msg.contains("must not") || msg.contains("cannot spawn") || msg.contains("Invalid spawn target") || msg.contains("Invalid permission IDs") then ErrorResponse(400, "Bad Request", msg)
     else ErrorResponse(404, "Not Found", msg)
 
@@ -76,7 +74,7 @@ class AgentRoleEndpoints(
               result <- agentRoleService
                 .addRole(
                   ctx.accountId, projectId, project.tenantId,
-                  req.label, req.persona_name, req.default_context, req.spawn_target_ids, req.permission_ids, hasManageAny
+                  req.label, req.default_context, req.spawn_target_ids, req.permission_ids, hasManageAny
                 )
                 .left
                 .map(mapServiceError)
@@ -160,48 +158,11 @@ class AgentRoleEndpoints(
               result <- agentRoleService
                 .updateRole(
                   ctx.accountId, projectId, roleId, project.tenantId,
-                  req.label, req.persona_name, req.default_context, req.spawn_target_ids, req.permission_ids, hasManageAny
+                  req.label, req.default_context, req.spawn_target_ids, req.permission_ids, hasManageAny
                 )
                 .left
                 .map(mapServiceError)
             yield result
-          }
-      )
-    )
-
-  // --- GET /api/v1/projects/{project_id}/agent-roles/{role_id}/providers ---
-
-  val listRoleProvidersEndpoint =
-    base.get
-      .in("api" / "v1" / "projects")
-      .in(path[UUID]("project_id") / "agent-roles" / path[UUID]("role_id") / "providers")
-      .out(jsonBody[List[RoleProviderSummary]])
-      .summary("List providers linked to a role")
-      .description(
-        "Returns all AI providers linked to the specified role, " +
-        "for the provider selector dropdown in the chat view."
-      )
-      .tag("Agent Roles")
-
-  val listRoleProvidersRoute: Route =
-    PekkoHttpServerInterpreter().toRoute(
-      listRoleProvidersEndpoint.serverLogic(ctx =>
-        (projectId, roleId) =>
-          Future {
-            for
-              project <- projectService
-                .getProjectForAuth(projectId)
-                .left
-                .map(_ => ErrorResponse(404, "Not Found", "Project not found"))
-              _ <- authorizationService
-                .requireMembership(ctx.accountId, project.tenantId)
-                .left
-                .map(_ => ErrorResponse(404, "Not Found", "Resource not found"))
-            yield
-              import scalikejdbc.*
-              DB.readOnly { implicit session =>
-                aiProviderRepository.findAllByRoleId(projectId, roleId)
-              }
           }
       )
     )
@@ -212,18 +173,19 @@ class AgentRoleEndpoints(
     base.delete
       .in("api" / "v1" / "projects")
       .in(path[UUID]("project_id") / "agent-roles" / path[UUID]("role_id"))
+      .in(query[Option[Boolean]]("confirm"))
       .out(statusCode(StatusCode.NoContent))
       .summary("Delete an agent role")
       .description(
-        "Deletes the role. Fails with 409 if the role is still assigned to any " +
-        "provider — returns the list of dependent providers."
+        "Deletes the role. Returns 409 if the role has dependent agents — " +
+        "pass ?confirm=true to force deletion (cascades to agents and conversations)."
       )
       .tag("Agent Roles")
 
   val deleteRoleRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
       deleteRoleEndpoint.serverLogic(ctx =>
-        (projectId, roleId) =>
+        (projectId, roleId, confirm) =>
           Future {
             for
               project <- projectService
@@ -240,7 +202,8 @@ class AgentRoleEndpoints(
               )
               _ <- agentRoleService
                 .deleteRole(
-                  ctx.accountId, projectId, roleId, project.tenantId, hasManageAny
+                  ctx.accountId, projectId, roleId, project.tenantId, hasManageAny,
+                  confirm = confirm.getOrElse(false)
                 )
                 .left
                 .map(mapServiceError)
@@ -253,7 +216,6 @@ class AgentRoleEndpoints(
     addRoleEndpoint.endpoint,
     listRolesEndpoint.endpoint,
     updateRoleEndpoint.endpoint,
-    listRoleProvidersEndpoint.endpoint,
     deleteRoleEndpoint.endpoint
   )
 
@@ -261,6 +223,5 @@ class AgentRoleEndpoints(
     addRoleRoute,
     listRolesRoute,
     updateRoleRoute,
-    listRoleProvidersRoute,
     deleteRoleRoute
   )
