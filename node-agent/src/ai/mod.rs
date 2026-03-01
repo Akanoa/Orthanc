@@ -4,6 +4,8 @@ pub mod gemini;
 pub mod ollama;
 pub mod openai;
 pub mod openai_compat;
+pub mod rate_limit;
+pub mod retry;
 
 use crate::capability::ToolDefinition;
 
