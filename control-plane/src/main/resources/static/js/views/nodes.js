@@ -156,6 +156,11 @@ export async function renderNodes(app, params) {
                 <input type="text" id="roleLabelInput" placeholder="e.g. Architect, Developer" maxlength="100" />
                 <div></div>
               </div>
+              <div class="repo-form-row">
+                <label class="repo-form-label" for="rolePersonaInput">Persona Name <span style="font-weight:normal;color:#888;">(optional — auto-assigned if empty)</span></label>
+                <input type="text" id="rolePersonaInput" placeholder="e.g. Alice, Bruno" maxlength="50" />
+                <div></div>
+              </div>
             </div>
             <div style="margin: 8px 0;">
               <label class="repo-form-label" for="roleContextInput">Default Context <span style="font-weight:normal;color:#888;">(optional)</span></label>
@@ -1221,7 +1226,7 @@ function renderRoleCard(r, canManage, permissionCatalog = []) {
 
   const actions = canManage
     ? `
-      <button class="small edit-role-btn" data-role-id="${r.id}" data-label="${escapeAttr(r.label)}" data-context="${escapeAttr(r.default_context || "")}" data-spawn-targets="${spawnDataAttr}" data-permissions="${permDataAttr}">Edit</button>
+      <button class="small edit-role-btn" data-role-id="${r.id}" data-label="${escapeAttr(r.label)}" data-persona-name="${escapeAttr(r.persona_name || "")}" data-context="${escapeAttr(r.default_context || "")}" data-spawn-targets="${spawnDataAttr}" data-permissions="${permDataAttr}">Edit</button>
       <button class="small danger remove-role-btn" data-role-id="${r.id}" data-label="${escapeAttr(r.label)}" data-provider-count="${r.provider_count}">Remove</button>
     `
     : "";
@@ -1231,7 +1236,7 @@ function renderRoleCard(r, canManage, permissionCatalog = []) {
       <div class="repo-card-header">
         <div class="repo-card-info">
           <div class="repo-card-label">
-            <span class="card-title">${escapeHtml(r.label)}</span>
+            <span class="card-title">${escapeHtml(r.persona_name)} (${escapeHtml(r.label)})</span>
             <span class="badge badge-viewer">${providerInfo}</span>
           </div>
           ${contextPreview}
@@ -1351,6 +1356,7 @@ function setupRoleForm(app, tenantId, projectId, roles, permissionCatalog = []) 
     errEl.textContent = "";
 
     const label = app.querySelector("#roleLabelInput").value.trim();
+    const personaName = app.querySelector("#rolePersonaInput").value.trim();
     const context = app.querySelector("#roleContextInput").value;
 
     if (!label) {
@@ -1364,12 +1370,14 @@ function setupRoleForm(app, tenantId, projectId, roles, permissionCatalog = []) 
       if (editId) {
         const data = {};
         data.label = label;
+        if (personaName) data.persona_name = personaName;
         data.default_context = context || null;
         data.spawn_target_ids = spawnIds;
         data.permission_ids = getSelectedPermissionIds(app);
         await api.updateAgentRole(projectId, editId, data);
       } else {
         const data = { label };
+        if (personaName) data.persona_name = personaName;
         if (context) data.default_context = context;
         if (spawnIds.length > 0) data.spawn_target_ids = spawnIds;
         const permIds = getSelectedPermissionIds(app);
@@ -1396,6 +1404,7 @@ function setupRoleActions(app, tenantId, projectId, roles, permissionCatalog = [
       app.querySelector("#role-form-title").textContent = "Edit Role";
       app.querySelector("#saveRoleBtn").textContent = "Update Role";
       app.querySelector("#roleLabelInput").value = btn.dataset.label;
+      app.querySelector("#rolePersonaInput").value = btn.dataset.personaName || "";
       app.querySelector("#roleContextInput").value = btn.dataset.context || "";
       // Populate spawn target checkboxes (excluding self) and pre-select current targets
       populateSpawnTargetCheckboxes(app, roles, btn.dataset.roleId);
@@ -1437,6 +1446,7 @@ function setupRoleActions(app, tenantId, projectId, roles, permissionCatalog = [
 
 function clearRoleForm(app) {
   app.querySelector("#roleLabelInput").value = "";
+  app.querySelector("#rolePersonaInput").value = "";
   app.querySelector("#roleContextInput").value = "";
   app.querySelector("#role-form-error").textContent = "";
   const spawnContainer = app.querySelector("#spawnTargetsContainer");

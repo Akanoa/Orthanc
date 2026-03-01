@@ -15,8 +15,8 @@
 
 **Purpose**: Add persona_name column to the database and define the persona name pool constant
 
-- [ ] T001 Create Flyway migration V029 adding persona_name column with backfill in `control-plane/src/main/resources/db/migration/V029__agent_role_persona_name.sql`: add nullable VARCHAR(50) column, backfill known labels (Analyst→Alice, Architect→Bruno, Designer→Diana, Merge Master→Marcus, Developer→Devon), set NOT NULL, add CHECK and UNIQUE(project_id, persona_name) constraints
-- [ ] T002 Define PersonaNames constant pool (26 names A-Z) in `control-plane/src/main/scala/com/orthanc/controlplane/service/RoleSeedDefinitions.scala`: add a `val personaNamePool: List[String]` with Alice through Zara, and a helper `def nextAvailableName(usedNames: Set[String]): Option[String]` that returns the first unused name from the pool
+- [X] T001 Create Flyway migration V029 adding persona_name column with backfill in `control-plane/src/main/resources/db/migration/V029__agent_role_persona_name.sql`: add nullable VARCHAR(50) column, backfill known labels (Analyst→Alice, Architect→Bruno, Designer→Diana, Merge Master→Marcus, Developer→Devon), set NOT NULL, add CHECK and UNIQUE(project_id, persona_name) constraints
+- [X] T002 Define PersonaNames constant pool (26 names A-Z) in `control-plane/src/main/scala/com/orthanc/controlplane/service/RoleSeedDefinitions.scala`: add a `val personaNamePool: List[String]` with Alice through Zara, and a helper `def nextAvailableName(usedNames: Set[String]): Option[String]` that returns the first unused name from the pool
 
 ---
 
@@ -26,9 +26,9 @@
 
 **CRITICAL**: No user story work can begin until this phase is complete
 
-- [ ] T003 [P] Add `persona_name: String` field to `AgentRoleEntity` case class and `persona_name: String` to `AgentRoleResponse` in `control-plane/src/main/scala/com/orthanc/controlplane/model/AgentRole.scala`; add `persona_name: Option[String]` to `AddAgentRoleRequest` and `UpdateAgentRoleRequest`
-- [ ] T004 [P] Update all SQL queries in `control-plane/src/main/scala/com/orthanc/controlplane/repository/AgentRoleRepository.scala` to include persona_name: SELECT (findByProjectId, findById, findByProjectIdAndLabel), INSERT, UPDATE; add `findByProjectIdAndPersonaName(projectId, personaName)` method for uniqueness checks
-- [ ] T005 Update `control-plane/src/main/scala/com/orthanc/controlplane/api/AgentRoleEndpoints.scala` to include persona_name in Tapir endpoint schemas for AddAgentRoleRequest, UpdateAgentRoleRequest, and AgentRoleResponse JSON codecs
+- [X] T003 [P] Add `persona_name: String` field to `AgentRoleEntity` case class and `persona_name: String` to `AgentRoleResponse` in `control-plane/src/main/scala/com/orthanc/controlplane/model/AgentRole.scala`; add `persona_name: Option[String]` to `AddAgentRoleRequest` and `UpdateAgentRoleRequest`
+- [X] T004 [P] Update all SQL queries in `control-plane/src/main/scala/com/orthanc/controlplane/repository/AgentRoleRepository.scala` to include persona_name: SELECT (findByProjectId, findById, findByProjectIdAndLabel), INSERT, UPDATE; add `findByProjectIdAndPersonaName(projectId, personaName)` method for uniqueness checks
+- [X] T005 Update `control-plane/src/main/scala/com/orthanc/controlplane/api/AgentRoleEndpoints.scala` to include persona_name in Tapir endpoint schemas for AddAgentRoleRequest, UpdateAgentRoleRequest, and AgentRoleResponse JSON codecs
 
 **Checkpoint**: Backend model layer supports persona_name. Compile check: `sbt compile`
 
@@ -42,13 +42,13 @@
 
 ### Implementation for User Story 1
 
-- [ ] T006 [US1] Update `seedDefaultRoles()` in `control-plane/src/main/scala/com/orthanc/controlplane/service/RoleSeedDefinitions.scala` to include persona_name for each seed role definition (Alice, Bruno, Diana, Marcus, Devon) and pass it through the insert call
-- [ ] T007 [US1] Update `addRole()` in `control-plane/src/main/scala/com/orthanc/controlplane/service/AgentRoleService.scala`: if persona_name provided in request, validate (non-empty, ≤50 chars, unique in project via findByProjectIdAndPersonaName); if omitted, call `nextAvailableName()` with existing project persona names; pass persona_name to repository insert
-- [ ] T008 [US1] Update `listRoles()` in `control-plane/src/main/scala/com/orthanc/controlplane/service/AgentRoleService.scala` to include persona_name in AgentRoleResponse construction (already flows from entity if T003/T004 done)
-- [ ] T009 [US1] Update `sendMessage()` in `control-plane/src/main/scala/com/orthanc/controlplane/service/ChatService.scala` to use `s"${role.personaName} (${role.label})"` as sender_name for agent messages instead of just role.label
-- [ ] T010 [US1] Update chat dropdown rendering in `control-plane/src/main/resources/static/js/views/chat.js`: change `loadAgentRoles()` to display `${r.persona_name} (${r.label})` in option text; update avatar to use first 2 letters of persona_name; update agent select change handler to use persona format
-- [ ] T011 [US1] Update `appendMessage()` in `control-plane/src/main/resources/static/js/views/chat.js`: agent messages already display `sender_name` from server — verify no hardcoded role label references remain; update the streaming message accumulation to use persona format from the role data
-- [ ] T012 [US1] Compile and run tests: `sbt compile` then `sbt test` to verify no regressions
+- [X] T006 [US1] Update `seedDefaultRoles()` in `control-plane/src/main/scala/com/orthanc/controlplane/service/RoleSeedDefinitions.scala` to include persona_name for each seed role definition (Alice, Bruno, Diana, Marcus, Devon) and pass it through the insert call
+- [X] T007 [US1] Update `addRole()` in `control-plane/src/main/scala/com/orthanc/controlplane/service/AgentRoleService.scala`: if persona_name provided in request, validate (non-empty, ≤50 chars, unique in project via findByProjectIdAndPersonaName); if omitted, call `nextAvailableName()` with existing project persona names; pass persona_name to repository insert
+- [X] T008 [US1] Update `listRoles()` in `control-plane/src/main/scala/com/orthanc/controlplane/service/AgentRoleService.scala` to include persona_name in AgentRoleResponse construction (already flows from entity if T003/T004 done)
+- [X] T009 [US1] Update `sendMessage()` in `control-plane/src/main/scala/com/orthanc/controlplane/service/ChatService.scala` to use `s"${role.personaName} (${role.label})"` as sender_name for agent messages instead of just role.label
+- [X] T010 [US1] Update chat dropdown rendering in `control-plane/src/main/resources/static/js/views/chat.js`: change `loadAgentRoles()` to display `${r.persona_name} (${r.label})` in option text; update avatar to use first 2 letters of persona_name; update agent select change handler to use persona format
+- [X] T011 [US1] Update `appendMessage()` in `control-plane/src/main/resources/static/js/views/chat.js`: agent messages already display `sender_name` from server — verify no hardcoded role label references remain; update the streaming message accumulation to use persona format from the role data
+- [X] T012 [US1] Compile and run tests: `sbt compile` then `sbt test` to verify no regressions
 
 **Checkpoint**: Chat dropdown and messages show "Firstname (Role)" format. Seeded defaults work.
 
@@ -62,15 +62,15 @@
 
 ### Implementation for User Story 2
 
-- [ ] T013 [P] [US2] Add `findAllByRoleId(projectId, roleId)` method to `control-plane/src/main/scala/com/orthanc/controlplane/repository/AiProviderRepository.scala`: query project_ai_providers JOIN project_ai_provider_roles WHERE role_id = roleId, returning List of (id, label, provider_type, default_model)
-- [ ] T014 [P] [US2] Create response case class `RoleProviderSummary(id: UUID, label: String, provider_type: String, default_model: String)` in `control-plane/src/main/scala/com/orthanc/controlplane/model/AgentRole.scala`
-- [ ] T015 [US2] Add endpoint `GET /api/v1/projects/{project_id}/agent-roles/{role_id}/providers` in `control-plane/src/main/scala/com/orthanc/controlplane/api/AgentRoleEndpoints.scala` returning List[RoleProviderSummary]; implement handler in AgentRoleService that calls the new repository method
-- [ ] T016 [US2] Add optional `provider_id` query parameter to the sendMessage endpoint in `control-plane/src/main/scala/com/orthanc/controlplane/api/ChatEndpoints.scala`; pass through to ChatService.sendMessage
-- [ ] T017 [US2] Update `sendMessage()` in `control-plane/src/main/scala/com/orthanc/controlplane/service/ChatService.scala`: when provider_id is Some, query `findByRoleId` with that specific provider instead of the default; validate provider is linked to the role (return 400 if not)
-- [ ] T018 [US2] Add `listProvidersForRole(projectId, roleId)` API function in `control-plane/src/main/resources/static/js/api.js`: `GET /api/v1/projects/${projectId}/agent-roles/${roleId}/providers`; update `sendMessage()` to accept optional `providerId` and append as query parameter
-- [ ] T019 [US2] Add provider selector dropdown to chat view in `control-plane/src/main/resources/static/js/views/chat.js`: insert secondary `<select>` below agent select; populate on role change by calling `listProvidersForRole()`; show only when provider_count >= 2; first option "Default"; store selection in localStorage key `orthanc_provider_${projectId}_${roleId}`; pass selected provider_id to sendMessage()
-- [ ] T020 [US2] Add provider indicator label in `control-plane/src/main/resources/static/js/views/chat.js`: when non-default provider selected, display small label showing provider name below agent select (FR-012)
-- [ ] T021 [US2] Compile and run tests: `sbt compile` then `sbt test`
+- [X] T013 [P] [US2] Add `findAllByRoleId(projectId, roleId)` method to `control-plane/src/main/scala/com/orthanc/controlplane/repository/AiProviderRepository.scala`: query project_ai_providers JOIN project_ai_provider_roles WHERE role_id = roleId, returning List of (id, label, provider_type, default_model)
+- [X] T014 [P] [US2] Create response case class `RoleProviderSummary(id: UUID, label: String, provider_type: String, default_model: String)` in `control-plane/src/main/scala/com/orthanc/controlplane/model/AgentRole.scala`
+- [X] T015 [US2] Add endpoint `GET /api/v1/projects/{project_id}/agent-roles/{role_id}/providers` in `control-plane/src/main/scala/com/orthanc/controlplane/api/AgentRoleEndpoints.scala` returning List[RoleProviderSummary]; implement handler in AgentRoleService that calls the new repository method
+- [X] T016 [US2] Add optional `provider_id` query parameter to the sendMessage endpoint in `control-plane/src/main/scala/com/orthanc/controlplane/api/ChatEndpoints.scala`; pass through to ChatService.sendMessage
+- [X] T017 [US2] Update `sendMessage()` in `control-plane/src/main/scala/com/orthanc/controlplane/service/ChatService.scala`: when provider_id is Some, query `findByRoleId` with that specific provider instead of the default; validate provider is linked to the role (return 400 if not)
+- [X] T018 [US2] Add `listProvidersForRole(projectId, roleId)` API function in `control-plane/src/main/resources/static/js/api.js`: `GET /api/v1/projects/${projectId}/agent-roles/${roleId}/providers`; update `sendMessage()` to accept optional `providerId` and append as query parameter
+- [X] T019 [US2] Add provider selector dropdown to chat view in `control-plane/src/main/resources/static/js/views/chat.js`: insert secondary `<select>` below agent select; populate on role change by calling `listProvidersForRole()`; show only when provider_count >= 2; first option "Default"; store selection in localStorage key `orthanc_provider_${projectId}_${roleId}`; pass selected provider_id to sendMessage()
+- [X] T020 [US2] Add provider indicator label in `control-plane/src/main/resources/static/js/views/chat.js`: when non-default provider selected, display small label showing provider name below agent select (FR-012)
+- [X] T021 [US2] Compile and run tests: `sbt compile` then `sbt test`
 
 **Checkpoint**: Provider selector appears for multi-provider roles, selection routes messages correctly, persists in localStorage
 
@@ -84,9 +84,9 @@
 
 ### Implementation for User Story 3
 
-- [ ] T022 [US3] Update `updateRole()` in `control-plane/src/main/scala/com/orthanc/controlplane/service/AgentRoleService.scala`: handle persona_name in update request — if provided, validate (non-empty, ≤50 chars, unique in project excluding current role); pass to repository update
-- [ ] T023 [US3] Update role edit form in the frontend (agent roles management view) to include a persona name input field; pre-populate with current persona_name from the role data; submit persona_name in the PUT request body
-- [ ] T024 [US3] Display validation errors for persona name conflicts (409 response) and invalid names (400 response) in the role edit form
+- [X] T022 [US3] Update `updateRole()` in `control-plane/src/main/scala/com/orthanc/controlplane/service/AgentRoleService.scala`: handle persona_name in update request — if provided, validate (non-empty, ≤50 chars, unique in project excluding current role); pass to repository update
+- [X] T023 [US3] Update role edit form in the frontend (agent roles management view) to include a persona name input field; pre-populate with current persona_name from the role data; submit persona_name in the PUT request body
+- [X] T024 [US3] Display validation errors for persona name conflicts (409 response) and invalid names (400 response) in the role edit form
 
 **Checkpoint**: Persona names editable from role management, uniqueness enforced, changes reflected in chat
 
@@ -96,9 +96,9 @@
 
 **Purpose**: Final verification and cleanup
 
-- [ ] T025 Run `cargo fmt` on any Rust files modified (if applicable)
-- [ ] T026 Run full test suite: `sbt test` for backend, verify all existing tests pass
-- [ ] T027 Manual verification against quickstart.md scenarios (5 verification scenarios)
+- [X] T025 Run `cargo fmt` on any Rust files modified (if applicable)
+- [X] T026 Run full test suite: `sbt test` for backend, verify all existing tests pass
+- [X] T027 Manual verification against quickstart.md scenarios (5 verification scenarios)
 
 ---
 

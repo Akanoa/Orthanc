@@ -1,13 +1,16 @@
 // Chat view — IRC-style messaging between user and agent
 // This IS the project page. Default agent: Analyst.
 
-import { getMessages, sendMessage, listAgentRoles, listAiCredentials, listAiProviders, listEnrolledNodes } from "/js/api.js";
+import { getMessages, sendMessage, listAgentRoles, listAiCredentials, listAiProviders, listEnrolledNodes, listProvidersForRole } from "/js/api.js";
 import { renderMarkdown } from "/js/markdown.js";
 import { navigate } from "/js/router.js";
 import { renderStartupWizard, isProjectStarted } from "/js/views/startup-wizard.js";
 
 let activeStream = null;
 let currentRole = null;
+let currentRoleName = null;
+let currentProviderId = null;
+let rolesData = [];
 let cleanupHashListener = null;
 let streamingBubble = null;
 let isStreaming = false;
@@ -60,7 +63,10 @@ export function renderChat(app, params) {
             <select class="chat-agent-select" id="agentSelect">
               <option value="" disabled selected>${roleName}</option>
             </select>
-            <div class="chat-header-role">Agent</div>
+            <select class="chat-provider-select hidden" id="providerSelect">
+              <option value="">Default</option>
+            </select>
+            <div class="chat-header-role" id="providerIndicator"></div>
           </div>
         </div>
         <div class="connection-status" id="connectionStatus">
@@ -98,6 +104,8 @@ export function renderChat(app, params) {
   const statusDot = app.querySelector("#statusDot");
   const statusLabel = app.querySelector("#statusLabel");
   const agentSelect = app.querySelector("#agentSelect");
+  const providerSelect = app.querySelector("#providerSelect");
+  const providerIndicator = app.querySelector("#providerIndicator");
   const avatarEl = app.querySelector("#chatAvatar");
 
   // --- Load available agent roles into the dropdown (also loads messages + connects SSE) ---
@@ -113,9 +121,10 @@ export function renderChat(app, params) {
   // --- Agent selector ---
   agentSelect.addEventListener("change", () => {
     currentRole = agentSelect.value;
-    const selectedOption = agentSelect.options[agentSelect.selectedIndex];
-    const name = selectedOption ? selectedOption.textContent : "Agent";
-    avatarEl.textContent = name.slice(0, 2).toUpperCase();
+    const role = rolesData.find(r => r.id === currentRole);
+    const personaName = role ? role.persona_name : "Agent";
+    currentRoleName = role ? `${role.persona_name} (${role.label})` : "Agent";
+    avatarEl.textContent = personaName.slice(0, 2).toUpperCase();
     // Reset streaming and pagination state, reconnect for the new role
     streamingBubble = null;
     isStreaming = false;
@@ -123,12 +132,29 @@ export function renderChat(app, params) {
     hasMore = false;
     isLoadingMore = false;
     oldestMessageId = null;
+    currentProviderId = null;
     inputEl.disabled = false;
     sendBtn.disabled = false;
     cleanup();
     messagesEl.innerHTML = "";
     loadMessages(messagesEl, projectId, currentRole);
     connectToStream(projectId, currentRole, messagesEl, statusDot, statusLabel);
+    loadProviders(providerSelect, providerIndicator, projectId, currentRole);
+  });
+
+  // Provider selector
+  providerSelect.addEventListener("change", () => {
+    currentProviderId = providerSelect.value || null;
+    const selectedOption = providerSelect.options[providerSelect.selectedIndex];
+    if (currentProviderId && selectedOption) {
+      providerIndicator.textContent = selectedOption.textContent;
+      providerIndicator.classList.remove("hidden");
+      localStorage.setItem(`orthanc_provider_${projectId}_${currentRole}`, currentProviderId);
+    } else {
+      providerIndicator.textContent = "";
+      providerIndicator.classList.add("hidden");
+      localStorage.removeItem(`orthanc_provider_${projectId}_${currentRole}`);
+    }
   });
 
   // --- Enable/disable send button ---
@@ -164,7 +190,7 @@ export function renderChat(app, params) {
     scrollToBottom(messagesEl);
 
     try {
-      await sendMessage(projectId, currentRole, content);
+      await sendMessage(projectId, currentRole, content, currentProviderId);
     } catch (err) {
       isProcessing = false;
       inputEl.disabled = false;
@@ -199,25 +225,75 @@ async function loadAgentRoles(selectEl, projectId, messagesEl, statusDot, status
   try {
     const roles = await listAgentRoles(projectId);
     if (roles.length === 0) return;
+    rolesData = roles;
 
-    // Build option list using role IDs as values
+    // Build option list using persona format: "Firstname (Role)"
     selectEl.innerHTML = roles
       .map(
         (r, i) =>
-          `<option value="${escapeAttr(r.id)}"${i === 0 ? " selected" : ""}>${escapeHtml(r.label)}</option>`,
+          `<option value="${escapeAttr(r.id)}"${i === 0 ? " selected" : ""}>${escapeHtml(r.persona_name)} (${escapeHtml(r.label)})</option>`,
       )
       .join("");
 
     // Set currentRole to the first role's ID and load its data
     currentRole = roles[0].id;
-    const name = roles[0].label;
+    const personaName = roles[0].persona_name;
+    currentRoleName = `${personaName} (${roles[0].label})`;
     const avatarEl = document.querySelector("#chatAvatar");
-    if (avatarEl) avatarEl.textContent = name.slice(0, 2).toUpperCase();
+    if (avatarEl) avatarEl.textContent = personaName.slice(0, 2).toUpperCase();
 
     loadMessages(messagesEl, projectId, currentRole);
     connectToStream(projectId, currentRole, messagesEl, statusDot, statusLabel);
+
+    // Load providers for the first role
+    const providerSelect = document.querySelector("#providerSelect");
+    const providerIndicator = document.querySelector("#providerIndicator");
+    if (providerSelect) loadProviders(providerSelect, providerIndicator, projectId, currentRole);
   } catch (_) {
     // Keep the default option if API fails
+  }
+}
+
+// --- Provider loading ---
+
+async function loadProviders(selectEl, indicatorEl, projectId, roleId) {
+  try {
+    const providers = await listProvidersForRole(projectId, roleId);
+    if (providers.length < 2) {
+      selectEl.classList.add("hidden");
+      indicatorEl.textContent = "";
+      indicatorEl.classList.add("hidden");
+      currentProviderId = null;
+      return;
+    }
+    selectEl.classList.remove("hidden");
+    selectEl.innerHTML =
+      `<option value="">Default</option>` +
+      providers
+        .map(
+          (p) =>
+            `<option value="${escapeAttr(p.id)}">${escapeHtml(p.label)} (${escapeHtml(p.provider_type)})</option>`,
+        )
+        .join("");
+
+    // Restore previous selection from localStorage
+    const saved = localStorage.getItem(`orthanc_provider_${projectId}_${roleId}`);
+    if (saved) {
+      selectEl.value = saved;
+      currentProviderId = saved;
+      const selectedOption = selectEl.options[selectEl.selectedIndex];
+      if (selectedOption && selectedOption.value) {
+        indicatorEl.textContent = selectedOption.textContent;
+        indicatorEl.classList.remove("hidden");
+      }
+    } else {
+      currentProviderId = null;
+      indicatorEl.textContent = "";
+      indicatorEl.classList.add("hidden");
+    }
+  } catch (_) {
+    selectEl.classList.add("hidden");
+    currentProviderId = null;
   }
 }
 
@@ -244,9 +320,10 @@ function connectToStream(projectId, roleId, messagesEl, statusDot, statusLabel) 
       isProcessing = false;
       const el = document.createElement("div");
       el.className = "message message-agent message-streaming";
+      const senderName = currentRoleName || "Agent";
       el.innerHTML = `
         <div class="message-bubble message-bubble-agent">
-          <div class="message-sender">Agent</div>
+          <div class="message-sender">${escapeHtml(senderName)}</div>
           <div class="message-content"></div>
         </div>
       `;

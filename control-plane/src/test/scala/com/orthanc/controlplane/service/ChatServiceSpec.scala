@@ -64,7 +64,7 @@ class ChatServiceSpec extends PostgresSpec:
 
   private def setupRoleAndProvider(projectId: UUID, accountId: UUID): UUID =
     DB.autoCommit { implicit session =>
-      val role = agentRoleRepository.insert(projectId, "analyst", Some("You are a test analyst."), accountId)
+      val role = agentRoleRepository.insert(projectId, "analyst", "Alice", Some("You are a test analyst."), accountId)
       val credRow = aiCredentialRepository.insert(projectId, "test-cred", "ollama", "http://localhost:11434", None, accountId)
       val provider = aiProviderRepository.insert(projectId, "test-provider", credRow.id, Some("llama2"), accountId)
       // Link provider to role
@@ -119,7 +119,7 @@ class ChatServiceSpec extends PostgresSpec:
       val (accountId, _, projectId) = setupProject()
 
       val roleId = DB.autoCommit { implicit session =>
-        agentRoleRepository.insert(projectId, "test-role", None, accountId).id
+        agentRoleRepository.insert(projectId, "test-role", "TestBot", None, accountId).id
       }
 
       val conversation = DB.autoCommit { implicit session =>
@@ -143,7 +143,7 @@ class ChatServiceSpec extends PostgresSpec:
       val (accountId, _, projectId) = setupProject()
 
       val roleId = DB.autoCommit { implicit session =>
-        agentRoleRepository.insert(projectId, "paginate-role", None, accountId).id
+        agentRoleRepository.insert(projectId, "paginate-role", "PageBot", None, accountId).id
       }
 
       val conversation = DB.autoCommit { implicit session =>

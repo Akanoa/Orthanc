@@ -44,6 +44,8 @@ class ChatEndpoints(
       ErrorResponse(503, "Service Unavailable", msg)
     else if msg.contains("not configured") || msg.contains("no API key") then
       ErrorResponse(404, "Not Found", msg)
+    else if msg.contains("not linked to this role") then
+      ErrorResponse(400, "Bad Request", msg)
     else ErrorResponse(400, "Bad Request", msg)
 
   // --- GET /api/v1/projects/{projectId}/chat/{roleId}/messages ---
@@ -106,6 +108,7 @@ class ChatEndpoints(
         path[UUID]("projectId") / "chat" / path[UUID]("roleId") / "messages"
       )
       .in(jsonBody[SendMessageRequest])
+      .in(query[Option[UUID]]("provider_id"))
       .out(
         statusCode(StatusCode.Created)
           .and(jsonBody[ConversationMessageResponse])
@@ -113,7 +116,8 @@ class ChatEndpoints(
       .summary("Send a chat message")
       .description(
         "Sends a message to the specified agent role. The agent's response will be streamed " +
-          "via the SSE endpoint. Returns the persisted user message."
+          "via the SSE endpoint. Returns the persisted user message. " +
+          "Optionally specify provider_id to route through a specific AI provider."
       )
       .tag("Chat")
 
@@ -121,7 +125,7 @@ class ChatEndpoints(
     PekkoHttpServerInterpreter().toRoute(
       sendMessageEndpoint.serverLogic(ctx =>
         input =>
-          val (projectId, roleId, req) = input
+          val (projectId, roleId, req, providerId) = input
           Future {
             for
               project <- projectService
@@ -142,7 +146,8 @@ class ChatEndpoints(
                   "User",
                   projectId,
                   roleId,
-                  req.content
+                  req.content,
+                  providerId
                 )
                 .left
                 .map(mapServiceError)

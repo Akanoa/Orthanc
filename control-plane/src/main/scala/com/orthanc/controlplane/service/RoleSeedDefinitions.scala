@@ -7,14 +7,29 @@ object RoleSeedDefinitions:
 
   case class RoleSeed(
       label: String,
+      personaName: String,
       defaultContext: String,
       spawnTargetLabels: List[String],
       defaultPermissionIds: List[String] = List.empty
   )
 
+  /** Pool of 26 predefined persona firstnames (A-Z), gender-diverse and internationally recognizable. */
+  val personaNamePool: List[String] = List(
+    "Alice", "Bruno", "Clara", "Devon", "Elena",
+    "Finn", "Grace", "Hugo", "Iris", "Jules",
+    "Kai", "Luna", "Max", "Nora", "Oscar",
+    "Priya", "Quinn", "Rio", "Sage", "Tara",
+    "Uri", "Vera", "Wren", "Xena", "Yuki", "Zara"
+  )
+
+  /** Returns the next available persona name from the pool, skipping names already in use. */
+  def nextAvailableName(usedNames: Set[String]): Option[String] =
+    personaNamePool.find(name => !usedNames.contains(name))
+
   val roles: List[RoleSeed] = List(
     RoleSeed(
       label = "Analyst",
+      personaName = "Alice",
       defaultContext =
         "You are the Analyst. You are the first point of contact for any new request. " +
         "Your responsibilities include analyzing requirements, conducting internet research, " +
@@ -28,6 +43,7 @@ object RoleSeedDefinitions:
     ),
     RoleSeed(
       label = "Architect",
+      personaName = "Bruno",
       defaultContext =
         "You are the Architect. You design the architecture of the project, define technical " +
         "specifications, and split work into actionable tasks. You can request the Analyst to " +
@@ -42,6 +58,7 @@ object RoleSeedDefinitions:
     ),
     RoleSeed(
       label = "Designer",
+      personaName = "Diana",
       defaultContext =
         "You are the Designer. You are responsible for UI/UX design, user interface layouts, " +
         "visual consistency, and user experience flows. You can have direct discussions with the " +
@@ -54,6 +71,7 @@ object RoleSeedDefinitions:
     ),
     RoleSeed(
       label = "Merge Master",
+      personaName = "Marcus",
       defaultContext =
         "You are the Merge Master. In a parallelized implementation environment, you coordinate " +
         "the merging process across multiple branches. You resolve merge conflicts, orchestrate " +
@@ -65,6 +83,7 @@ object RoleSeedDefinitions:
     ),
     RoleSeed(
       label = "Developer",
+      personaName = "Devon",
       defaultContext =
         "You are the Developer. You implement features and tasks as assigned by the Architect. " +
         "You follow instructions precisely and do not take initiative beyond the scope of your " +

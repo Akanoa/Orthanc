@@ -19,7 +19,7 @@ class ConversationMessageRepositorySpec extends PostgresSpec:
       TestDataFactory.createAccount(accountId)
       val (tenant, _) = TestDataFactory.createTenantWithOwner(accountId, s"Msg Test Org $suffix")
       val project = TestDataFactory.createProject(tenant.id, accountId, s"Msg Proj $suffix")
-      val role = agentRoleRepo.insert(project.id, s"test-role-$suffix", None, accountId)
+      val role = agentRoleRepo.insert(project.id, s"test-role-$suffix", s"TestBot$suffix", None, accountId)
       val conv = conversationRepo.findOrCreate(project.id, role.id, accountId)
       conv.id
     }

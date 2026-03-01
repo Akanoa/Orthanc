@@ -374,7 +374,7 @@ object Main extends LazyLogging:
     val projectRepositoryEndpoints =
       ProjectRepositoryEndpoints(projectRepositoryService, projectService, sessionManager, authorizationService)
     val agentRoleEndpoints =
-      AgentRoleEndpoints(agentRoleService, projectService, sessionManager, authorizationService)
+      AgentRoleEndpoints(agentRoleService, projectService, aiProviderRepository, sessionManager, authorizationService)
     val aiCredentialEndpoints =
       AiCredentialEndpoints(aiCredentialService, projectService, sessionManager, authorizationService)
     val aiProviderEndpoints =
