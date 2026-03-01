@@ -127,7 +127,15 @@ lazy val root = (project in file("."))
     //     curl -fsSL 'https://github.com/sbt/sbt/releases/download/v1.10.7/sbt-1.10.7.tgz' | tar xz -C /usr/local && \
     //     ln -s /usr/local/sbt/bin/sbt /usr/local/bin/sbt && sbt compile"
     // On Linux (CI), pekko-grpc runs codegen automatically during compilation.
-    Compile / unmanagedSourceDirectories += baseDirectory.value / "src" / "main" / "scala-protobuf",
+    // On Windows: use hand-written stubs from scala-protobuf/ (codegen skipped).
+    // On Linux: pekko-grpc generates code automatically — exclude scala-protobuf/ to avoid duplicates.
+    Compile / unmanagedSourceDirectories := {
+      val dirs = (Compile / unmanagedSourceDirectories).value
+      if (sys.props("os.name").toLowerCase.contains("win"))
+        dirs :+ (baseDirectory.value / "src" / "main" / "scala-protobuf")
+      else
+        dirs
+    },
 
     // Skip codegen on Windows — use Docker to regenerate.
     // On Linux, pekko-grpc plugin injects its own PB.targets automatically.

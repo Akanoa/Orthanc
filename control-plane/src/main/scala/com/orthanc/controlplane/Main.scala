@@ -43,6 +43,7 @@ import com.orthanc.controlplane.auth.{
 }
 import com.orthanc.controlplane.grpc.{
   ChatExecutionServiceImpl,
+  CredentialServiceImpl,
   GrpcRoutes,
   GrpcSessionInterceptor,
   HeartbeatServiceImpl,
@@ -298,7 +299,8 @@ object Main extends LazyLogging:
       aiProviderRepository,
       agentRoleRepository,
       nodeRegistrationRepository,
-      encryptionService
+      encryptionService,
+      projectRepositoryService
     )
 
     // Staleness sweep (Cluster Singleton — exactly one instance across all nodes)
@@ -330,6 +332,7 @@ object Main extends LazyLogging:
       conversationMessageRepository,
       chatService.activeConversations
     )
+    val credentialGrpcImpl = CredentialServiceImpl(projectRepositoryService)
 
     // Configure timeout callback: when a chat task receives no tokens for 60s,
     // publish an error to the user and release the concurrency guard
@@ -346,7 +349,7 @@ object Main extends LazyLogging:
     }
     chatNodeManager.startTimeoutSweep()
     val grpcNativeHandler =
-      GrpcRoutes.nativeHandler(enrollmentGrpcImpl, heartbeatGrpcImpl, chatGrpcImpl)
+      GrpcRoutes.nativeHandler(enrollmentGrpcImpl, heartbeatGrpcImpl, chatGrpcImpl, credentialGrpcImpl)
     val enrollmentHandler = GrpcRoutes.enrollmentHandler(enrollmentGrpcImpl)
 
     // Endpoints

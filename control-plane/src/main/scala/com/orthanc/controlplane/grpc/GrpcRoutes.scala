@@ -12,6 +12,10 @@ import com.orthanc.uruk.v1.{
   ChatExecutionService,
   ChatExecutionServicePowerApiHandler
 }
+import orthanc.git.v1.{
+  CredentialService,
+  CredentialServicePowerApiHandler
+}
 import orthanc.uruk.v1.{
   ObservabilityService,
   ObservabilityServicePowerApiHandler
@@ -32,14 +36,16 @@ object GrpcRoutes:
   def nativeHandler(
       enrollmentImpl: NodeEnrollmentServiceImpl,
       heartbeatImpl: HeartbeatServiceImpl,
-      chatImpl: ChatExecutionServiceImpl
+      chatImpl: ChatExecutionServiceImpl,
+      credentialImpl: CredentialServiceImpl
   )(using system: ActorSystem[?]): HttpRequest => Future[HttpResponse] =
     val inner = ServiceHandler.concatOrNotFound(
       NodeEnrollmentServicePowerApiHandler.partial(enrollmentImpl),
       ObservabilityServicePowerApiHandler.partial(heartbeatImpl),
       ChatExecutionServicePowerApiHandler.partial(chatImpl),
+      CredentialServicePowerApiHandler.partial(credentialImpl),
       ServerReflection.partial(
-        List(NodeEnrollmentService, ObservabilityService, ChatExecutionService)
+        List(NodeEnrollmentService, ObservabilityService, ChatExecutionService, CredentialService)
       )
     )
     (request: HttpRequest) =>
