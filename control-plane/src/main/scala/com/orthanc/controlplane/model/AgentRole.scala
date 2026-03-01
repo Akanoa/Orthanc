@@ -7,7 +7,7 @@ import sttp.tapir.Schema
 import java.time.Instant
 import java.util.UUID
 
-/** Domain model for a project agent role. */
+/** Domain model for a project agent role (template). */
 final case class AgentRoleEntity(
     id: UUID,
     projectId: UUID,
@@ -18,7 +18,7 @@ final case class AgentRoleEntity(
     updatedAt: Instant
 )
 
-/** API response model for a role (includes provider usage count, spawn targets, and permissions). */
+/** API response model for a role (includes spawn targets and permissions). */
 final case class AgentRoleResponse(
     id: UUID,
     project_id: UUID,

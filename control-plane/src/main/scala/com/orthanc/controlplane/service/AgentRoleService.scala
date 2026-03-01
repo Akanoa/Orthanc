@@ -1,7 +1,7 @@
 package com.orthanc.controlplane.service
 
 import com.orthanc.controlplane.model.{AgentRoleResponse, AgentRoleSummary, AuditAction, ResourceType}
-import com.orthanc.controlplane.repository.{AgentRoleRepository, AuditRepository}
+import com.orthanc.controlplane.repository.{AgentRepository, AgentRoleRepository, AuditRepository}
 import com.typesafe.scalalogging.LazyLogging
 import io.circe.Json
 import io.circe.syntax.*
@@ -12,7 +12,8 @@ import java.util.UUID
 class AgentRoleService(
     agentRoleRepository: AgentRoleRepository,
     projectRepository: com.orthanc.controlplane.repository.ProjectRepository,
-    auditRepository: AuditRepository
+    auditRepository: AuditRepository,
+    agentRepository: AgentRepository = AgentRepository()
 ) extends LazyLogging:
 
   private def validateLabel(label: String): Either[String, Unit] =
@@ -149,13 +150,12 @@ class AgentRoleService(
           val spawnTargetsMap = agentRoleRepository.findSpawnTargetsByRoleIds(roleIds)
           val permissionsMap = agentRoleRepository.findPermissionsByRoleIds(roleIds)
           Right(entities.map { e =>
-            val count = agentRoleRepository.countProvidersByRoleId(e.id)
             AgentRoleResponse(
               id = e.id,
               project_id = e.projectId,
               label = e.label,
               default_context = e.defaultContext,
-              provider_count = count,
+              provider_count = 0,
               spawn_targets = spawnTargetsMap.getOrElse(e.id, List.empty),
               permissions = permissionsMap.getOrElse(e.id, List.empty),
               created_at = e.createdAt,
@@ -243,11 +243,10 @@ class AgentRoleService(
                             )
 
                             val updated = agentRoleRepository.findById(roleId)
-                            val count = agentRoleRepository.countProvidersByRoleId(roleId)
                             updated match
                               case Some(e) => Right(AgentRoleResponse(
                                 id = e.id, project_id = e.projectId, label = e.label,
-                                default_context = e.defaultContext, provider_count = count,
+                                default_context = e.defaultContext, provider_count = 0,
                                 spawn_targets = targets,
                                 permissions = perms,
                                 created_at = e.createdAt, updated_at = e.updatedAt
@@ -256,12 +255,17 @@ class AgentRoleService(
       }
     yield result
 
+  /** Deletes a role. If `confirm` is false and dependent agents exist,
+    * returns Left with a message listing the agent names (mapped to 409 by endpoint).
+    * Pass `confirm=true` to force deletion (CASCADE deletes agents + conversations).
+    */
   def deleteRole(
       accountId: UUID,
       projectId: UUID,
       roleId: UUID,
       tenantId: UUID,
-      hasManageAnyProject: Boolean
+      hasManageAnyProject: Boolean,
+      confirm: Boolean = false
   ): Either[String, Unit] =
     DB.localTx { implicit session =>
       checkProjectOwnership(accountId, projectId, tenantId, hasManageAnyProject) match
@@ -271,9 +275,10 @@ class AgentRoleService(
             case None => Left("Role not found")
             case Some(existing) if existing.projectId != projectId => Left("Role not found")
             case Some(existing) =>
-              val linkedProviders = agentRoleRepository.findProviderLabelsByRoleId(roleId)
-              if linkedProviders.nonEmpty then
-                Left(s"Role '${existing.label}' is still assigned to providers: ${linkedProviders.mkString(", ")}")
+              val dependentAgents = agentRepository.findByRoleId(roleId)
+              if dependentAgents.nonEmpty && !confirm then
+                val names = dependentAgents.map(_.personaName).mkString(", ")
+                Left(s"Role has dependent agents: $names. Delete will also remove these agents and their conversations.")
               else
                 agentRoleRepository.delete(roleId)
                 auditRepository.insert(

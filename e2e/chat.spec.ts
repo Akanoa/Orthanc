@@ -124,11 +124,31 @@ async function createProviderViaApi(
     label: string;
     credential_id: string;
     default_model?: string;
-    role_ids?: string[];
   },
 ): Promise<{ id: string; [key: string]: any }> {
   const res = await request.post(
     `/api/v1/projects/${projectId}/ai-providers`,
+    {
+      headers: { Cookie: `session=${cookie}` },
+      data,
+    },
+  );
+  expect(res.status()).toBe(201);
+  return await res.json();
+}
+
+async function createAgentViaApi(
+  request: any,
+  cookie: string,
+  projectId: string,
+  data: {
+    role_id: string;
+    provider_id: string;
+    persona_name?: string;
+  },
+): Promise<{ id: string; persona_name: string; [key: string]: any }> {
+  const res = await request.post(
+    `/api/v1/projects/${projectId}/agents`,
     {
       headers: { Cookie: `session=${cookie}` },
       data,
@@ -149,7 +169,7 @@ async function markProjectStarted(page: Page, projectId: string) {
 /** Seed messages directly into PostgreSQL for pagination testing. */
 async function seedMessages(
   projectId: string,
-  roleId: string,
+  agentId: string,
   createdBy: string,
   count: number,
 ): Promise<{ conversationId: string; messageContents: string[] }> {
@@ -166,16 +186,16 @@ async function seedMessages(
     // Insert conversation (ON CONFLICT to handle existing)
     const convId = crypto.randomUUID();
     await client.query(
-      `INSERT INTO project_conversations (id, project_id, role_id, created_by)
+      `INSERT INTO project_conversations (id, project_id, agent_id, created_by)
        VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid)
-       ON CONFLICT (project_id, role_id) DO NOTHING`,
-      [convId, projectId, roleId, createdBy],
+       ON CONFLICT (project_id, agent_id) DO NOTHING`,
+      [convId, projectId, agentId, createdBy],
     );
 
     // Retrieve the actual conversation ID (may differ if it already existed)
     const convResult = await client.query(
-      `SELECT id FROM project_conversations WHERE project_id = $1::uuid AND role_id = $2::uuid`,
-      [projectId, roleId],
+      `SELECT id FROM project_conversations WHERE project_id = $1::uuid AND agent_id = $2::uuid`,
+      [projectId, agentId],
     );
     const conversationId = convResult.rows[0].id;
 
@@ -225,17 +245,21 @@ test.describe("Agent Chat", () => {
       const tenantId = await createTenantViaApi(request, cookie!, "ChatEmptyOrg");
       const projectId = await createProjectViaApi(request, cookie!, tenantId, "ChatEmptyProject");
 
-      // Seed credential + provider linked to Analyst role
+      // Seed credential + provider + agent
       const role = await findRoleByLabel(request, cookie!, projectId, "Analyst");
       const cred = await createCredentialViaApi(request, cookie!, projectId, {
         label: "chat-cred",
         provider_type: "ollama",
         endpoint_url: "http://localhost:11434",
       });
-      await createProviderViaApi(request, cookie!, projectId, {
+      const provider = await createProviderViaApi(request, cookie!, projectId, {
         label: "chat-provider",
         credential_id: cred.id,
-        role_ids: [role.id],
+      });
+      const agent = await createAgentViaApi(request, cookie!, projectId, {
+        role_id: role.id,
+        provider_id: provider.id,
+        persona_name: "Alice",
       });
 
       await markProjectStarted(page, projectId);
@@ -250,11 +274,11 @@ test.describe("Agent Chat", () => {
         await expect(page.locator(".empty-state")).toContainText("No messages yet");
       });
 
-      await test.step("Agent selector has Analyst selected", async () => {
+      await test.step("Agent selector has agent selected", async () => {
         const select = page.locator("#agentSelect");
         await expect(select).toBeVisible();
         const selectedText = await select.locator("option:checked").textContent();
-        expect(selectedText).toBe("Analyst");
+        expect(selectedText).toBe("Alice (Analyst)");
       });
 
       await test.step("Chat input and send button are visible", async () => {
@@ -289,17 +313,21 @@ test.describe("Agent Chat", () => {
       const tenantId = await createTenantViaApi(request, cookie!, "ChatNoNodeOrg");
       const projectId = await createProjectViaApi(request, cookie!, tenantId, "ChatNoNodeProject");
 
-      // Seed role + provider but NO node
+      // Seed role + provider + agent but NO node
       const role = await findRoleByLabel(request, cookie!, projectId, "Analyst");
       const cred = await createCredentialViaApi(request, cookie!, projectId, {
         label: "no-node-cred",
         provider_type: "ollama",
         endpoint_url: "http://localhost:11434",
       });
-      await createProviderViaApi(request, cookie!, projectId, {
+      const provider = await createProviderViaApi(request, cookie!, projectId, {
         label: "no-node-provider",
         credential_id: cred.id,
-        role_ids: [role.id],
+      });
+      const agent = await createAgentViaApi(request, cookie!, projectId, {
+        role_id: role.id,
+        provider_id: provider.id,
+        persona_name: "Alice",
       });
 
       await markProjectStarted(page, projectId);
@@ -308,7 +336,7 @@ test.describe("Agent Chat", () => {
 
       await test.step("Send message via API returns 503", async () => {
         const res = await request.post(
-          `/api/v1/projects/${projectId}/chat/${role.id}/messages`,
+          `/api/v1/projects/${projectId}/chat/${agent.id}/messages`,
           {
             headers: { Cookie: `session=${cookie}` },
             data: { content: "Hello" },
@@ -342,7 +370,7 @@ test.describe("Agent Chat", () => {
       const tenantId = await createTenantViaApi(request, cookie!, "ChatRoleSwitchOrg");
       const projectId = await createProjectViaApi(request, cookie!, tenantId, "ChatRoleSwitchProject");
 
-      // Seed 2 roles with providers
+      // Seed 2 agents with different roles
       const roleAnalyst = await findRoleByLabel(request, cookie!, projectId, "Analyst");
       const roleDev = await findRoleByLabel(request, cookie!, projectId, "Developer");
       const cred = await createCredentialViaApi(request, cookie!, projectId, {
@@ -350,40 +378,44 @@ test.describe("Agent Chat", () => {
         provider_type: "ollama",
         endpoint_url: "http://localhost:11434",
       });
-      await createProviderViaApi(request, cookie!, projectId, {
-        label: "switch-prov-analyst",
+      const provider = await createProviderViaApi(request, cookie!, projectId, {
+        label: "switch-provider",
         credential_id: cred.id,
-        role_ids: [roleAnalyst.id],
       });
-      await createProviderViaApi(request, cookie!, projectId, {
-        label: "switch-prov-dev",
-        credential_id: cred.id,
-        role_ids: [roleDev.id],
+      const agentAnalyst = await createAgentViaApi(request, cookie!, projectId, {
+        role_id: roleAnalyst.id,
+        provider_id: provider.id,
+        persona_name: "Alice",
+      });
+      const agentDev = await createAgentViaApi(request, cookie!, projectId, {
+        role_id: roleDev.id,
+        provider_id: provider.id,
+        persona_name: "Bruno",
       });
 
       await markProjectStarted(page, projectId);
       await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
       await expect(page.locator(".chat-container")).toBeVisible({ timeout: 10_000 });
 
-      await test.step("Initial role is Analyst with empty state", async () => {
+      await test.step("Initial agent is Alice (Analyst) with empty state", async () => {
         await expect(page.locator(".empty-state")).toBeVisible({ timeout: 5_000 });
         const avatarText = await page.locator("#chatAvatar").textContent();
-        expect(avatarText).toBe("AN");
+        expect(avatarText).toBe("AL");
       });
 
-      await test.step("Switch to Developer clears chat and updates avatar", async () => {
-        await page.locator("#agentSelect").selectOption(roleDev.id);
+      await test.step("Switch to Bruno (Developer) clears chat and updates avatar", async () => {
+        await page.locator("#agentSelect").selectOption(agentDev.id);
         // Wait for messages to reload
         await expect(page.locator(".empty-state")).toBeVisible({ timeout: 5_000 });
         const avatarText = await page.locator("#chatAvatar").textContent();
-        expect(avatarText).toBe("DE");
+        expect(avatarText).toBe("BR");
       });
 
-      await test.step("Switch back to Analyst", async () => {
-        await page.locator("#agentSelect").selectOption(roleAnalyst.id);
+      await test.step("Switch back to Alice (Analyst)", async () => {
+        await page.locator("#agentSelect").selectOption(agentAnalyst.id);
         await expect(page.locator(".empty-state")).toBeVisible({ timeout: 5_000 });
         const avatarText = await page.locator("#chatAvatar").textContent();
-        expect(avatarText).toBe("AN");
+        expect(avatarText).toBe("AL");
       });
     } finally {
       await cleanup(cdpSession, authenticatorId);
@@ -410,10 +442,24 @@ test.describe("Agent Chat", () => {
       const projectId = await createProjectViaApi(request, cookie!, tenantId, "ChatApiProject");
 
       const role = await findRoleByLabel(request, cookie!, projectId, "Analyst");
+      const cred = await createCredentialViaApi(request, cookie!, projectId, {
+        label: "api-cred",
+        provider_type: "ollama",
+        endpoint_url: "http://localhost:11434",
+      });
+      const provider = await createProviderViaApi(request, cookie!, projectId, {
+        label: "api-provider",
+        credential_id: cred.id,
+      });
+      const agent = await createAgentViaApi(request, cookie!, projectId, {
+        role_id: role.id,
+        provider_id: provider.id,
+        persona_name: "Alice",
+      });
 
       await test.step("GET messages returns empty array", async () => {
         const res = await request.get(
-          `/api/v1/projects/${projectId}/chat/${role.id}/messages`,
+          `/api/v1/projects/${projectId}/chat/${agent.id}/messages`,
           { headers: { Cookie: `session=${cookie}` } },
         );
         expect(res.ok()).toBeTruthy();
@@ -446,12 +492,24 @@ test.describe("Agent Chat", () => {
       const projectId = await createProjectViaApi(request, cookie!, tenantId, "ChatValidProject");
 
       const role = await findRoleByLabel(request, cookie!, projectId, "Analyst");
+      const cred = await createCredentialViaApi(request, cookie!, projectId, {
+        label: "valid-cred",
+        provider_type: "ollama",
+        endpoint_url: "http://localhost:11434",
+      });
+      const provider = await createProviderViaApi(request, cookie!, projectId, {
+        label: "valid-provider",
+        credential_id: cred.id,
+      });
+      const agent = await createAgentViaApi(request, cookie!, projectId, {
+        role_id: role.id,
+        provider_id: provider.id,
+        persona_name: "Alice",
+      });
 
       await test.step("Empty content returns 400", async () => {
-        // First need nodes + provider for this test to reach content validation
-        // Without nodes, we get 503 first, so test that path
         const res = await request.post(
-          `/api/v1/projects/${projectId}/chat/${role.id}/messages`,
+          `/api/v1/projects/${projectId}/chat/${agent.id}/messages`,
           {
             headers: { Cookie: `session=${cookie}` },
             data: { content: "" },
@@ -462,7 +520,7 @@ test.describe("Agent Chat", () => {
 
       await test.step("Unauthorized without session returns 401", async () => {
         const res = await request.post(
-          `/api/v1/projects/${projectId}/chat/${role.id}/messages`,
+          `/api/v1/projects/${projectId}/chat/${agent.id}/messages`,
           { data: { content: "hello" } },
         );
         expect(res.status()).toBe(401);
@@ -499,21 +557,25 @@ test.describe("Agent Chat", () => {
       const tenantId = await createTenantViaApi(request, cookie!, "ChatPaginationOrg");
       const projectId = await createProjectViaApi(request, cookie!, tenantId, "ChatPaginationProject");
 
-      // Seed credential + provider linked to Analyst role
+      // Seed credential + provider + agent
       const role = await findRoleByLabel(request, cookie!, projectId, "Analyst");
       const cred = await createCredentialViaApi(request, cookie!, projectId, {
         label: "pagination-cred",
         provider_type: "ollama",
         endpoint_url: "http://localhost:11434",
       });
-      await createProviderViaApi(request, cookie!, projectId, {
+      const provider = await createProviderViaApi(request, cookie!, projectId, {
         label: "pagination-provider",
         credential_id: cred.id,
-        role_ids: [role.id],
+      });
+      const agent = await createAgentViaApi(request, cookie!, projectId, {
+        role_id: role.id,
+        provider_id: provider.id,
+        persona_name: "Alice",
       });
 
       // Seed 60 messages directly into DB
-      await seedMessages(projectId, role.id, accountId, 60);
+      await seedMessages(projectId, agent.id, accountId, 60);
 
       await markProjectStarted(page, projectId);
       await page.goto(`/#/tenants/${tenantId}/projects/${projectId}`);
@@ -567,10 +629,24 @@ test.describe("Agent Chat", () => {
       const projectId = await createProjectViaApi(request, cookie!, tenantId, "ChatSSEProject");
 
       const role = await findRoleByLabel(request, cookie!, projectId, "Analyst");
+      const cred = await createCredentialViaApi(request, cookie!, projectId, {
+        label: "sse-cred",
+        provider_type: "ollama",
+        endpoint_url: "http://localhost:11434",
+      });
+      const provider = await createProviderViaApi(request, cookie!, projectId, {
+        label: "sse-provider",
+        credential_id: cred.id,
+      });
+      const agent = await createAgentViaApi(request, cookie!, projectId, {
+        role_id: role.id,
+        provider_id: provider.id,
+        persona_name: "Alice",
+      });
 
       await test.step("SSE stream without auth returns 401", async () => {
         const res = await request.get(
-          `/api/v1/projects/${projectId}/chat/${role.id}/stream`,
+          `/api/v1/projects/${projectId}/chat/${agent.id}/stream`,
         );
         expect(res.status()).toBe(401);
       });

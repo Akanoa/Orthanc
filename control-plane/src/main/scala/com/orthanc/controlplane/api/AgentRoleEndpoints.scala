@@ -32,7 +32,9 @@ class AgentRoleEndpoints(
 
   private def mapServiceError(msg: String): ErrorResponse =
     if msg.contains("already exists") then ErrorResponse(409, "Conflict", msg)
+    else if msg.contains("already used by role") then ErrorResponse(409, "Conflict", msg)
     else if msg.contains("still assigned") then ErrorResponse(409, "Conflict", msg)
+    else if msg.contains("dependent agents") then ErrorResponse(409, "Conflict", msg)
     else if msg.contains("must be") || msg.contains("must not") || msg.contains("cannot spawn") || msg.contains("Invalid spawn target") || msg.contains("Invalid permission IDs") then ErrorResponse(400, "Bad Request", msg)
     else ErrorResponse(404, "Not Found", msg)
 
@@ -171,18 +173,19 @@ class AgentRoleEndpoints(
     base.delete
       .in("api" / "v1" / "projects")
       .in(path[UUID]("project_id") / "agent-roles" / path[UUID]("role_id"))
+      .in(query[Option[Boolean]]("confirm"))
       .out(statusCode(StatusCode.NoContent))
       .summary("Delete an agent role")
       .description(
-        "Deletes the role. Fails with 409 if the role is still assigned to any " +
-        "provider — returns the list of dependent providers."
+        "Deletes the role. Returns 409 if the role has dependent agents — " +
+        "pass ?confirm=true to force deletion (cascades to agents and conversations)."
       )
       .tag("Agent Roles")
 
   val deleteRoleRoute: Route =
     PekkoHttpServerInterpreter().toRoute(
       deleteRoleEndpoint.serverLogic(ctx =>
-        (projectId, roleId) =>
+        (projectId, roleId, confirm) =>
           Future {
             for
               project <- projectService
@@ -199,7 +202,8 @@ class AgentRoleEndpoints(
               )
               _ <- agentRoleService
                 .deleteRole(
-                  ctx.accountId, projectId, roleId, project.tenantId, hasManageAny
+                  ctx.accountId, projectId, roleId, project.tenantId, hasManageAny,
+                  confirm = confirm.getOrElse(false)
                 )
                 .left
                 .map(mapServiceError)

@@ -14,6 +14,7 @@ import org.apache.pekko.http.scaladsl.server.{Directives, Route}
 import Directives.*
 import com.orthanc.controlplane.api.{
   AccountEndpoints,
+  AgentEndpoints,
   ApiRoutes,
   AuditEndpoints,
   ChatEndpoints,
@@ -49,6 +50,7 @@ import com.orthanc.controlplane.grpc.{
 }
 import com.orthanc.controlplane.repository.{
   AccountRepository,
+  AgentRepository,
   AuditRepository,
   ConversationMessageRepository,
   ConversationRepository,
@@ -69,6 +71,7 @@ import com.orthanc.controlplane.repository.{
 import com.orthanc.controlplane.service.{
   AccountService,
   AgentRoleService,
+  AgentService,
   AiChatService,
   AiCredentialService,
   AiModelQuery,
@@ -186,6 +189,7 @@ object Main extends LazyLogging:
 
     val projectRepositoryRepository = ProjectRepositoryRepository()
     val agentRoleRepository = AgentRoleRepository()
+    val agentRepository = AgentRepository()
     val aiCredentialRepository = AiCredentialRepository()
     val aiProviderRepository = AiProviderRepository()
     val systemSettingsRepository = SystemSettingsRepository()
@@ -268,8 +272,13 @@ object Main extends LazyLogging:
       aiCredentialRepository,
       projectRepository,
       aiModelQuery,
-      auditRepository,
-      agentRoleRepository
+      auditRepository
+    )
+
+    val agentService = AgentService(
+      agentRepository,
+      agentRoleRepository,
+      aiProviderRepository
     )
 
     // Chat services
@@ -285,6 +294,7 @@ object Main extends LazyLogging:
       aiChatService,
       chatStreamManager,
       chatNodeManager,
+      agentRepository,
       aiProviderRepository,
       agentRoleRepository,
       nodeRegistrationRepository,
@@ -331,7 +341,7 @@ object Main extends LazyLogging:
         )
         .noSpaces
       val sseEvent = ServerSentEvent(data = errorJson, eventType = Some("chat_error"))
-      chatStreamManager.publish(task.projectId, task.roleId, sseEvent)
+      chatStreamManager.publish(task.projectId, task.agentId, sseEvent)
       chatService.activeConversations.remove(task.conversationId)
     }
     chatNodeManager.startTimeoutSweep()
@@ -375,6 +385,8 @@ object Main extends LazyLogging:
       ProjectRepositoryEndpoints(projectRepositoryService, projectService, sessionManager, authorizationService)
     val agentRoleEndpoints =
       AgentRoleEndpoints(agentRoleService, projectService, sessionManager, authorizationService)
+    val agentEndpoints =
+      AgentEndpoints(agentService, projectService, sessionManager, authorizationService)
     val aiCredentialEndpoints =
       AiCredentialEndpoints(aiCredentialService, projectService, sessionManager, authorizationService)
     val aiProviderEndpoints =
@@ -394,7 +406,7 @@ object Main extends LazyLogging:
       ++ accountEndpoints.endpoints ++ tenantEndpoints.endpoints
       ++ invitationEndpoints.endpoints ++ membershipEndpoints.endpoints
       ++ projectEndpoints.endpoints ++ projectRepositoryEndpoints.endpoints
-      ++ agentRoleEndpoints.endpoints ++ permissionEndpoints.endpoints
+      ++ agentRoleEndpoints.endpoints ++ agentEndpoints.endpoints ++ permissionEndpoints.endpoints
       ++ aiCredentialEndpoints.endpoints ++ aiProviderEndpoints.endpoints
       ++ enrollmentEndpoints.endpoints ++ auditEndpoints.endpoints
       ++ chatEndpoints.endpoints
@@ -410,7 +422,7 @@ object Main extends LazyLogging:
       ++ accountEndpoints.routes ++ tenantEndpoints.routes
       ++ invitationEndpoints.routes ++ membershipEndpoints.routes
       ++ projectEndpoints.routes ++ projectRepositoryEndpoints.routes
-      ++ agentRoleEndpoints.routes ++ permissionEndpoints.routes
+      ++ agentRoleEndpoints.routes ++ agentEndpoints.routes ++ permissionEndpoints.routes
       ++ aiCredentialEndpoints.routes ++ aiProviderEndpoints.routes
       ++ enrollmentEndpoints.routes ++ auditEndpoints.routes
       ++ chatEndpoints.routes

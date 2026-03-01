@@ -852,6 +852,145 @@ button.small {
   appearance: auto;
 }
 
+.chat-provider-select {
+  font-size: 0.8rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 4px;
+  background: #f9fafb;
+  cursor: pointer;
+  padding: 2px 4px;
+  color: #374151;
+  outline: none;
+  appearance: auto;
+  margin-top: 2px;
+}
+
+.chat-provider-select.hidden {
+  display: none;
+}
+
+/* Create Agent dialog */
+
+.agent-dialog-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+.agent-dialog {
+  background: #fff;
+  border-radius: 12px;
+  padding: 24px;
+  width: 380px;
+  max-width: 90vw;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.15);
+}
+
+.agent-dialog-title {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin-bottom: 16px;
+  color: #1a1a1a;
+}
+
+.agent-dialog-field {
+  margin-bottom: 14px;
+}
+
+.agent-dialog-field label {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: #374151;
+  margin-bottom: 4px;
+}
+
+.agent-dialog-optional {
+  font-weight: 400;
+  color: #9ca3af;
+}
+
+.agent-dialog-field select,
+.agent-dialog-field input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  color: #1a1a1a;
+  background: #fff;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.agent-dialog-field select:focus,
+.agent-dialog-field input:focus {
+  border-color: #6366f1;
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.15);
+}
+
+.agent-dialog-error {
+  color: #dc2626;
+  font-size: 0.85rem;
+  min-height: 1.2em;
+  margin-bottom: 8px;
+}
+
+.agent-dialog-empty {
+  color: #6b7280;
+  font-size: 0.9rem;
+  margin-bottom: 16px;
+}
+
+.agent-dialog-empty p {
+  margin: 0 0 8px;
+}
+
+.agent-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.agent-dialog-btn {
+  padding: 8px 16px;
+  border: none;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.agent-dialog-btn-cancel {
+  background: #f3f4f6;
+  color: #374151;
+}
+
+.agent-dialog-btn-cancel:hover {
+  background: #e5e7eb;
+}
+
+.agent-dialog-btn-create {
+  background: #6366f1;
+  color: #fff;
+}
+
+.agent-dialog-btn-create:hover {
+  background: #4f46e5;
+}
+
+.agent-dialog-btn-create:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 /* Connection status indicator */
 
 .connection-status {

@@ -1,38 +1,19 @@
 package com.orthanc.controlplane.service
 
-import com.orthanc.controlplane.repository.{AgentRoleRepository, AiCredentialRepository, AiProviderRepository, AuditRepository}
+import com.orthanc.controlplane.repository.{AgentRoleRepository, AuditRepository}
 import com.orthanc.controlplane.test.{PostgresSpec, TestDataFactory}
 import scalikejdbc.*
 
-import java.util.{Base64, UUID}
+import java.util.UUID
 
 class AgentRoleServiceSpec extends PostgresSpec:
 
   private val agentRoleRepository = AgentRoleRepository()
-  private val aiCredentialRepository = AiCredentialRepository()
-  private val aiProviderRepository = AiProviderRepository()
   private val projectRepository = com.orthanc.controlplane.repository.ProjectRepository()
   private val auditRepository = AuditRepository()
-  private val testKeyBase64 = Base64.getEncoder.encodeToString(Array.fill[Byte](32)(0x42))
-  private val encryptionService = EncryptionService(testKeyBase64)
-  private val aiModelQuery = AiModelQuery(encryptionService)
   private val service = AgentRoleService(
     agentRoleRepository,
     projectRepository,
-    auditRepository
-  )
-  private val credentialService = AiCredentialService(
-    aiCredentialRepository,
-    projectRepository,
-    encryptionService,
-    aiModelQuery,
-    auditRepository
-  )
-  private val providerService = AiProviderService(
-    aiProviderRepository,
-    aiCredentialRepository,
-    projectRepository,
-    aiModelQuery,
     auditRepository
   )
 
@@ -46,16 +27,6 @@ class AgentRoleServiceSpec extends PostgresSpec:
       (tenant.id, project.id)
     }
     (accountId, tenantId, projectId)
-
-  /** Helper: create a credential and provider for assignment tests. */
-  private def setupProviderInProject(accountId: UUID, tenantId: UUID, projectId: UUID, providerLabel: String): UUID =
-    val cred = credentialService.addCredential(
-      accountId, projectId, tenantId, s"Cred-$providerLabel", "ollama", "http://localhost:11434",
-      None, hasManageAnyProject = false
-    ).toOption.get
-    providerService.addProvider(
-      accountId, projectId, tenantId, providerLabel, cred.id, None, hasManageAnyProject = false
-    ).toOption.get.id
 
   // --- Add role tests ---
 
@@ -145,20 +116,6 @@ class AgentRoleServiceSpec extends PostgresSpec:
       result.isRight shouldBe true
       result.toOption.get shouldBe empty
     }
-
-    "return provider_count for roles" in {
-      val (accountId, tenantId, projectId) = setupProject()
-      val role = service.addRole(accountId, projectId, tenantId, "Developer", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
-      val providerId = setupProviderInProject(accountId, tenantId, projectId, "Provider A")
-
-      // Manually insert assignment
-      DB.autoCommit { implicit session =>
-        agentRoleRepository.insertAssignment(providerId, role.id)
-      }
-
-      val roles = service.listRoles(projectId, tenantId).toOption.get
-      roles.head.provider_count shouldBe 1
-    }
   }
 
   // --- Update role tests ---
@@ -230,7 +187,7 @@ class AgentRoleServiceSpec extends PostgresSpec:
   // --- Delete role tests ---
 
   "AgentRoleService.deleteRole" should {
-    "delete an unassigned role" in {
+    "delete a role" in {
       val (accountId, tenantId, projectId) = setupProject()
       val role = service.addRole(accountId, projectId, tenantId, "To Delete", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
 
@@ -239,21 +196,6 @@ class AgentRoleServiceSpec extends PostgresSpec:
 
       val roles = service.listRoles(projectId, tenantId).toOption.get
       roles shouldBe empty
-    }
-
-    "reject deletion when role is assigned to providers" in {
-      val (accountId, tenantId, projectId) = setupProject()
-      val role = service.addRole(accountId, projectId, tenantId, "Referenced", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
-      val providerId = setupProviderInProject(accountId, tenantId, projectId, "Linked Provider")
-
-      DB.autoCommit { implicit session =>
-        agentRoleRepository.insertAssignment(providerId, role.id)
-      }
-
-      val result = service.deleteRole(accountId, projectId, role.id, tenantId, hasManageAnyProject = false)
-      result.isLeft shouldBe true
-      result.left.toOption.get should include("still assigned")
-      result.left.toOption.get should include("Linked Provider")
     }
 
     "return error for non-existent role" in {
