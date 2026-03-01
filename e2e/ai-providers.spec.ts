@@ -1072,7 +1072,7 @@ test.describe("Agent role CRUD via API", () => {
     await cleanup(cdpSession, authenticatorId);
   });
 
-  test("delete role blocked when assigned to provider", async ({
+  test("delete role blocked when agent uses it", async ({
     page,
     request,
   }) => {
@@ -1083,15 +1083,13 @@ test.describe("Agent role CRUD via API", () => {
     const tenantId = await createTenantViaApi(request, cookie!, "Role Block Org");
     const projectId = await createProjectViaApi(request, cookie!, tenantId, "Role Block Project");
 
-    // Create role and credential
+    // Create role, credential, provider, and agent
     const role = await createRoleViaApi(request, cookie!, projectId, "designer");
     const cred = await createCredentialViaApi(request, cookie!, projectId, {
       label: "Block Test Cred",
       provider_type: "ollama",
       endpoint_url: "http://localhost:11434",
     });
-
-    // Create provider with this role assigned
     const provRes = await request.post(
       `/api/v1/projects/${projectId}/ai-providers`,
       {
@@ -1099,18 +1097,34 @@ test.describe("Agent role CRUD via API", () => {
         data: {
           label: "Linked Provider",
           credential_id: cred.id,
-          role_ids: [role.id],
         },
       },
     );
     expect(provRes.status()).toBe(201);
+    const provider = await provRes.json();
 
-    // Try to delete role — should be blocked (409)
+    // Create an agent linking this role and provider
+    const agentRes = await request.post(
+      `/api/v1/projects/${projectId}/agents`,
+      {
+        headers: { Cookie: `session=${cookie}` },
+        data: {
+          role_id: role.id,
+          provider_id: provider.id,
+          persona_name: "TestAgent",
+        },
+      },
+    );
+    expect(agentRes.status()).toBe(201);
+
+    // Try to delete role — should be blocked (409) because agent depends on it
     const delRes = await request.delete(
       `/api/v1/projects/${projectId}/agent-roles/${role.id}`,
       { headers: { Cookie: `session=${cookie}` } },
     );
     expect(delRes.status()).toBe(409);
+    const body = await delRes.json();
+    expect(body.message).toContain("dependent agents");
 
     await cleanup(cdpSession, authenticatorId);
   });
@@ -1273,218 +1287,3 @@ test.describe("Platform permissions API", () => {
   });
 });
 
-// ===========================================================================
-// Role assignment via provider add/update
-// ===========================================================================
-
-test.describe("Role assignment via provider API", () => {
-  test("add provider with role_ids, verify roles in response and on list", async ({
-    page,
-    request,
-  }) => {
-    const { cdpSession, authenticatorId } = await setupAndRegister(page);
-    const cookie = await getSessionCookie(page);
-    expect(cookie).toBeDefined();
-
-    const tenantId = await createTenantViaApi(request, cookie!, "Role Assign Org");
-    const projectId = await createProjectViaApi(request, cookie!, tenantId, "Role Assign Project");
-
-    const role1 = await createRoleViaApi(request, cookie!, projectId, "analyst", "Analyze data");
-    const role2 = await createRoleViaApi(request, cookie!, projectId, "reviewer", "Review PRs");
-
-    const cred = await createCredentialViaApi(request, cookie!, projectId, {
-      label: "Assign Test Cred",
-      provider_type: "ollama",
-      endpoint_url: "http://localhost:11434",
-    });
-
-    let providerId: string;
-
-    await test.step("Add provider with two roles", async () => {
-      const res = await request.post(
-        `/api/v1/projects/${projectId}/ai-providers`,
-        {
-          headers: { Cookie: `session=${cookie}` },
-          data: {
-            label: "Provider With Roles",
-            credential_id: cred.id,
-            role_ids: [role1.id, role2.id],
-          },
-        },
-      );
-      expect(res.status()).toBe(201);
-      const body = await res.json();
-      providerId = body.id;
-      expect(body.roles).toBeDefined();
-      expect(body.roles.length).toBe(2);
-      const roleLabels = body.roles.map((r: any) => r.label).sort();
-      expect(roleLabels).toEqual(["analyst", "reviewer"]);
-    });
-
-    await test.step("List providers includes roles", async () => {
-      const res = await request.get(
-        `/api/v1/projects/${projectId}/ai-providers`,
-        { headers: { Cookie: `session=${cookie}` } },
-      );
-      expect(res.ok()).toBeTruthy();
-      const providers = await res.json();
-      expect(providers.length).toBe(1);
-      expect(providers[0].roles.length).toBe(2);
-    });
-
-    await test.step("Update provider to replace roles", async () => {
-      const res = await request.put(
-        `/api/v1/projects/${projectId}/ai-providers/${providerId!}`,
-        {
-          headers: { Cookie: `session=${cookie}` },
-          data: { role_ids: [role1.id] },
-        },
-      );
-      expect(res.ok()).toBeTruthy();
-      const body = await res.json();
-      expect(body.roles.length).toBe(1);
-      expect(body.roles[0].label).toBe("analyst");
-    });
-
-    await test.step("Update provider with empty role_ids clears assignments", async () => {
-      const res = await request.put(
-        `/api/v1/projects/${projectId}/ai-providers/${providerId!}`,
-        {
-          headers: { Cookie: `session=${cookie}` },
-          data: { role_ids: [] },
-        },
-      );
-      expect(res.ok()).toBeTruthy();
-      const body = await res.json();
-      expect(body.roles.length).toBe(0);
-    });
-
-    await test.step("Role provider_count reflects assignments", async () => {
-      // Re-assign role1 to provider
-      await request.put(
-        `/api/v1/projects/${projectId}/ai-providers/${providerId!}`,
-        {
-          headers: { Cookie: `session=${cookie}` },
-          data: { role_ids: [role1.id] },
-        },
-      );
-
-      const res = await request.get(
-        `/api/v1/projects/${projectId}/agent-roles`,
-        { headers: { Cookie: `session=${cookie}` } },
-      );
-      const roles = await res.json();
-      const analyst = roles.find((r: any) => r.label === "analyst");
-      const reviewer = roles.find((r: any) => r.label === "reviewer");
-      expect(analyst.provider_count).toBe(1);
-      expect(reviewer.provider_count).toBe(0);
-    });
-
-    await test.step("Delete provider preserves roles", async () => {
-      const delRes = await request.delete(
-        `/api/v1/projects/${projectId}/ai-providers/${providerId!}`,
-        { headers: { Cookie: `session=${cookie}` } },
-      );
-      expect(delRes.status()).toBe(204);
-
-      // Roles should still exist
-      const rolesRes = await request.get(
-        `/api/v1/projects/${projectId}/agent-roles`,
-        { headers: { Cookie: `session=${cookie}` } },
-      );
-      const roles = await rolesRes.json();
-      // 5 seeded roles + 2 manually created = 7
-      expect(roles.length).toBe(7);
-    });
-
-    await cleanup(cdpSession, authenticatorId);
-  });
-
-  test("reject invalid role_id on provider add", async ({ page, request }) => {
-    const { cdpSession, authenticatorId } = await setupAndRegister(page);
-    const cookie = await getSessionCookie(page);
-    expect(cookie).toBeDefined();
-
-    const tenantId = await createTenantViaApi(request, cookie!, "Bad Role Org");
-    const projectId = await createProjectViaApi(request, cookie!, tenantId, "Bad Role Project");
-
-    const cred = await createCredentialViaApi(request, cookie!, projectId, {
-      label: "Bad Role Cred",
-      provider_type: "ollama",
-      endpoint_url: "http://localhost:11434",
-    });
-
-    const res = await request.post(
-      `/api/v1/projects/${projectId}/ai-providers`,
-      {
-        headers: { Cookie: `session=${cookie}` },
-        data: {
-          label: "Provider Bad Role",
-          credential_id: cred.id,
-          role_ids: ["00000000-0000-0000-0000-000000000000"],
-        },
-      },
-    );
-    expect(res.status()).toBe(400);
-
-    await cleanup(cdpSession, authenticatorId);
-  });
-});
-
-// ===========================================================================
-// Agent Role UI tests
-// ===========================================================================
-
-test.describe("Agent role UI", () => {
-  test("role badges visible on provider cards", async ({ page, request }) => {
-    const { cdpSession, authenticatorId } = await setupAndRegister(page);
-    const cookie = await getSessionCookie(page);
-    expect(cookie).toBeDefined();
-
-    const tenantId = await createTenantViaApi(request, cookie!, "Role Badge UI Org");
-    const projectId = await createProjectViaApi(request, cookie!, tenantId, "Role Badge UI Project");
-
-    // Create roles and credential
-    const role1 = await createRoleViaApi(request, cookie!, projectId, "architect", "Design systems");
-    const role2 = await createRoleViaApi(request, cookie!, projectId, "developer");
-
-    const cred = await createCredentialViaApi(request, cookie!, projectId, {
-      label: "Badge Test Cred",
-      provider_type: "ollama",
-      endpoint_url: "http://localhost:11434",
-    });
-
-    // Create provider with both roles
-    await request.post(
-      `/api/v1/projects/${projectId}/ai-providers`,
-      {
-        headers: { Cookie: `session=${cookie}` },
-        data: {
-          label: "Badge Provider",
-          credential_id: cred.id,
-          role_ids: [role1.id, role2.id],
-        },
-      },
-    );
-
-    // Navigate to project page
-    await page.goto(`/#/tenants/${tenantId}/projects/${projectId}/settings`);
-    await expect(page.locator("h2").filter({ hasText: "AI Providers" })).toBeVisible({
-      timeout: 10_000,
-    });
-    await expandAiSection(page);
-
-    // Verify provider card shows role badges
-    const card = page.locator(".repo-card").filter({ hasText: "Badge Provider" });
-    await expect(card).toBeVisible({ timeout: 5_000 });
-
-    const badges = card.locator(".role-badge");
-    await expect(badges).toHaveCount(2);
-
-    // Verify badge labels (sorted alphabetically)
-    const badgeTexts = await badges.allTextContents();
-    expect(badgeTexts.sort()).toEqual(["architect", "developer"]);
-
-    await cleanup(cdpSession, authenticatorId);
-  });
-});
