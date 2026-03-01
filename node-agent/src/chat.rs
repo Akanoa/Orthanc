@@ -185,6 +185,7 @@ pub async fn chat_channel_loop(
 
 /// Process the bidirectional stream. Returns `true` if disconnected (should retry),
 /// `false` if shutdown was requested.
+#[allow(clippy::too_many_arguments)]
 async fn process_stream(
     mut incoming: Streaming<ControlPlaneChatEvent>,
     tx: mpsc::Sender<NodeChatEvent>,

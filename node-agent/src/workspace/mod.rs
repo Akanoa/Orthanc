@@ -46,6 +46,7 @@ impl WorkspaceManager {
     }
 
     /// Provision a new workspace by cloning the repository.
+    #[allow(clippy::too_many_arguments)]
     pub async fn provision_workspace(
         &mut self,
         uruk_id: &str,
@@ -123,6 +124,7 @@ impl WorkspaceManager {
     }
 
     /// Get an existing workspace or provision a new one.
+    #[allow(clippy::too_many_arguments)]
     pub async fn get_or_provision(
         &mut self,
         uruk_id: &str,
