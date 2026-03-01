@@ -143,7 +143,7 @@ class ChatEndpointsSpec
 
   private def setupRoleAndProvider(projectId: UUID, accountId: UUID): UUID =
     DB.autoCommit { implicit session =>
-      val role = agentRoleRepository.insert(projectId, "analyst", Some("You are a test analyst."), accountId)
+      val role = agentRoleRepository.insert(projectId, "analyst", "Alice", Some("You are a test analyst."), accountId)
       val cred = aiCredentialRepository.insert(projectId, "test-cred", "ollama", "http://localhost:11434", None, accountId)
       val provider = aiProviderRepository.insert(projectId, "test-provider", cred.id, Some("llama2"), accountId)
       agentRoleRepository.insertAssignment(provider.id, role.id)
@@ -170,7 +170,7 @@ class ChatEndpointsSpec
       val (accountId, _, projectId, sessionToken) = setupProject()
 
       val roleId = DB.autoCommit { implicit session =>
-        agentRoleRepository.insert(projectId, "msg-test-role", None, accountId).id
+        agentRoleRepository.insert(projectId, "msg-test-role", "TestBot", None, accountId).id
       }
 
       val conv = DB.autoCommit { implicit session =>

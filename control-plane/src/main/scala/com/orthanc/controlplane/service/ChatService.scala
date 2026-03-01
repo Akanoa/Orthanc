@@ -42,7 +42,8 @@ class ChatService(
       accountDisplayName: String,
       projectId: UUID,
       roleId: UUID,
-      content: String
+      content: String,
+      providerId: Option[UUID] = None
   ): Either[String, ConversationMessageResponse] =
     // 1. Validate content
     if content.trim.isEmpty then
@@ -59,13 +60,18 @@ class ChatService(
         "No active nodes are enrolled for this project. Please check your node enrollment."
       )
 
-    // 3. Find provider linked to the role
+    // 3. Find provider linked to the role (use explicit provider_id if given)
     val pwc = DB.readOnly { implicit session =>
-      aiProviderRepository.findByRoleId(projectId, roleId)
+      providerId match
+        case Some(pid) =>
+          aiProviderRepository.findByRoleIdAndProviderId(projectId, roleId, pid)
+        case None =>
+          aiProviderRepository.findByRoleId(projectId, roleId)
     } match
       case None =>
         return Left(
-          "No AI provider is configured for this role. Please link a provider in Settings."
+          if providerId.isDefined then "The specified provider is not linked to this role."
+          else "No AI provider is configured for this role. Please link a provider in Settings."
         )
       case Some(p) =>
         if p.encryptedApiKey.isEmpty && p.credential.providerType != "ollama" then
@@ -100,7 +106,7 @@ class ChatService(
     val systemPrompt = role
       .flatMap(_.defaultContext)
       .getOrElse("You are a helpful AI assistant.")
-    val roleName = role.map(_.label).getOrElse("Agent")
+    val roleName = role.map(r => s"${r.personaName} (${r.label})").getOrElse("Agent")
     val model = pwc.provider.defaultModel.getOrElse("claude-sonnet-4-20250514")
 
     // 7. Build conversation history (last 100 messages for AI context)

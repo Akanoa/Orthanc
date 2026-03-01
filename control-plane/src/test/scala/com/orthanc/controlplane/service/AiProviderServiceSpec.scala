@@ -388,7 +388,7 @@ class AiProviderServiceSpec extends PostgresSpec:
     "add provider with role_ids and return roles in response" in {
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
-      val role = roleService.addRole(accountId, projectId, tenantId,"Architect", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      val role = roleService.addRole(accountId, projectId, tenantId,"Architect", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
 
       val result = service.addProvider(
         accountId, projectId, tenantId,
@@ -405,8 +405,8 @@ class AiProviderServiceSpec extends PostgresSpec:
     "list providers includes assigned roles" in {
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
-      val role1 = roleService.addRole(accountId, projectId, tenantId,"Dev", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
-      val role2 = roleService.addRole(accountId, projectId, tenantId,"QA", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      val role1 = roleService.addRole(accountId, projectId, tenantId,"Dev", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      val role2 = roleService.addRole(accountId, projectId, tenantId,"QA", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
 
       service.addProvider(
         accountId, projectId, tenantId,
@@ -422,8 +422,8 @@ class AiProviderServiceSpec extends PostgresSpec:
     "update provider roles via role_ids replacement" in {
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
-      val role1 = roleService.addRole(accountId, projectId, tenantId,"Alpha", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
-      val role2 = roleService.addRole(accountId, projectId, tenantId,"Beta", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      val role1 = roleService.addRole(accountId, projectId, tenantId,"Alpha", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      val role2 = roleService.addRole(accountId, projectId, tenantId,"Beta", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
 
       val added = service.addProvider(
         accountId, projectId, tenantId,
@@ -444,7 +444,7 @@ class AiProviderServiceSpec extends PostgresSpec:
     "update provider with empty role_ids removes all assignments" in {
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
-      val role = roleService.addRole(accountId, projectId, tenantId,"Temp", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      val role = roleService.addRole(accountId, projectId, tenantId,"Temp", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
 
       val added = service.addProvider(
         accountId, projectId, tenantId,
@@ -476,7 +476,7 @@ class AiProviderServiceSpec extends PostgresSpec:
     "assign same role to two different providers (FR-007)" in {
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
-      val role = roleService.addRole(accountId, projectId, tenantId,"Shared Role", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      val role = roleService.addRole(accountId, projectId, tenantId,"Shared Role", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
 
       val p1 = service.addProvider(
         accountId, projectId, tenantId,
@@ -503,7 +503,7 @@ class AiProviderServiceSpec extends PostgresSpec:
     "cascade delete assignments when provider is deleted" in {
       val (accountId, tenantId, projectId) = setupProject()
       val credId = createCredential(accountId, projectId, tenantId, "Cred", "ollama", "http://localhost:11434")
-      val role = roleService.addRole(accountId, projectId, tenantId,"Persist", None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
+      val role = roleService.addRole(accountId, projectId, tenantId,"Persist", None, None, spawnTargetIds = None, hasManageAnyProject = false).toOption.get
 
       val added = service.addProvider(
         accountId, projectId, tenantId,

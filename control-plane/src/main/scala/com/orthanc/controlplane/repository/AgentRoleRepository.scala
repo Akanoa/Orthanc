@@ -13,16 +13,18 @@ class AgentRoleRepository:
   def insert(
       projectId: UUID,
       label: String,
+      personaName: String,
       defaultContext: Option[String],
       updatedBy: UUID
   )(implicit session: DBSession): AgentRoleEntity =
     val id = UUID.randomUUID()
     sql"""INSERT INTO project_agent_roles
-          (id, project_id, label, default_context, updated_by)
+          (id, project_id, label, persona_name, default_context, updated_by)
           VALUES (
             ${id.toString}::uuid,
             ${projectId.toString}::uuid,
             $label,
+            $personaName,
             $defaultContext,
             ${updatedBy.toString}::uuid
           )"""
@@ -33,6 +35,7 @@ class AgentRoleRepository:
       id = id,
       projectId = projectId,
       label = label,
+      personaName = personaName,
       defaultContext = defaultContext,
       updatedBy = updatedBy,
       createdAt = Instant.now(),
@@ -40,7 +43,7 @@ class AgentRoleRepository:
     )
 
   def findByProjectId(projectId: UUID)(implicit session: DBSession): List[AgentRoleEntity] =
-    sql"""SELECT id, project_id, label, default_context, updated_by, created_at, updated_at
+    sql"""SELECT id, project_id, label, persona_name, default_context, updated_by, created_at, updated_at
           FROM project_agent_roles
           WHERE project_id = ${projectId.toString}::uuid
           ORDER BY label"""
@@ -49,7 +52,7 @@ class AgentRoleRepository:
       .apply()
 
   def findById(id: UUID)(implicit session: DBSession): Option[AgentRoleEntity] =
-    sql"""SELECT id, project_id, label, default_context, updated_by, created_at, updated_at
+    sql"""SELECT id, project_id, label, persona_name, default_context, updated_by, created_at, updated_at
           FROM project_agent_roles
           WHERE id = ${id.toString}::uuid"""
       .map(toEntity)
@@ -57,9 +60,17 @@ class AgentRoleRepository:
       .apply()
 
   def findByProjectIdAndLabel(projectId: UUID, label: String)(implicit session: DBSession): Option[AgentRoleEntity] =
-    sql"""SELECT id, project_id, label, default_context, updated_by, created_at, updated_at
+    sql"""SELECT id, project_id, label, persona_name, default_context, updated_by, created_at, updated_at
           FROM project_agent_roles
           WHERE project_id = ${projectId.toString}::uuid AND label = $label"""
+      .map(toEntity)
+      .single
+      .apply()
+
+  def findByProjectIdAndPersonaName(projectId: UUID, personaName: String)(implicit session: DBSession): Option[AgentRoleEntity] =
+    sql"""SELECT id, project_id, label, persona_name, default_context, updated_by, created_at, updated_at
+          FROM project_agent_roles
+          WHERE project_id = ${projectId.toString}::uuid AND persona_name = $personaName"""
       .map(toEntity)
       .single
       .apply()
@@ -67,11 +78,13 @@ class AgentRoleRepository:
   def update(
       id: UUID,
       label: String,
+      personaName: String,
       defaultContext: Option[String],
       updatedBy: UUID
   )(implicit session: DBSession): Int =
     sql"""UPDATE project_agent_roles
           SET label = $label,
+              persona_name = $personaName,
               default_context = $defaultContext,
               updated_by = ${updatedBy.toString}::uuid,
               updated_at = now()
@@ -305,6 +318,7 @@ class AgentRoleRepository:
       id = UUID.fromString(rs.string("id")),
       projectId = UUID.fromString(rs.string("project_id")),
       label = rs.string("label"),
+      personaName = rs.string("persona_name"),
       defaultContext = rs.stringOpt("default_context"),
       updatedBy = UUID.fromString(rs.string("updated_by")),
       createdAt = rs.timestampOpt("created_at").map(_.toInstant).getOrElse(Instant.now()),

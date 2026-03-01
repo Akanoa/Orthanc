@@ -203,8 +203,16 @@ export function getMessages(projectId, roleId, { limit, before } = {}) {
   return request("GET", url);
 }
 
-export function sendMessage(projectId, roleId, content) {
-  return request("POST", `/api/v1/projects/${projectId}/chat/${roleId}/messages`, { content });
+export function sendMessage(projectId, roleId, content, providerId) {
+  const params = new URLSearchParams();
+  if (providerId) params.set("provider_id", providerId);
+  const qs = params.toString();
+  const url = `/api/v1/projects/${projectId}/chat/${roleId}/messages${qs ? `?${qs}` : ""}`;
+  return request("POST", url, { content });
+}
+
+export function listProvidersForRole(projectId, roleId) {
+  return request("GET", `/api/v1/projects/${projectId}/agent-roles/${roleId}/providers`);
 }
 
 export function logout() {

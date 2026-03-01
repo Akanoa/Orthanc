@@ -58,6 +58,8 @@ Auto-generated from all feature plans. Last updated: 2026-02-11
 - N/A (stateless — no database changes) (072-web-fetch-js-rendering)
 - Rust stable (node-agent only — no control plane changes) + reqwest 0.12 (existing), tokio 1 (existing, full features), tracing (existing), async-trait (existing) (073-ai-rate-limit)
 - N/A — all state is ephemeral in-memory, resets on restart (073-ai-rate-limit)
+- Scala 3.5+ / JVM 21 (control plane backend), vanilla JavaScript ES2020+ (frontend) + Pekko HTTP 1.1.0, Tapir 1.11.11, Circe (JSON), ScalikeJDBC 4.3.2 (074-chat-agent-persona)
+- PostgreSQL (existing `project_agent_roles` table, Flyway migration) (074-chat-agent-persona)
 
 - Scala 3.5+/JVM 21 (control plane) + Rust stable (node agent) + sysinfo crate (RAM detection), Flyway V015 (NUMERIC CPU columns), pekko-grpc 1.1.1 (039-enrollment-resource-quota)
 - PostgreSQL (ALTER COLUMN INTEGER → NUMERIC(10,2) on enrollment_tokens.requested_cpu_cores, node_registrations.reserved_cpu_cores) (039-enrollment-resource-quota)
@@ -83,9 +85,9 @@ cargo test; cargo clippy
 Rust (stable) for node agents (ADR-0002); Scala 3.5+/JVM 21 for control-plane side (ADR-0002): Follow standard conventions
 
 ## Recent Changes
+- 074-chat-agent-persona: Added Scala 3.5+ / JVM 21 (control plane backend), vanilla JavaScript ES2020+ (frontend) + Pekko HTTP 1.1.0, Tapir 1.11.11, Circe (JSON), ScalikeJDBC 4.3.2
 - 073-ai-rate-limit: Added Rust stable (node-agent only — no control plane changes) + reqwest 0.12 (existing), tokio 1 (existing, full features), tracing (existing), async-trait (existing)
 - 072-web-fetch-js-rendering: Added Rust stable (node agent only — no control-plane changes) + reqwest 0.12 (existing), serde_json 1 (existing), async-trait (existing), tokio 1 (existing), html2md (existing via fast_html2md crate)
-- 071-web-fetch-capability: Added Rust stable (node-agent), Scala 3.5+/JVM 21 (control plane — permission catalog only) + reqwest 0.12 (existing), fast_html2md (new — streaming HTML-to-Markdown via lol_html), async-trait (existing), serde_json (existing), tokio (existing)
 
 
 

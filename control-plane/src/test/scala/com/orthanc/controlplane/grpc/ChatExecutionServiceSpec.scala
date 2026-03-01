@@ -206,7 +206,7 @@ class ChatExecutionServiceSpec extends PostgresSpec:
       val taskId = UUID.randomUUID()
 
       val (roleId, conversationId) = DB.autoCommit { implicit session =>
-        val role = agentRoleRepository.insert(projectId, "analyst", Some("Test analyst"), accountId)
+        val role = agentRoleRepository.insert(projectId, "analyst", "Alice", Some("Test analyst"), accountId)
         val conv = conversationRepository.findOrCreate(projectId, role.id, accountId)
         (role.id, conv.id)
       }
@@ -256,7 +256,7 @@ class ChatExecutionServiceSpec extends PostgresSpec:
       val taskId = UUID.randomUUID()
 
       val (roleId, conversationId) = DB.autoCommit { implicit session =>
-        val role = agentRoleRepository.insert(projectId, "error-agent", None, accountId)
+        val role = agentRoleRepository.insert(projectId, "error-agent", "ErrorBot", None, accountId)
         val conv = conversationRepository.findOrCreate(projectId, role.id, accountId)
         (role.id, conv.id)
       }

@@ -852,6 +852,23 @@ button.small {
   appearance: auto;
 }
 
+.chat-provider-select {
+  font-size: 0.8rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 4px;
+  background: #f9fafb;
+  cursor: pointer;
+  padding: 2px 4px;
+  color: #374151;
+  outline: none;
+  appearance: auto;
+  margin-top: 2px;
+}
+
+.chat-provider-select.hidden {
+  display: none;
+}
+
 /* Connection status indicator */
 
 .connection-status {
