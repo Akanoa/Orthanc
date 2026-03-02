@@ -380,10 +380,7 @@ mod tests {
 
     #[test]
     fn normalize_url_host_only() {
-        assert_eq!(
-            normalize_url("https://gitlab.com"),
-            "https://gitlab.com"
-        );
+        assert_eq!(normalize_url("https://gitlab.com"), "https://gitlab.com");
     }
 
     #[tokio::test]
@@ -508,12 +505,20 @@ mod tests {
         let user = broker
             .lookup_by_url("task-42", "https://gitlab.com", "username")
             .await;
-        assert_eq!(user.as_deref(), Some("deploy-bot"), "push username lookup must succeed");
+        assert_eq!(
+            user.as_deref(),
+            Some("deploy-bot"),
+            "push username lookup must succeed"
+        );
 
         let pass = broker
             .lookup_by_url("task-42", "https://gitlab.com", "password")
             .await;
-        assert_eq!(pass.as_deref(), Some("glpat-xxxxxxxxxxxx"), "push password lookup must succeed");
+        assert_eq!(
+            pass.as_deref(),
+            Some("glpat-xxxxxxxxxxxx"),
+            "push password lookup must succeed"
+        );
     }
 
     #[tokio::test]
@@ -552,7 +557,11 @@ mod tests {
         let result = broker
             .lookup_by_url("t1", "https://gitlab.com/org/repo", "username")
             .await;
-        assert_eq!(result.as_deref(), Some("u1"), ".git suffix mismatch must not prevent match");
+        assert_eq!(
+            result.as_deref(),
+            Some("u1"),
+            ".git suffix mismatch must not prevent match"
+        );
 
         // Request with .git suffix (exact match after normalization)
         let result = broker
@@ -598,7 +607,10 @@ mod tests {
         let result = broker
             .lookup_by_url("t1", "https://gitlab.com", "username")
             .await;
-        assert!(result.is_some(), "host-only lookup must match at least one repo on that host");
+        assert!(
+            result.is_some(),
+            "host-only lookup must match at least one repo on that host"
+        );
     }
 
     #[tokio::test]
@@ -675,7 +687,11 @@ mod tests {
         let result = broker
             .lookup_by_url("t1", "https://gitlab.com", "username")
             .await;
-        assert_eq!(result.as_deref(), Some("user"), "host matching must be case-insensitive");
+        assert_eq!(
+            result.as_deref(),
+            Some("user"),
+            "host matching must be case-insensitive"
+        );
     }
 
     #[tokio::test]
@@ -694,7 +710,10 @@ mod tests {
         let result = broker
             .lookup_by_url("t1", "https://gitlab.com", "username")
             .await;
-        assert!(result.is_none(), "partial host prefix must not match a different domain");
+        assert!(
+            result.is_none(),
+            "partial host prefix must not match a different domain"
+        );
     }
 
     #[tokio::test]
@@ -750,7 +769,10 @@ mod tests {
 
     #[test]
     fn url_prefix_rejects_non_boundary() {
-        assert!(!is_url_prefix("https://gitlab.commando.io", "https://gitlab.com"));
+        assert!(!is_url_prefix(
+            "https://gitlab.commando.io",
+            "https://gitlab.com"
+        ));
     }
 
     /// Helper to construct a test lease with minimal boilerplate.

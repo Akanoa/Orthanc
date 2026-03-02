@@ -180,16 +180,14 @@ mod tests {
     #[test]
     fn parse_prompt_lowercase_username() {
         // Some git versions use lowercase
-        let (cred_type, url) =
-            parse_git_prompt("username for 'https://gitlab.com': ").unwrap();
+        let (cred_type, url) = parse_git_prompt("username for 'https://gitlab.com': ").unwrap();
         assert_eq!(cred_type, "username");
         assert_eq!(url, "https://gitlab.com");
     }
 
     #[test]
     fn parse_prompt_lowercase_password() {
-        let (cred_type, url) =
-            parse_git_prompt("password for 'https://gitlab.com': ").unwrap();
+        let (cred_type, url) = parse_git_prompt("password for 'https://gitlab.com': ").unwrap();
         assert_eq!(cred_type, "password");
         assert_eq!(url, "https://gitlab.com");
     }
