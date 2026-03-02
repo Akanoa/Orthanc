@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build orthanc-agent and orthanc-askpass binaries.
+# Build the orthanc-askpass binary.
 #
 # Usage:
 #   ./scripts/build.sh              # release build
@@ -48,9 +48,9 @@ else
     CARGO_FLAGS="--release"
 fi
 
-echo "Building orthanc-agent + orthanc-askpass ($PROFILE)..."
+echo "Building orthanc-askpass ($PROFILE)..."
 cd "$PROJECT_DIR"
-cargo build $CARGO_FLAGS --workspace
+cargo build $CARGO_FLAGS -p orthanc-askpass
 
 # Determine binary extension
 EXT=""
@@ -58,27 +58,18 @@ if [[ "$(uname -s)" == *MINGW* ]] || [[ "$(uname -s)" == *MSYS* ]] || [[ "$(unam
     EXT=".exe"
 fi
 
-AGENT="$TARGET_DIR/orthanc-agent${EXT}"
 ASKPASS="$TARGET_DIR/orthanc-askpass${EXT}"
 
-# Verify both binaries exist
-if [[ ! -f "$AGENT" ]]; then
-    echo "ERROR: orthanc-agent not found at $AGENT" >&2
-    exit 1
-fi
 if [[ ! -f "$ASKPASS" ]]; then
     echo "ERROR: orthanc-askpass not found at $ASKPASS" >&2
     exit 1
 fi
 
-echo "Built:"
-echo "  $AGENT"
-echo "  $ASKPASS"
+echo "Built: $ASKPASS"
 
 # Copy to output directory if specified
 if [[ -n "$OUTPUT_DIR" ]]; then
     mkdir -p "$OUTPUT_DIR"
-    cp "$AGENT" "$OUTPUT_DIR/"
     cp "$ASKPASS" "$OUTPUT_DIR/"
     echo "Copied to $OUTPUT_DIR/"
 fi
