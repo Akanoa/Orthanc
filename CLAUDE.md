@@ -66,6 +66,8 @@ Auto-generated from all feature plans. Last updated: 2026-02-11
 - No schema changes. Existing `project_repositories` table (V019) provides encrypted git credentials. (076-agent-git-workspace)
 - Rust stable (node-agent), Scala 3.5+/JVM 21 (control-plane) + git2 0.20 (local staging/commit), git CLI >= 2.30 (push/rebase), glob 0.3 (FileScope matching), secrecy 0.10 (credentials), tokio 1 (async), tonic 0.14 (gRPC); existing Scala deps (ScalikeJDBC, pekko-grpc) (077-agent-git-write)
 - No schema changes. Existing `project_repositories` (V019), `platform_permissions` (V024/V025), `project_agent_role_permissions` (V024) (077-agent-git-write)
+- Rust stable 1.93+ (node-agent only) + tokio 1 (process, time, io), nix 0.29 (new — sched, signal, process), landlock 0.4 (new — filesystem restriction), async-trait 0.1 (existing), serde_json 1 (existing) (078-agent-shell-exec)
+- N/A (no database changes for node-agent; one Flyway migration for control-plane permission) (078-agent-shell-exec)
 
 - Scala 3.5+/JVM 21 (control plane) + Rust stable (node agent) + sysinfo crate (RAM detection), Flyway V015 (NUMERIC CPU columns), pekko-grpc 1.1.1 (039-enrollment-resource-quota)
 - PostgreSQL (ALTER COLUMN INTEGER → NUMERIC(10,2) on enrollment_tokens.requested_cpu_cores, node_registrations.reserved_cpu_cores) (039-enrollment-resource-quota)
@@ -91,9 +93,9 @@ cargo test; cargo clippy
 Rust (stable) for node agents (ADR-0002); Scala 3.5+/JVM 21 for control-plane side (ADR-0002): Follow standard conventions
 
 ## Recent Changes
+- 078-agent-shell-exec: Added Rust stable 1.93+ (node-agent only) + tokio 1 (process, time, io), nix 0.29 (new — sched, signal, process), landlock 0.4 (new — filesystem restriction), async-trait 0.1 (existing), serde_json 1 (existing)
 - 077-agent-git-write: Added Rust stable (node-agent), Scala 3.5+/JVM 21 (control-plane) + git2 0.20 (local staging/commit), git CLI >= 2.30 (push/rebase), glob 0.3 (FileScope matching), secrecy 0.10 (credentials), tokio 1 (async), tonic 0.14 (gRPC); existing Scala deps (ScalikeJDBC, pekko-grpc)
 - 076-agent-git-workspace: Added Rust stable (node agent), Scala 3.5+/JVM 21 (control plane) + git2 (new), secrecy (new), tokio (existing), tonic 0.14 (existing), git CLI >= 2.30 (runtime), ScalikeJDBC (existing), pekko-grpc 1.1.1 (existing)
-- 075-agent-role-separation: Added Scala 3.5+ / JVM 21 (control plane), Rust stable (node agent — no changes), vanilla JavaScript ES2020+ (frontend) + Pekko HTTP 1.1.0, Tapir 1.11.11, Circe (JSON), ScalikeJDBC 4.3.2, pekko-grpc 1.1.1
 
 
 

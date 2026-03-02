@@ -29,6 +29,7 @@ object PermissionCatalog:
   // Operational permissions
   val AiComplete: PermissionDef         = PermissionDef("ai_complete", "AI Completion", "Call AI providers for text completion and reasoning", "operational")
   val ShellExec: PermissionDef          = PermissionDef("shell_exec", "Shell Execute", "Execute shell commands in sandboxed environments", "operational")
+  val ShellExecInternet: PermissionDef  = PermissionDef("shell_exec_internet", "Shell Execute (Internet)", "Execute shell commands in sandboxed environments with network access", "operational")
   val SpawnChild: PermissionDef         = PermissionDef("spawn_child", "Spawn Child", "Create child tasks in the task execution tree", "operational")
   val InternetSearch: PermissionDef     = PermissionDef("internet_search", "Internet Search", "Perform web searches for research purposes", "operational")
   val WebFetch: PermissionDef           = PermissionDef("web_fetch", "Web Fetch", "Fetch and read web page content", "operational")
@@ -52,12 +53,12 @@ object PermissionCatalog:
   val ApproveUxReview: PermissionDef    = PermissionDef("approve_ux_review", "Approve UX Review", "Authority to approve UX design feedback", "authority")
   val ApproveSecurityReview: PermissionDef = PermissionDef("approve_security_review", "Approve Security Review", "Authority to approve security review findings", "authority")
 
-  /** All 31 platform permissions. */
+  /** All 32 platform permissions. */
   val all: List[PermissionDef] = List(
     SendOrder, SendPeerMessage, SendResponse,
     GitCommit, GitRead, CreateBranch, MergeFeature, RequestProtectedMerge,
     FileRead, FileWrite, FilePermission,
-    AiComplete, ShellExec, SpawnChild, InternetSearch, WebFetch, PresentDesign, Escalate, RequestTools, TaskComplete,
+    AiComplete, ShellExec, ShellExecInternet, SpawnChild, InternetSearch, WebFetch, PresentDesign, Escalate, RequestTools, TaskComplete,
     SpawnArchitect, SpawnDesigner, SpawnMergeMaster, SpawnDeveloper,
     InitiateAnalysis, RefineScope, ApproveDesign, AssignTask, ApproveMerge, ApproveUxReview, ApproveSecurityReview
   )

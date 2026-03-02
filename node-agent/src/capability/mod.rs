@@ -3,6 +3,7 @@ pub mod fetch;
 pub mod file_scope;
 pub mod render;
 pub mod search;
+pub mod shell_exec;
 pub mod validation;
 
 use std::collections::HashMap;
