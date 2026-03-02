@@ -1,5 +1,6 @@
 pub mod builtin;
 pub mod fetch;
+pub mod file_scope;
 pub mod render;
 pub mod search;
 pub mod validation;
@@ -19,6 +20,18 @@ pub struct CapabilityContext {
     pub fencing_token: u64,
     /// Workspace path (set when git workspace is provisioned).
     pub workspace_path: Option<std::path::PathBuf>,
+    /// File scope restrictions for write operations.
+    pub file_scope: Option<file_scope::FileScope>,
+    /// Agent role name (e.g., "developer", "architect").
+    pub agent_role: Option<String>,
+    /// Correlation ID for tracing (mapped from conversation_id).
+    pub correlation_id: Option<String>,
+    /// Step number in the multi-turn execution loop.
+    pub step_number: u32,
+    /// Path to the askpass binary (for git CLI credential injection).
+    pub askpass_bin: Option<std::path::PathBuf>,
+    /// IPC socket path for credential broker.
+    pub cred_socket: Option<String>,
 }
 
 /// Errors returned by capability execution.

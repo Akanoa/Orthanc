@@ -74,8 +74,13 @@ message ChatTaskAssignment {
 
   // Git workspace configuration (optional).
   // Populated when the project has configured git repositories
-  // and the capability_whitelist includes git_read.
+  // and the capability_whitelist includes any git/file capability.
   optional orthanc.git.v1.WorkspaceConfig workspace_config = 10;
+
+  // Agent role name (e.g., "developer", "architect").
+  // Used by the node agent to construct structured commit messages
+  // and per-agent author identity.
+  string agent_role = 11;
 }
 
 message ConversationMessage {
