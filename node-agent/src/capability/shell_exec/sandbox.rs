@@ -17,7 +17,6 @@ pub async fn run_command(
     args: &[String],
 ) -> Result<CommandResult, std::io::Error> {
     use super::output::read_bounded;
-    use std::os::unix::process::CommandExt;
     use std::time::Instant;
 
     let workspace = config.workspace_dir.clone();
@@ -48,10 +47,7 @@ pub async fn run_command(
                     nix::sched::CloneFlags::CLONE_NEWUSER | nix::sched::CloneFlags::CLONE_NEWNET,
                 )
                 .map_err(|e| {
-                    std::io::Error::new(
-                        std::io::ErrorKind::Other,
-                        format!("unshare(CLONE_NEWNET) failed: {e}"),
-                    )
+                    std::io::Error::other(format!("unshare(CLONE_NEWNET) failed: {e}"))
                 })?;
             }
 
@@ -178,8 +174,7 @@ fn apply_landlock(workspace: &std::path::Path) -> Result<(), std::io::Error> {
     let status = ruleset.restrict_self().map_err(ll_err)?;
 
     if status.ruleset == RulesetStatus::NotEnforced {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::Other,
+        return Err(std::io::Error::other(
             "Landlock not supported on this kernel (requires Linux 5.13+). \
              Shell execution requires filesystem sandboxing.",
         ));
@@ -190,7 +185,7 @@ fn apply_landlock(workspace: &std::path::Path) -> Result<(), std::io::Error> {
 
 #[cfg(unix)]
 fn ll_err(e: impl std::fmt::Display) -> std::io::Error {
-    std::io::Error::new(std::io::ErrorKind::Other, format!("Landlock error: {e}"))
+    std::io::Error::other(format!("Landlock error: {e}"))
 }
 
 #[cfg(unix)]

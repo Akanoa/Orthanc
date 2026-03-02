@@ -114,7 +114,6 @@ mod tests {
     #[cfg(unix)]
     mod unix_integration {
         use super::*;
-        use std::fs;
 
         fn test_config(workspace: &std::path::Path, network_isolated: bool) -> SandboxConfig {
             SandboxConfig {
