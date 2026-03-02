@@ -626,6 +626,12 @@ fn make_test_ctx() -> CapabilityContext {
         task_id: "test-task".to_string(),
         fencing_token: 1,
         workspace_path: None,
+        file_scope: None,
+        agent_role: None,
+        correlation_id: None,
+        step_number: 0,
+        askpass_bin: None,
+        cred_socket: None,
     }
 }
 

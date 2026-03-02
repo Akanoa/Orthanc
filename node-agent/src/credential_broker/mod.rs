@@ -49,12 +49,16 @@ impl CredentialBroker {
         self.leases.lock().await.insert(key, lease);
     }
 
-    /// Look up a credential by URL using exact match.
+    /// Look up a credential by URL using exact match, then bidirectional prefix match.
     /// Returns the username or token depending on the requested type.
+    ///
+    /// Git's GIT_ASKPASS prompt only includes scheme+host (e.g., `https://gitlab.com`),
+    /// while stored credentials use the full repository URL (e.g., `https://gitlab.com/org/repo.git`).
+    /// Bidirectional prefix matching handles both directions.
     pub async fn lookup_by_url(&self, uruk_id: &str, url: &str, cred_type: &str) -> Option<String> {
         let leases = self.leases.lock().await;
 
-        // Normalize URL for matching: lowercase host, strip trailing slash
+        // Normalize URL for matching: lowercase host, strip trailing slash, strip .git suffix
         let normalized_url = normalize_url(url);
 
         // Exact match first
@@ -69,7 +73,10 @@ impl CredentialBroker {
             }
         }
 
-        // Fallback: longest prefix match across all leases for this uruk
+        // Fallback: bidirectional prefix match across all leases for this uruk.
+        // Check both directions:
+        //   1. requested starts with stored (stored URL is shorter/equal)
+        //   2. stored starts with requested (git prompt is scheme+host only)
         let mut best_match: Option<(&CredentialLease, usize)> = None;
         for ((uid, _repo_url), lease) in leases.iter() {
             if uid != uruk_id {
@@ -79,8 +86,11 @@ impl CredentialBroker {
                 continue;
             }
             let lease_url = normalize_url(&lease.repository_url);
-            if normalized_url.starts_with(&lease_url) {
-                let len = lease_url.len();
+            let matches = normalized_url.starts_with(&lease_url)
+                || lease_url.starts_with(&normalized_url);
+            if matches {
+                // Use the longer URL length as match score (more specific = better)
+                let len = lease_url.len().max(normalized_url.len());
                 if best_match.is_none()
                     || best_match
                         .as_ref()
@@ -220,7 +230,10 @@ async fn run_ipc_server(
                     Some((cred_type, url)) => {
                         let leases_guard = leases.lock().await;
 
-                        // Look up by URL prefix match
+                        // Bidirectional prefix match: git's GIT_ASKPASS prompt may contain
+                        // only scheme+host (e.g., "https://gitlab.com") while stored URLs
+                        // have the full path (e.g., "https://gitlab.com/org/repo.git"),
+                        // or vice versa. Match in either direction.
                         let normalized_url = normalize_url(url);
                         let mut best_match: Option<(&CredentialLease, usize)> = None;
 
@@ -234,8 +247,10 @@ async fn run_ipc_server(
                                 continue;
                             }
                             let lease_url = normalize_url(&lease.repository_url);
-                            if normalized_url.starts_with(&lease_url) {
-                                let len = lease_url.len();
+                            let matches = normalized_url.starts_with(&lease_url)
+                                || lease_url.starts_with(&normalized_url);
+                            if matches {
+                                let len = lease_url.len().max(normalized_url.len());
                                 if best_match.is_none()
                                     || best_match
                                         .as_ref()
@@ -253,6 +268,13 @@ async fn run_ipc_server(
                                 _ => "ERROR\tunknown credential type\n".to_string(),
                             },
                             None => {
+                                tracing::debug!(
+                                    uruk_id = %uruk_id,
+                                    requested_url = %url,
+                                    normalized_url = %normalized_url,
+                                    lease_count = leases_guard.len(),
+                                    "no credential lease matched for URL"
+                                );
                                 "ERROR\tno credentials configured for this repository\n".to_string()
                             }
                         }
@@ -276,9 +298,10 @@ async fn run_ipc_server(
     }
 }
 
-/// Normalize a URL for comparison: lowercase host, strip trailing slashes.
+/// Normalize a URL for comparison: lowercase host, strip trailing slashes, strip `.git` suffix.
 fn normalize_url(url: &str) -> String {
     let url = url.trim_end_matches('/');
+    let url = url.strip_suffix(".git").unwrap_or(url);
     // Lowercase just the host portion
     if let Some(scheme_end) = url.find("://") {
         let after_scheme = &url[scheme_end + 3..];
@@ -316,7 +339,130 @@ mod tests {
     fn normalize_url_preserves_path_case() {
         assert_eq!(
             normalize_url("https://gitlab.com/MyOrg/MyRepo.git"),
-            "https://gitlab.com/MyOrg/MyRepo.git"
+            "https://gitlab.com/MyOrg/MyRepo"
         );
+    }
+
+    #[test]
+    fn normalize_url_strips_git_suffix() {
+        assert_eq!(
+            normalize_url("https://gitlab.com/org/repo.git"),
+            "https://gitlab.com/org/repo"
+        );
+    }
+
+    #[test]
+    fn normalize_url_strips_git_suffix_and_trailing_slash() {
+        assert_eq!(
+            normalize_url("https://gitlab.com/org/repo.git/"),
+            "https://gitlab.com/org/repo"
+        );
+    }
+
+    #[test]
+    fn normalize_url_host_only() {
+        assert_eq!(
+            normalize_url("https://gitlab.com"),
+            "https://gitlab.com"
+        );
+    }
+
+    #[tokio::test]
+    async fn lookup_matches_host_only_against_full_url() {
+        // Git's GIT_ASKPASS prompt sends scheme+host only (e.g., "https://gitlab.com")
+        // but credentials are stored with the full repository URL.
+        let broker = CredentialBroker::new();
+        let lease = CredentialLease {
+            uruk_id: "task-1".to_string(),
+            task_id: "task-1".to_string(),
+            fencing_token: 0,
+            repository_url: "https://gitlab.com/org/repo.git".to_string(),
+            username: secrecy::SecretString::from("deploy-token".to_string()),
+            token: secrecy::SecretString::from("glpat-secret123".to_string()),
+            provisioned_at: chrono::Utc::now(),
+            expires_at: None,
+            state: LeaseState::Active,
+        };
+        broker.store_lease(lease).await;
+
+        // Lookup with host-only URL (what git sends)
+        let username = broker
+            .lookup_by_url("task-1", "https://gitlab.com", "username")
+            .await;
+        assert_eq!(username.as_deref(), Some("deploy-token"));
+
+        let password = broker
+            .lookup_by_url("task-1", "https://gitlab.com", "password")
+            .await;
+        assert_eq!(password.as_deref(), Some("glpat-secret123"));
+    }
+
+    #[tokio::test]
+    async fn lookup_matches_full_url_against_full_url() {
+        let broker = CredentialBroker::new();
+        let lease = CredentialLease {
+            uruk_id: "task-1".to_string(),
+            task_id: "task-1".to_string(),
+            fencing_token: 0,
+            repository_url: "https://gitlab.com/org/repo.git".to_string(),
+            username: secrecy::SecretString::from("user".to_string()),
+            token: secrecy::SecretString::from("token".to_string()),
+            provisioned_at: chrono::Utc::now(),
+            expires_at: None,
+            state: LeaseState::Active,
+        };
+        broker.store_lease(lease).await;
+
+        // Lookup with full URL (exact match after normalization strips .git)
+        let result = broker
+            .lookup_by_url("task-1", "https://gitlab.com/org/repo.git", "username")
+            .await;
+        assert_eq!(result.as_deref(), Some("user"));
+    }
+
+    #[tokio::test]
+    async fn lookup_no_match_different_host() {
+        let broker = CredentialBroker::new();
+        let lease = CredentialLease {
+            uruk_id: "task-1".to_string(),
+            task_id: "task-1".to_string(),
+            fencing_token: 0,
+            repository_url: "https://gitlab.com/org/repo.git".to_string(),
+            username: secrecy::SecretString::from("user".to_string()),
+            token: secrecy::SecretString::from("token".to_string()),
+            provisioned_at: chrono::Utc::now(),
+            expires_at: None,
+            state: LeaseState::Active,
+        };
+        broker.store_lease(lease).await;
+
+        // Different host should not match
+        let result = broker
+            .lookup_by_url("task-1", "https://github.com", "username")
+            .await;
+        assert!(result.is_none());
+    }
+
+    #[tokio::test]
+    async fn lookup_no_match_different_uruk() {
+        let broker = CredentialBroker::new();
+        let lease = CredentialLease {
+            uruk_id: "task-1".to_string(),
+            task_id: "task-1".to_string(),
+            fencing_token: 0,
+            repository_url: "https://gitlab.com/org/repo.git".to_string(),
+            username: secrecy::SecretString::from("user".to_string()),
+            token: secrecy::SecretString::from("token".to_string()),
+            provisioned_at: chrono::Utc::now(),
+            expires_at: None,
+            state: LeaseState::Active,
+        };
+        broker.store_lease(lease).await;
+
+        // Different uruk_id should not match
+        let result = broker
+            .lookup_by_url("task-2", "https://gitlab.com", "username")
+            .await;
+        assert!(result.is_none());
     }
 }
