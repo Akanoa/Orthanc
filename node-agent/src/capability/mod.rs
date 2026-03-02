@@ -13,10 +13,12 @@ use tracing::warn;
 pub use builtin::register_builtins;
 pub use validation::ValidationError;
 
-/// Context passed to capability execution. Minimal stub for now.
+/// Context passed to capability execution.
 pub struct CapabilityContext {
     pub task_id: String,
     pub fencing_token: u64,
+    /// Workspace path (set when git workspace is provisioned).
+    pub workspace_path: Option<std::path::PathBuf>,
 }
 
 /// Errors returned by capability execution.

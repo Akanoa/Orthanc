@@ -125,6 +125,9 @@ service CredentialService {
   rpc ProvisionCredentials(ProvisionCredentialsRequest) returns (ProvisionCredentialsResponse);
   rpc RenewCredentials(RenewCredentialsRequest) returns (RenewCredentialsResponse);
   rpc RevokeCredentials(RevokeCredentialsRequest) returns (RevokeCredentialsResponse);
+
+  // Pull direction — node agent requests credentials from control plane
+  rpc FetchProjectCredentials(FetchProjectCredentialsRequest) returns (FetchProjectCredentialsResponse);
 }
 
 message ProvisionCredentialsRequest {
@@ -159,6 +162,7 @@ message RenewCredentialsRequest {
   string uruk_id = 1;
   string task_id = 2;
   uint64 fencing_token = 3;
+  string repository_url = 4;  // Which repo's credential to renew
 }
 
 message RenewCredentialsResponse {
@@ -176,6 +180,30 @@ message RevokeCredentialsRequest {
 
 message RevokeCredentialsResponse {
   bool revoked = 1;
+}
+
+// Pull-direction credential fetch: node agent requests all credentials for a project.
+message FetchProjectCredentialsRequest {
+  string project_id = 1;     // Project to fetch credentials for
+  string node_id = 2;        // Requesting node (validated against mTLS cert)
+  string task_id = 3;        // Task correlation
+  uint64 fencing_token = 4;  // Current fencing token
+}
+
+message FetchProjectCredentialsResponse {
+  repeated RepositoryCredential credentials = 1;
+  string error = 2;          // Non-empty on failure
+}
+
+message RepositoryCredential {
+  string repository_id = 1;    // UUID from project_repositories.id
+  string repository_url = 2;   // Git URL
+  string label = 3;            // Human-readable label
+  string default_branch = 4;   // Default branch (e.g., "main")
+  oneof credential {
+    GitHttpsCredential https = 5;
+    GitSshCredential ssh = 6;
+  }
 }
 
 // =============================================================

@@ -1,0 +1,10 @@
+[package]
+name = "orthanc-askpass"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.93"
+description = "GIT_ASKPASS helper — serves git credentials from the orthanc credential broker via IPC"
+license = "MIT"
+
+# Intentionally minimal: no async runtime, no gRPC, just std I/O.
+[dependencies]

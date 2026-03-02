@@ -311,8 +311,12 @@ fn spawn_heartbeat_loop(
     let chat_cred = cred.clone();
     let chat_url = url.clone();
     let chat_sig = signal.clone();
+    let chat_cred_dir = config.credential_dir.clone();
     tokio::spawn(crate::chat::chat_channel_loop(
-        chat_cred, chat_url, chat_sig,
+        chat_cred,
+        chat_url,
+        chat_sig,
+        chat_cred_dir,
     ));
 
     join_set.spawn(heartbeat_loop(

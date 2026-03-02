@@ -11,6 +11,7 @@ import com.orthanc.controlplane.repository.{
   NodeRegistrationRepository
 }
 import com.orthanc.uruk.v1.{ChatTaskAssignment, ConversationMessage}
+import orthanc.git.v1.WorkspaceConfig
 import com.typesafe.scalalogging.LazyLogging
 import io.circe.Json
 import io.circe.syntax.*
@@ -30,7 +31,8 @@ class ChatService(
     aiProviderRepository: AiProviderRepository,
     agentRoleRepository: AgentRoleRepository,
     nodeRegistrationRepository: NodeRegistrationRepository,
-    encryptionService: EncryptionService
+    encryptionService: EncryptionService,
+    projectRepositoryService: ProjectRepositoryService
 )(using ec: ExecutionContext)
     extends LazyLogging:
 
@@ -153,6 +155,19 @@ class ChatService(
     // Decrypt API key for transmission to node (transient — never logged)
     val apiKey = pwc.encryptedApiKey.map(encryptionService.decryptString).getOrElse("")
 
+    // Build workspace_config when git_read is in the capability whitelist
+    val workspaceConfig =
+      if capabilityWhitelist.contains("git_read") then
+        val repos = projectRepositoryService.getDecryptedCredentials(projectId)
+        repos.headOption.map { repo =>
+          WorkspaceConfig(
+            repositoryUrl = repo.repositoryUrl,
+            branch = "main",
+            cloneDepth = 1
+          )
+        }
+      else None
+
     val assignment = ChatTaskAssignment(
       taskId = taskId.toString,
       conversationId = conversationId.toString,
@@ -162,7 +177,8 @@ class ChatService(
       model = model,
       systemPrompt = systemPrompt,
       messages = history.map(m => ConversationMessage(role = m.role, content = m.content)),
-      capabilityWhitelist = capabilityWhitelist
+      capabilityWhitelist = capabilityWhitelist,
+      workspaceConfig = workspaceConfig
     )
 
     logger.debug(s"Routing chat task through node: task=$taskId project=$projectId agent=$agentId")

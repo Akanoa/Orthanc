@@ -5,9 +5,12 @@ import com.orthanc.controlplane.repository.{
   AgentRoleRepository,
   AiCredentialRepository,
   AiProviderRepository,
+  AuditRepository,
   ConversationMessageRepository,
   ConversationRepository,
-  NodeRegistrationRepository
+  NodeRegistrationRepository,
+  ProjectRepository,
+  ProjectRepositoryRepository
 }
 import com.orthanc.controlplane.test.{PostgresSpec, TestDataFactory}
 import scalikejdbc.*
@@ -29,6 +32,9 @@ class ChatServiceSpec extends PostgresSpec:
   private val aiChatService = AiChatService(encryptionService, testMode = true)
   private val chatStreamManager = ChatStreamManager()
   private val chatNodeManager = ChatNodeManager()
+  private val projectRepositoryService = ProjectRepositoryService(
+    ProjectRepositoryRepository(), ProjectRepository(), encryptionService, AuditRepository()
+  )
 
   private given scala.concurrent.ExecutionContext =
     scala.concurrent.ExecutionContext.global
@@ -43,7 +49,8 @@ class ChatServiceSpec extends PostgresSpec:
     aiProviderRepository,
     agentRoleRepository,
     nodeRegistrationRepository,
-    encryptionService
+    encryptionService,
+    projectRepositoryService
   )
 
   private def setupProject(): (UUID, UUID, UUID) =

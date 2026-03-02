@@ -27,7 +27,7 @@ RUN apt-get update -qq \
        curl git ca-certificates gnupg \
        postgresql-client \
        protobuf-compiler libprotobuf-dev \
-       build-essential \
+       build-essential pkg-config libssl-dev \
     && mkdir -p /etc/apt/keyrings \
     && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
        | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg \

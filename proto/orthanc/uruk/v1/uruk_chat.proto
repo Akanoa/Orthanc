@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package orthanc.uruk.v1;
 
+import "orthanc/git/v1/git_operations.proto";
+
 option java_package = "com.orthanc.uruk.v1";
 option java_multiple_files = true;
 
@@ -69,6 +71,11 @@ message ChatTaskAssignment {
   string system_prompt = 7;
   repeated ConversationMessage messages = 8;  // Conversation history for multi-turn context
   repeated string capability_whitelist = 9;   // Capability names the agent may use (empty = default all)
+
+  // Git workspace configuration (optional).
+  // Populated when the project has configured git repositories
+  // and the capability_whitelist includes git_read.
+  optional orthanc.git.v1.WorkspaceConfig workspace_config = 10;
 }
 
 message ConversationMessage {

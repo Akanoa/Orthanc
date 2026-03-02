@@ -3,11 +3,16 @@ use std::process::Command;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     tonic_prost_build::configure()
         .build_server(false)
+        .type_attribute(
+            "orthanc.uruk.v1.ControlPlaneChatEvent.event",
+            "#[allow(clippy::large_enum_variant)]",
+        )
         .compile_protos(
             &[
                 "../proto/orthanc/enrollment/v1/node_enrollment.proto",
                 "../proto/orthanc/uruk/v1/uruk_observability.proto",
                 "../proto/orthanc/uruk/v1/uruk_chat.proto",
+                "../proto/orthanc/git/v1/git_operations.proto",
             ],
             &["../proto"],
         )?;

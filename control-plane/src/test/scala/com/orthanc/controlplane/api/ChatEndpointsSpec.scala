@@ -14,7 +14,8 @@ import com.orthanc.controlplane.repository.{
   MembershipRepository,
   NodeCredentialRepository,
   NodeRegistrationRepository,
-  ProjectRepository
+  ProjectRepository,
+  ProjectRepositoryRepository
 }
 import com.orthanc.controlplane.service.{
   AgentRoleService,
@@ -23,6 +24,7 @@ import com.orthanc.controlplane.service.{
   ChatService,
   ChatStreamManager,
   EncryptionService,
+  ProjectRepositoryService,
   ProjectService
 }
 import com.orthanc.controlplane.test.{PostgresSetup, TestDataFactory}
@@ -94,6 +96,9 @@ class ChatEndpointsSpec
   private val aiChatService = AiChatService(encryptionService, testMode = true)
   private val chatStreamManager = ChatStreamManager()
   private val chatNodeManager = ChatNodeManager()
+  private val projectRepositoryService = ProjectRepositoryService(
+    ProjectRepositoryRepository(), projectRepository, encryptionService, auditRepository
+  )
 
   private given org.apache.pekko.stream.Materializer =
     org.apache.pekko.stream.Materializer(system)
@@ -108,7 +113,8 @@ class ChatEndpointsSpec
     aiProviderRepository,
     agentRoleRepository,
     registrationRepository,
-    encryptionService
+    encryptionService,
+    projectRepositoryService
   )
 
   private val endpoints = ChatEndpoints(

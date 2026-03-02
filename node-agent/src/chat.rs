@@ -1,9 +1,11 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::StreamExt;
+use secrecy::SecretString;
 use tokio::sync::{mpsc, Mutex};
 use tonic::Streaming;
 
@@ -13,13 +15,19 @@ use crate::ai::{self, ConversationMessage, ToolCall, ToolCallParseEvent, ToolRes
 use crate::capability::register_builtins;
 use crate::connection;
 use crate::credential::ProjectCredential;
+use crate::credential_broker::lease::{CredentialLease, LeaseState};
+use crate::credential_broker::CredentialBroker;
 use crate::heartbeat::backoff_duration;
+use crate::proto::git::{
+    credential_service_client::CredentialServiceClient, FetchProjectCredentialsRequest,
+};
 use crate::proto::uruk::{
     chat_execution_service_client::ChatExecutionServiceClient, control_plane_chat_event,
     node_chat_event, ChatComplete, ChatError, ChatTaskAssignment, ChatToken, ControlPlaneChatEvent,
     NodeChatEvent, NodeReady,
 };
 use crate::shutdown::ShutdownSignal;
+use crate::workspace::WorkspaceManager;
 
 const MAX_ITERATIONS: usize = 20;
 
@@ -37,6 +45,7 @@ pub async fn chat_channel_loop(
     credential: ProjectCredential,
     control_plane_url: String,
     mut shutdown: ShutdownSignal,
+    credential_dir: PathBuf,
 ) {
     let project_id = credential.metadata.project_id;
     let node_id = credential.metadata.node_id;
@@ -45,6 +54,14 @@ pub async fn chat_channel_loop(
     // Create shared rate limiter from env vars (if configured)
     let rate_limiter: Option<Arc<Mutex<RateLimiter>>> =
         RateLimiter::from_env().map(|rl| Arc::new(Mutex::new(rl)));
+
+    // Create shared credential broker and workspace manager
+    let credential_broker = Arc::new(Mutex::new(CredentialBroker::new()));
+    let workspace_base = credential_dir
+        .parent()
+        .unwrap_or(&credential_dir)
+        .join("workspaces");
+    let workspace_manager = Arc::new(Mutex::new(WorkspaceManager::new(workspace_base)));
 
     tracing::info!(
         project_id = %project_id,
@@ -131,7 +148,17 @@ pub async fn chat_channel_loop(
         }
 
         // Process incoming events from CP
-        let disconnected = process_stream(incoming, tx, &mut shutdown, rate_limiter.clone()).await;
+        let disconnected = process_stream(
+            incoming,
+            tx,
+            &mut shutdown,
+            rate_limiter.clone(),
+            credential_broker.clone(),
+            workspace_manager.clone(),
+            credential.clone(),
+            control_plane_url.clone(),
+        )
+        .await;
 
         if !disconnected {
             // Clean shutdown
@@ -158,11 +185,16 @@ pub async fn chat_channel_loop(
 
 /// Process the bidirectional stream. Returns `true` if disconnected (should retry),
 /// `false` if shutdown was requested.
+#[allow(clippy::too_many_arguments)]
 async fn process_stream(
     mut incoming: Streaming<ControlPlaneChatEvent>,
     tx: mpsc::Sender<NodeChatEvent>,
     shutdown: &mut ShutdownSignal,
     rate_limiter: Option<Arc<Mutex<RateLimiter>>>,
+    credential_broker: Arc<Mutex<CredentialBroker>>,
+    workspace_manager: Arc<Mutex<WorkspaceManager>>,
+    credential: ProjectCredential,
+    control_plane_url: String,
 ) -> bool {
     loop {
         tokio::select! {
@@ -173,8 +205,21 @@ async fn process_stream(
                             Some(control_plane_chat_event::Event::Assignment(assignment)) => {
                                 let tx_clone = tx.clone();
                                 let rl_clone = rate_limiter.clone();
+                                let broker_clone = credential_broker.clone();
+                                let wm_clone = workspace_manager.clone();
+                                let cred_clone = credential.clone();
+                                let cp_url = control_plane_url.clone();
                                 tokio::spawn(async move {
-                                    execute_chat_task(assignment, tx_clone, rl_clone).await;
+                                    execute_chat_task(
+                                        assignment,
+                                        tx_clone,
+                                        rl_clone,
+                                        broker_clone,
+                                        wm_clone,
+                                        cred_clone,
+                                        cp_url,
+                                    )
+                                    .await;
                                 });
                             }
                             Some(control_plane_chat_event::Event::Cancellation(cancel)) => {
@@ -213,6 +258,10 @@ async fn execute_chat_task(
     assignment: ChatTaskAssignment,
     tx: mpsc::Sender<NodeChatEvent>,
     rate_limiter: Option<Arc<Mutex<RateLimiter>>>,
+    credential_broker: Arc<Mutex<CredentialBroker>>,
+    workspace_manager: Arc<Mutex<WorkspaceManager>>,
+    project_credential: ProjectCredential,
+    control_plane_url: String,
 ) {
     let task_id = assignment.task_id.clone();
     let start = std::time::Instant::now();
@@ -223,8 +272,34 @@ async fn execute_chat_task(
         model = %assignment.model,
         endpoint = %assignment.endpoint_url,
         message_count = assignment.messages.len(),
+        has_workspace_config = assignment.workspace_config.is_some(),
         "executing chat task"
     );
+
+    // If workspace_config is present, fetch and store git credentials
+    if let Some(ref ws_config) = assignment.workspace_config {
+        if let Err(e) = fetch_and_store_credentials(
+            &project_credential,
+            &control_plane_url,
+            &task_id,
+            &credential_broker,
+        )
+        .await
+        {
+            tracing::warn!(
+                task_id = %task_id,
+                error = %e,
+                "failed to fetch git credentials, git operations will fail"
+            );
+        } else {
+            tracing::debug!(
+                task_id = %task_id,
+                repository_url = %ws_config.repository_url,
+                branch = %ws_config.branch,
+                "git credentials fetched and stored in broker"
+            );
+        }
+    }
 
     let adapter = match ai::get_adapter(&assignment.provider_type) {
         Some(a) => a,
@@ -499,12 +574,61 @@ async fn execute_chat_task(
                 break;
             }
 
-            // Dispatch to capability (stubs return Permanent error)
+            // Lazy workspace provisioning: if git_read is called and workspace not ready, provision it
+            if tc.name == "git_read" {
+                if let Some(ref ws_config) = assignment.workspace_config {
+                    let mut wm = workspace_manager.lock().await;
+                    let broker = credential_broker.lock().await;
+                    let askpass_bin = find_askpass_binary();
+                    let cred_socket = broker.ipc_path(&task_id).unwrap_or("").to_string();
+                    drop(broker);
+
+                    if let Err(e) = wm
+                        .get_or_provision(
+                            &task_id,
+                            &project_credential.metadata.project_id.to_string(),
+                            &ws_config.repository_url,
+                            &ws_config.branch,
+                            ws_config.clone_depth,
+                            &askpass_bin,
+                            &cred_socket,
+                        )
+                        .await
+                    {
+                        tool_results.push(ToolResult {
+                            tool_call_id: tc.id.clone(),
+                            content: format!("Failed to provision git workspace: {}", e),
+                            is_error: true,
+                        });
+                        messages.push(ConversationMessage::ToolResult {
+                            tool_call_id: tc.id.clone(),
+                            content: format!("Failed to provision git workspace: {}", e),
+                            is_error: true,
+                        });
+                        continue;
+                    }
+                }
+            }
+
+            // Build capability context with workspace path if available
+            let workspace_path = {
+                let wm = workspace_manager.lock().await;
+                wm.get(&task_id).and_then(|ws| {
+                    if ws.state == crate::workspace::WorkspaceState::Ready {
+                        Some(ws.workspace_path.clone())
+                    } else {
+                        None
+                    }
+                })
+            };
+
+            // Dispatch to capability
             match registry.get(&tc.name) {
                 Some(cap) => {
                     let ctx = crate::capability::CapabilityContext {
                         task_id: task_id.clone(),
                         fencing_token: 0,
+                        workspace_path,
                     };
                     match cap.execute(tc.arguments.clone(), &ctx).await {
                         Ok(result) => {
@@ -548,6 +672,7 @@ async fn execute_chat_task(
         }
 
         if task_completed {
+            cleanup_task_resources(&task_id, &credential_broker, &workspace_manager).await;
             return;
         }
 
@@ -567,6 +692,9 @@ async fn execute_chat_task(
         false,
     )
     .await;
+
+    // Cleanup workspace and credentials for this task
+    cleanup_task_resources(&task_id, &credential_broker, &workspace_manager).await;
 }
 
 /// Stream the AI provider response, accumulating text tokens and tool calls.
@@ -761,6 +889,112 @@ impl StuckLoopDetector {
         self.buffer = [(0, 0); 3];
         self.count = 0;
     }
+}
+
+/// Find the orthanc-askpass binary. Looks next to the current executable first,
+/// then falls back to PATH.
+pub fn find_askpass_binary() -> PathBuf {
+    // Look next to the current executable
+    if let Ok(exe) = std::env::current_exe() {
+        let sibling = exe.with_file_name("orthanc-askpass");
+        if sibling.exists() {
+            return sibling;
+        }
+        // On Windows, try with .exe extension
+        #[cfg(windows)]
+        {
+            let sibling_exe = exe.with_file_name("orthanc-askpass.exe");
+            if sibling_exe.exists() {
+                return sibling_exe;
+            }
+        }
+    }
+    // Fall back to PATH
+    PathBuf::from("orthanc-askpass")
+}
+
+/// Fetch project credentials from the control plane and store them in the broker.
+async fn fetch_and_store_credentials(
+    project_credential: &ProjectCredential,
+    control_plane_url: &str,
+    task_id: &str,
+    broker: &Arc<Mutex<CredentialBroker>>,
+) -> Result<(), String> {
+    let channel = connection::create_mtls_channel(project_credential, control_plane_url)
+        .await
+        .map_err(|e| format!("failed to create mTLS channel for credential fetch: {}", e))?;
+
+    let mut client = CredentialServiceClient::new(channel);
+
+    let request = FetchProjectCredentialsRequest {
+        project_id: project_credential.metadata.project_id.to_string(),
+        node_id: project_credential.metadata.node_id.to_string(),
+        task_id: task_id.to_string(),
+        fencing_token: 0,
+    };
+
+    let response = client
+        .fetch_project_credentials(request)
+        .await
+        .map_err(|e| format!("FetchProjectCredentials RPC failed: {}", e))?;
+
+    let resp = response.into_inner();
+    if !resp.error.is_empty() {
+        return Err(format!(
+            "FetchProjectCredentials returned error: {}",
+            resp.error
+        ));
+    }
+
+    let mut broker = broker.lock().await;
+    for cred in resp.credentials {
+        if let Some(https) = cred.credential.and_then(|c| match c {
+            crate::proto::git::repository_credential::Credential::Https(h) => Some(h),
+            _ => None,
+        }) {
+            let expires_at = https
+                .expires_at
+                .and_then(|ts| chrono::DateTime::from_timestamp(ts.seconds, ts.nanos as u32));
+
+            let lease = CredentialLease {
+                uruk_id: task_id.to_string(),
+                task_id: task_id.to_string(),
+                fencing_token: 0,
+                repository_url: cred.repository_url,
+                username: SecretString::from(https.username),
+                token: SecretString::from(https.token),
+                provisioned_at: chrono::Utc::now(),
+                expires_at,
+                state: LeaseState::Active,
+            };
+            broker.store_lease(lease).await;
+        }
+    }
+
+    // Start IPC server for this task so askpass helper can connect
+    if broker.ipc_path(task_id).is_none() {
+        broker
+            .start_ipc_server(task_id)
+            .await
+            .map_err(|e| format!("failed to start credential IPC server: {}", e))?;
+    }
+
+    Ok(())
+}
+
+/// Clean up workspace directory and wipe credentials for a completed/failed task.
+async fn cleanup_task_resources(
+    task_id: &str,
+    credential_broker: &Arc<Mutex<CredentialBroker>>,
+    workspace_manager: &Arc<Mutex<WorkspaceManager>>,
+) {
+    tracing::debug!(task_id = %task_id, "cleaning up task resources");
+
+    // Wipe credentials (zeroizes SecretString fields, removes IPC endpoint)
+    credential_broker.lock().await.wipe_for_uruk(task_id).await;
+
+    // Remove workspace directory
+    workspace_manager.lock().await.cleanup_workspace(task_id);
 }
 
 async fn send_error(

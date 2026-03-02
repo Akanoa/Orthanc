@@ -57,6 +57,8 @@ ca-cert.pem
 *.log
 NUL
 .clever.json
+deploy-nodes.sh
+deploy-nodes.ps1
 
 # Node.js / Playwright (e2e tests)
 node_modules/
