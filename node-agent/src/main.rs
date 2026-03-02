@@ -1,7 +1,7 @@
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
-use orthanc_agent::{config, credential, enrollment, heartbeat};
+use orthanc_agent::{chat, config, credential, enrollment, heartbeat};
 
 #[derive(Parser)]
 #[command(name = "orthanc-agent", version, about = "Orthanc node agent")]
@@ -182,6 +182,14 @@ async fn main() {
             health_port,
         } => {
             init_tracing(&log_level, &log_format);
+
+            let askpass = chat::find_askpass_binary();
+            if askpass.exists() {
+                tracing::info!(path = %askpass.display(), "orthanc-askpass available");
+            } else {
+                tracing::warn!(path = %askpass.display(), "orthanc-askpass not found — git operations will fail");
+            }
+
             let cfg = config::AgentConfig {
                 credential_dir: credential::expand_path(&credential_dir),
                 control_plane_url,

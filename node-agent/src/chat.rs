@@ -893,7 +893,7 @@ impl StuckLoopDetector {
 
 /// Find the orthanc-askpass binary. Looks next to the current executable first,
 /// then falls back to PATH.
-fn find_askpass_binary() -> PathBuf {
+pub fn find_askpass_binary() -> PathBuf {
     // Look next to the current executable
     if let Ok(exe) = std::env::current_exe() {
         let sibling = exe.with_file_name("orthanc-askpass");
