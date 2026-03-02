@@ -1135,7 +1135,7 @@ test.describe("Agent role CRUD via API", () => {
 // ===========================================================================
 
 test.describe("Platform permissions API", () => {
-  test("GET /api/v1/permissions returns all 28 platform permissions", async ({
+  test("GET /api/v1/permissions returns all 32 platform permissions", async ({
     page,
     request,
   }) => {
@@ -1149,7 +1149,7 @@ test.describe("Platform permissions API", () => {
     expect(res.ok()).toBeTruthy();
     const perms = await res.json();
 
-    expect(perms.length).toBe(31);
+    expect(perms.length).toBe(32);
     // Verify structure
     expect(perms[0].id).toBeDefined();
     expect(perms[0].label).toBeDefined();
