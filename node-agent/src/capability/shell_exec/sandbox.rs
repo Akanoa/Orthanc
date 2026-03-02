@@ -125,7 +125,7 @@ pub async fn run_command(
 #[cfg(unix)]
 fn apply_landlock(workspace: &std::path::Path) -> Result<(), std::io::Error> {
     use landlock::{
-        AccessFs, BitFlags, PathBeneath, PathFd, Ruleset, RulesetAttr, RulesetCreatedAttr,
+        Access, AccessFs, PathBeneath, PathFd, Ruleset, RulesetAttr, RulesetCreatedAttr,
         RulesetStatus, ABI,
     };
 
