@@ -151,4 +151,44 @@ mod tests {
     fn parse_unknown_prompt() {
         assert!(parse_git_prompt("Something else entirely").is_err());
     }
+
+    // ── Non-regression: verify askpass extracts URLs that the broker can match ──
+
+    #[test]
+    fn parse_prompt_with_port() {
+        let (cred_type, url) =
+            parse_git_prompt("Username for 'https://gitlab.example.com:8443': ").unwrap();
+        assert_eq!(cred_type, "username");
+        assert_eq!(url, "https://gitlab.example.com:8443");
+    }
+
+    #[test]
+    fn parse_password_strips_user_with_port() {
+        let (cred_type, url) =
+            parse_git_prompt("Password for 'https://deploy@gitlab.example.com:8443': ").unwrap();
+        assert_eq!(cred_type, "password");
+        assert_eq!(url, "https://gitlab.example.com:8443");
+    }
+
+    #[test]
+    fn parse_prompt_host_only_no_trailing_slash() {
+        // Git typically sends host-only without trailing slash
+        let (_, url) = parse_git_prompt("Username for 'https://gitlab.com': ").unwrap();
+        assert_eq!(url, "https://gitlab.com");
+    }
+
+    #[test]
+    fn parse_prompt_lowercase_username() {
+        // Some git versions use lowercase
+        let (cred_type, url) = parse_git_prompt("username for 'https://gitlab.com': ").unwrap();
+        assert_eq!(cred_type, "username");
+        assert_eq!(url, "https://gitlab.com");
+    }
+
+    #[test]
+    fn parse_prompt_lowercase_password() {
+        let (cred_type, url) = parse_git_prompt("password for 'https://gitlab.com': ").unwrap();
+        assert_eq!(cred_type, "password");
+        assert_eq!(url, "https://gitlab.com");
+    }
 }

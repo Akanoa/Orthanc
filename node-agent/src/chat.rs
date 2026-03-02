@@ -574,8 +574,12 @@ async fn execute_chat_task(
                 break;
             }
 
-            // Lazy workspace provisioning: if git_read is called and workspace not ready, provision it
-            if tc.name == "git_read" {
+            // Lazy workspace provisioning: if a git/file capability is called and workspace not ready, provision it
+            let needs_workspace = matches!(
+                tc.name.as_str(),
+                "git_read" | "git_commit" | "file_write" | "file_read" | "create_branch"
+            );
+            if needs_workspace {
                 if let Some(ref ws_config) = assignment.workspace_config {
                     let mut wm = workspace_manager.lock().await;
                     let broker = credential_broker.lock().await;
@@ -622,6 +626,27 @@ async fn execute_chat_task(
                 })
             };
 
+            // Get git credentials if workspace is available
+            let (askpass_bin_ctx, cred_socket_ctx) = if workspace_path.is_some() {
+                let askpass = find_askpass_binary();
+                let broker = credential_broker.lock().await;
+                let cred = broker.ipc_path(&task_id).unwrap_or("").to_string();
+                drop(broker);
+                (Some(askpass), Some(cred))
+            } else {
+                (None, None)
+            };
+
+            // Build file scope from workspace config
+            let file_scope = assignment.workspace_config.as_ref().and_then(|ws| {
+                ws.file_scope.as_ref().map(|fs| {
+                    crate::capability::file_scope::FileScope::new(
+                        &fs.allowed_paths,
+                        &fs.denied_paths,
+                    )
+                })
+            });
+
             // Dispatch to capability
             match registry.get(&tc.name) {
                 Some(cap) => {
@@ -629,6 +654,20 @@ async fn execute_chat_task(
                         task_id: task_id.clone(),
                         fencing_token: 0,
                         workspace_path,
+                        file_scope,
+                        agent_role: if assignment.agent_role.is_empty() {
+                            None
+                        } else {
+                            Some(assignment.agent_role.clone())
+                        },
+                        correlation_id: if assignment.conversation_id.is_empty() {
+                            None
+                        } else {
+                            Some(assignment.conversation_id.clone())
+                        },
+                        step_number: iteration as u32,
+                        askpass_bin: askpass_bin_ctx,
+                        cred_socket: cred_socket_ctx,
                     };
                     match cap.execute(tc.arguments.clone(), &ctx).await {
                         Ok(result) => {

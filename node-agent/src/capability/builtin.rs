@@ -5,6 +5,7 @@ use super::fetch::{self, FetchError};
 use super::render::{self, RenderProvider};
 use super::search::{self, SearchError, SearchProvider};
 use super::{Capability, CapabilityContext, CapabilityError, CapabilityRegistry};
+use crate::workspace::git_cli::GitCli;
 
 // ── git_read ──
 
@@ -210,6 +211,77 @@ impl std::io::Write for Base64Writer<'_> {
     }
 }
 
+/// Decode a base64-encoded string to bytes.
+fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
+    let bytes: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if bytes.is_empty() {
+        return Ok(Vec::new());
+    }
+    if !bytes.len().is_multiple_of(4) {
+        return Err("invalid base64 length (must be a multiple of 4)".to_string());
+    }
+
+    let mut output = Vec::with_capacity(bytes.len() * 3 / 4);
+
+    for chunk in bytes.chunks(4) {
+        let a = base64_decode_char(chunk[0])?;
+        let b = base64_decode_char(chunk[1])?;
+        let c = if chunk[2] == b'=' {
+            0
+        } else {
+            base64_decode_char(chunk[2])?
+        };
+        let d = if chunk[3] == b'=' {
+            0
+        } else {
+            base64_decode_char(chunk[3])?
+        };
+
+        let n = (a as u32) << 18 | (b as u32) << 12 | (c as u32) << 6 | (d as u32);
+
+        output.push((n >> 16) as u8);
+        if chunk[2] != b'=' {
+            output.push((n >> 8 & 0xFF) as u8);
+        }
+        if chunk[3] != b'=' {
+            output.push((n & 0xFF) as u8);
+        }
+    }
+
+    Ok(output)
+}
+
+fn base64_decode_char(c: u8) -> Result<u8, String> {
+    match c {
+        b'A'..=b'Z' => Ok(c - b'A'),
+        b'a'..=b'z' => Ok(c - b'a' + 26),
+        b'0'..=b'9' => Ok(c - b'0' + 52),
+        b'+' => Ok(62),
+        b'/' => Ok(63),
+        _ => Err(format!("invalid base64 character: '{}'", c as char)),
+    }
+}
+
+/// Validate that a path is relative and doesn't escape the workspace.
+fn validate_relative_path(path: &str) -> Result<(), String> {
+    if path.is_empty() {
+        return Err("path cannot be empty".to_string());
+    }
+    if path.starts_with('/') || path.starts_with('\\') {
+        return Err("path must be relative to workspace root".to_string());
+    }
+    // Reject Windows absolute paths (e.g., C:\...)
+    if path.len() >= 2 && path.as_bytes().get(1) == Some(&b':') {
+        return Err("path must be relative to workspace root".to_string());
+    }
+    for component in std::path::Path::new(path).components() {
+        if matches!(component, std::path::Component::ParentDir) {
+            return Err("path traversal ('..') is not allowed".to_string());
+        }
+    }
+    Ok(())
+}
+
 // ── git_commit ──
 
 pub struct GitCommitCapability;
@@ -247,20 +319,240 @@ impl Capability for GitCommitCapability {
             "properties": {
                 "sha": {
                     "type": "string",
-                    "description": "The SHA-1 hash of the created commit."
+                    "description": "SHA-1 hash of the created commit."
+                },
+                "branch": {
+                    "type": "string",
+                    "description": "Branch the commit was pushed to."
+                },
+                "was_rebased": {
+                    "type": "boolean",
+                    "description": "True if the commit was rebased before push due to remote divergence."
                 }
             },
-            "required": ["sha"]
+            "required": ["sha", "branch"]
         })
     }
     async fn execute(
         &self,
-        _input: Value,
-        _ctx: &CapabilityContext,
+        input: Value,
+        ctx: &CapabilityContext,
     ) -> Result<Value, CapabilityError> {
-        Err(CapabilityError::Permanent {
-            message: "Capability 'git_commit' is not yet implemented".to_string(),
-        })
+        let commit_start = std::time::Instant::now();
+
+        let files: Vec<String> = input
+            .get("files")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        if files.is_empty() {
+            return Err(CapabilityError::InvalidInput {
+                message: "no files to commit".to_string(),
+            });
+        }
+
+        let message = input
+            .get("message")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| CapabilityError::InvalidInput {
+                message: "message is required".to_string(),
+            })?;
+
+        if message.trim().is_empty() {
+            return Err(CapabilityError::InvalidInput {
+                message: "commit message cannot be empty".to_string(),
+            });
+        }
+
+        // Validate all file paths
+        for f in &files {
+            validate_relative_path(f).map_err(|e| CapabilityError::InvalidInput {
+                message: format!("invalid file path '{}': {}", f, e),
+            })?;
+        }
+
+        // FileScope validation (fail-closed: reject entire commit if any file out of scope)
+        if let Some(ref scope) = ctx.file_scope {
+            scope.validate_all(&files).map_err(|v| {
+                let elapsed = commit_start.elapsed();
+                tracing::debug!(
+                    operation_type = "COMMIT",
+                    outcome = "SCOPE_DENIED",
+                    duration_ms = elapsed.as_millis() as u64,
+                    task_id = %ctx.task_id,
+                    violation_path = %v.path,
+                    "git_commit rejected by FileScope (GitOperationEvent)"
+                );
+                CapabilityError::InvalidInput {
+                    message: format!("file scope violation: {}", v),
+                }
+            })?;
+        }
+
+        let workspace_path =
+            ctx.workspace_path
+                .as_ref()
+                .ok_or_else(|| CapabilityError::Permanent {
+                    message:
+                        "No workspace available. The project may not have a repository configured."
+                            .to_string(),
+                })?;
+
+        // Create GitCli from context credentials
+        let askpass_bin = ctx
+            .askpass_bin
+            .as_ref()
+            .ok_or_else(|| CapabilityError::Permanent {
+                message: "Git credentials not available (no askpass binary).".to_string(),
+            })?;
+        let cred_socket = ctx.cred_socket.as_deref().unwrap_or("");
+        let git = GitCli::new(askpass_bin, cred_socket);
+
+        // Build structured commit message with metadata trailers
+        let correlation_id = ctx.correlation_id.as_deref().unwrap_or("none");
+        let agent_role = ctx.agent_role.as_deref().unwrap_or("unknown");
+        let structured_message = format!(
+            "[orthanc] {}\n\ntask_id: {}\ncorrelation_id: {}\nagent_role: {}\nstep: {}",
+            message, ctx.task_id, correlation_id, agent_role, ctx.step_number
+        );
+
+        // Build per-agent author identity: {role} <{task_id_prefix}@orthanc.agent>
+        let task_id_prefix = if ctx.task_id.len() >= 8 {
+            &ctx.task_id[..8]
+        } else {
+            &ctx.task_id
+        };
+        let author_name = agent_role.to_string();
+        let author_email = format!("{}@orthanc.agent", task_id_prefix);
+
+        // Stage files
+        git.add(workspace_path, &files)
+            .await
+            .map_err(|e| CapabilityError::Permanent {
+                message: format!("failed to stage files: {}", e),
+            })?;
+
+        // Commit
+        let sha = git
+            .commit_with_author(
+                workspace_path,
+                &structured_message,
+                &author_name,
+                &author_email,
+            )
+            .await
+            .map_err(|e| CapabilityError::Permanent {
+                message: format!("failed to create commit: {}", e),
+            })?;
+
+        // Get current branch
+        let branch = git.get_current_branch(workspace_path).await.map_err(|e| {
+            CapabilityError::Permanent {
+                message: format!("failed to determine current branch: {}", e),
+            }
+        })?;
+
+        // Push with divergence handling: on non-fast-forward, fetch+rebase+retry (max 3 attempts)
+        let mut was_rebased = false;
+        let max_push_attempts: u32 = 3;
+        let mut push_succeeded = false;
+
+        for attempt in 0..max_push_attempts {
+            match git.push(workspace_path, &branch).await {
+                Ok(()) => {
+                    push_succeeded = true;
+                    break;
+                }
+                Err(e) => {
+                    if attempt < max_push_attempts - 1
+                        && crate::workspace::git_cli::is_non_fast_forward(&e)
+                    {
+                        tracing::debug!(
+                            attempt = attempt + 1,
+                            branch = %branch,
+                            task_id = %ctx.task_id,
+                            "push rejected (non-fast-forward), attempting fetch+rebase"
+                        );
+
+                        // Fetch latest from origin
+                        git.fetch(workspace_path).await.map_err(|fe| {
+                            CapabilityError::Permanent {
+                                message: format!("fetch failed during divergence handling: {}", fe),
+                            }
+                        })?;
+
+                        // Rebase onto origin/<branch>
+                        let upstream_ref = format!("origin/{}", branch);
+                        if let Err(rebase_err) = git.rebase(workspace_path, &upstream_ref).await {
+                            // Rebase conflict — abort and report
+                            let _ = git.rebase_abort(workspace_path).await;
+                            let elapsed = commit_start.elapsed();
+                            tracing::debug!(
+                                operation_type = "COMMIT",
+                                outcome = "CONFLICT_ESCALATED",
+                                duration_ms = elapsed.as_millis() as u64,
+                                task_id = %ctx.task_id,
+                                error = %rebase_err,
+                                "rebase conflict during divergence handling (GitOperationEvent)"
+                            );
+                            return Err(CapabilityError::Permanent {
+                                message: format!(
+                                    "rebase conflict: {}. Manual resolution required.",
+                                    rebase_err
+                                ),
+                            });
+                        }
+                        was_rebased = true;
+                    } else {
+                        return Err(CapabilityError::Permanent {
+                            message: format!("failed to push to remote: {}", e),
+                        });
+                    }
+                }
+            }
+        }
+
+        if !push_succeeded {
+            return Err(CapabilityError::Permanent {
+                message: "failed to push after max attempts".to_string(),
+            });
+        }
+
+        // Get final SHA (may have changed after rebase)
+        let final_sha = if was_rebased {
+            git.get_head_sha(workspace_path)
+                .await
+                .map_err(|e| CapabilityError::Permanent {
+                    message: format!("failed to get HEAD SHA after rebase: {}", e),
+                })?
+        } else {
+            sha
+        };
+
+        let elapsed = commit_start.elapsed();
+        tracing::debug!(
+            sha = %final_sha,
+            branch = %branch,
+            was_rebased = was_rebased,
+            operation_type = "COMMIT",
+            outcome = "SUCCESS",
+            duration_ms = elapsed.as_millis() as u64,
+            files_count = files.len(),
+            task_id = %ctx.task_id,
+            agent_role = %agent_role,
+            "git_commit completed (GitOperationEvent)"
+        );
+
+        Ok(json!({
+            "sha": final_sha,
+            "branch": branch,
+            "was_rebased": was_rebased
+        }))
     }
 }
 
@@ -282,11 +574,17 @@ impl Capability for FileWriteCapability {
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "File path relative to the workspace root (e.g., 'src/auth/login.rs'). Parent directories are created automatically if they don't exist."
+                    "description": "File path relative to the workspace root (e.g., 'src/auth/login.rs'). Parent directories are created automatically."
                 },
                 "content": {
                     "type": "string",
-                    "description": "The complete file content to write. For text files, provide the content as a UTF-8 string."
+                    "description": "Complete file content as UTF-8 string."
+                },
+                "encoding": {
+                    "type": "string",
+                    "enum": ["utf-8", "base64"],
+                    "description": "Content encoding. Use 'base64' for binary files. Default: 'utf-8'.",
+                    "default": "utf-8"
                 }
             },
             "required": ["path", "content"]
@@ -298,11 +596,11 @@ impl Capability for FileWriteCapability {
             "properties": {
                 "written_path": {
                     "type": "string",
-                    "description": "The absolute path where the file was written."
+                    "description": "Absolute path where the file was written."
                 },
                 "bytes_written": {
                     "type": "integer",
-                    "description": "Number of bytes written to the file."
+                    "description": "Number of bytes written."
                 }
             },
             "required": ["written_path", "bytes_written"]
@@ -310,12 +608,247 @@ impl Capability for FileWriteCapability {
     }
     async fn execute(
         &self,
-        _input: Value,
-        _ctx: &CapabilityContext,
+        input: Value,
+        ctx: &CapabilityContext,
     ) -> Result<Value, CapabilityError> {
-        Err(CapabilityError::Permanent {
-            message: "Capability 'file_write' is not yet implemented".to_string(),
+        let write_start = std::time::Instant::now();
+
+        let path = input.get("path").and_then(|v| v.as_str()).ok_or_else(|| {
+            CapabilityError::InvalidInput {
+                message: "path is required".to_string(),
+            }
+        })?;
+
+        let content = input
+            .get("content")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| CapabilityError::InvalidInput {
+                message: "content is required".to_string(),
+            })?;
+
+        let encoding = input
+            .get("encoding")
+            .and_then(|v| v.as_str())
+            .unwrap_or("utf-8");
+
+        if encoding != "utf-8" && encoding != "base64" {
+            return Err(CapabilityError::InvalidInput {
+                message: format!(
+                    "unsupported encoding '{}': must be 'utf-8' or 'base64'",
+                    encoding
+                ),
+            });
+        }
+
+        // Validate path: no traversal, no absolute
+        validate_relative_path(path).map_err(|e| CapabilityError::InvalidInput { message: e })?;
+
+        // Check file scope
+        if let Some(ref scope) = ctx.file_scope {
+            if !scope.is_allowed(path) {
+                let elapsed = write_start.elapsed();
+                tracing::debug!(
+                    path = %path,
+                    operation_type = "WRITE",
+                    outcome = "SCOPE_DENIED",
+                    duration_ms = elapsed.as_millis() as u64,
+                    task_id = %ctx.task_id,
+                    "file_write rejected by FileScope (GitOperationEvent)"
+                );
+                return Err(CapabilityError::InvalidInput {
+                    message: format!("path '{}' is outside the allowed file scope", path),
+                });
+            }
+        }
+
+        let workspace_path =
+            ctx.workspace_path
+                .as_ref()
+                .ok_or_else(|| CapabilityError::Permanent {
+                    message:
+                        "No workspace available. The project may not have a repository configured."
+                            .to_string(),
+                })?;
+
+        let absolute_path = workspace_path.join(path);
+
+        // Create parent directories
+        if let Some(parent) = absolute_path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| CapabilityError::Permanent {
+                message: format!("failed to create parent directories: {}", e),
+            })?;
+        }
+
+        // Decode content if base64
+        let bytes = if encoding == "base64" {
+            base64_decode(content).map_err(|e| CapabilityError::InvalidInput {
+                message: format!("invalid base64 content: {}", e),
+            })?
+        } else {
+            content.as_bytes().to_vec()
+        };
+
+        // Write file
+        std::fs::write(&absolute_path, &bytes).map_err(|e| CapabilityError::Permanent {
+            message: format!("failed to write file: {}", e),
+        })?;
+
+        let elapsed = write_start.elapsed();
+        tracing::debug!(
+            path = %path,
+            absolute_path = %absolute_path.display(),
+            operation_type = "WRITE",
+            outcome = "SUCCESS",
+            duration_ms = elapsed.as_millis() as u64,
+            bytes = bytes.len(),
+            task_id = %ctx.task_id,
+            "file_write completed (GitOperationEvent)"
+        );
+
+        Ok(json!({
+            "written_path": absolute_path.to_string_lossy(),
+            "bytes_written": bytes.len()
+        }))
+    }
+}
+
+// ── git_create_branch ──
+
+pub struct GitCreateBranchCapability;
+
+#[async_trait]
+impl Capability for GitCreateBranchCapability {
+    fn name(&self) -> &str {
+        "create_branch"
+    }
+    fn description(&self) -> &str {
+        "Create a new git branch from the current HEAD or a specified ref, and push it to the remote. Use this when your task requires working on a separate branch (e.g., feature branches, fix branches). The branch is immediately available on the remote after creation."
+    }
+    fn input_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "branch_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Name for the new branch (e.g., 'feat/add-login-page')."
+                },
+                "from_ref": {
+                    "type": "string",
+                    "description": "Base ref to create branch from. Defaults to current HEAD.",
+                    "default": "HEAD"
+                }
+            },
+            "required": ["branch_name"]
         })
+    }
+    fn output_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "branch": {
+                    "type": "string",
+                    "description": "Name of the created branch."
+                },
+                "base_sha": {
+                    "type": "string",
+                    "description": "SHA of the commit the branch was created from."
+                }
+            },
+            "required": ["branch", "base_sha"]
+        })
+    }
+    async fn execute(
+        &self,
+        input: Value,
+        ctx: &CapabilityContext,
+    ) -> Result<Value, CapabilityError> {
+        let branch_name = input
+            .get("branch_name")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| CapabilityError::InvalidInput {
+                message: "branch_name is required".to_string(),
+            })?;
+
+        if branch_name.trim().is_empty() {
+            return Err(CapabilityError::InvalidInput {
+                message: "branch_name cannot be empty".to_string(),
+            });
+        }
+
+        let from_ref = input
+            .get("from_ref")
+            .and_then(|v| v.as_str())
+            .unwrap_or("HEAD");
+
+        let workspace_path =
+            ctx.workspace_path
+                .as_ref()
+                .ok_or_else(|| CapabilityError::Permanent {
+                    message:
+                        "No workspace available. The project may not have a repository configured."
+                            .to_string(),
+                })?;
+
+        let askpass_bin = ctx
+            .askpass_bin
+            .as_ref()
+            .ok_or_else(|| CapabilityError::Permanent {
+                message: "Git credentials not available (no askpass binary).".to_string(),
+            })?;
+        let cred_socket = ctx.cred_socket.as_deref().unwrap_or("");
+        let git = GitCli::new(askpass_bin, cred_socket);
+
+        // Check if branch already exists
+        let exists = git
+            .branch_exists(workspace_path, branch_name)
+            .await
+            .map_err(|e| CapabilityError::Permanent {
+                message: format!("failed to check branch existence: {}", e),
+            })?;
+
+        if exists {
+            return Err(CapabilityError::InvalidInput {
+                message: format!("branch '{}' already exists", branch_name),
+            });
+        }
+
+        // Create the branch
+        git.create_branch(workspace_path, branch_name, from_ref)
+            .await
+            .map_err(|e| CapabilityError::Permanent {
+                message: format!("failed to create branch: {}", e),
+            })?;
+
+        // Get the base SHA
+        let base_sha =
+            git.get_head_sha(workspace_path)
+                .await
+                .map_err(|e| CapabilityError::Permanent {
+                    message: format!("failed to get HEAD SHA: {}", e),
+                })?;
+
+        // Push to remote with tracking
+        git.push_new_branch(workspace_path, branch_name)
+            .await
+            .map_err(|e| CapabilityError::Permanent {
+                message: format!("failed to push branch to remote: {}", e),
+            })?;
+
+        tracing::debug!(
+            branch = %branch_name,
+            base_sha = %base_sha,
+            from_ref = %from_ref,
+            operation_type = "BRANCH_CREATE",
+            outcome = "SUCCESS",
+            task_id = %ctx.task_id,
+            "git_create_branch completed (GitOperationEvent)"
+        );
+
+        Ok(json!({
+            "branch": branch_name,
+            "base_sha": base_sha
+        }))
     }
 }
 
@@ -769,6 +1302,7 @@ pub fn register_builtins() -> CapabilityRegistry {
     registry.register(Box::new(GitReadCapability));
     registry.register(Box::new(GitCommitCapability));
     registry.register(Box::new(FileWriteCapability));
+    registry.register(Box::new(GitCreateBranchCapability));
     registry.register(Box::new(ShellExecCapability));
     registry.register(Box::new(SpawnChildCapability));
     registry.register(Box::new(TaskCompleteCapability));
@@ -779,4 +1313,376 @@ pub fn register_builtins() -> CapabilityRegistry {
         render::create_render_provider(),
     )));
     registry
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::capability::file_scope::FileScope;
+    use std::path::PathBuf;
+
+    fn make_ctx(workspace: Option<PathBuf>, scope: Option<FileScope>) -> CapabilityContext {
+        CapabilityContext {
+            task_id: "abcdef12-3456-7890-abcd-ef1234567890".to_string(),
+            fencing_token: 0,
+            workspace_path: workspace,
+            file_scope: scope,
+            agent_role: Some("developer".to_string()),
+            correlation_id: Some("conv-123".to_string()),
+            step_number: 3,
+            askpass_bin: None,
+            cred_socket: None,
+        }
+    }
+
+    // ── path validation tests ──
+
+    #[test]
+    fn validate_relative_path_rejects_empty() {
+        assert!(validate_relative_path("").is_err());
+    }
+
+    #[test]
+    fn validate_relative_path_rejects_absolute() {
+        assert!(validate_relative_path("/etc/passwd").is_err());
+        assert!(validate_relative_path("\\windows\\system32").is_err());
+    }
+
+    #[test]
+    fn validate_relative_path_rejects_traversal() {
+        assert!(validate_relative_path("../secret.txt").is_err());
+        assert!(validate_relative_path("src/../../secret.txt").is_err());
+    }
+
+    #[test]
+    fn validate_relative_path_accepts_normal() {
+        assert!(validate_relative_path("src/main.rs").is_ok());
+        assert!(validate_relative_path("deeply/nested/path/file.txt").is_ok());
+        assert!(validate_relative_path("file.txt").is_ok());
+    }
+
+    // ── base64 decode tests ──
+
+    #[test]
+    fn base64_decode_roundtrip() {
+        // "Hello, World!" in base64
+        let decoded = base64_decode("SGVsbG8sIFdvcmxkIQ==").unwrap();
+        assert_eq!(decoded, b"Hello, World!");
+    }
+
+    #[test]
+    fn base64_decode_empty() {
+        let decoded = base64_decode("").unwrap();
+        assert!(decoded.is_empty());
+    }
+
+    #[test]
+    fn base64_decode_invalid() {
+        assert!(base64_decode("!!!").is_err());
+    }
+
+    #[test]
+    fn base64_decode_binary() {
+        // 3 zero bytes → AAAA
+        let decoded = base64_decode("AAAA").unwrap();
+        assert_eq!(decoded, vec![0, 0, 0]);
+    }
+
+    // ── file_write tests ──
+
+    #[tokio::test]
+    async fn file_write_succeeds_in_scope() {
+        let dir = tempfile::tempdir().unwrap();
+        let scope = FileScope::new(&["src/**".to_string()], &[]);
+        let ctx = make_ctx(Some(dir.path().to_path_buf()), Some(scope));
+
+        let cap = FileWriteCapability;
+        let result = cap
+            .execute(
+                json!({ "path": "src/main.rs", "content": "fn main() {}" }),
+                &ctx,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(result["bytes_written"], 12);
+        let written = std::fs::read_to_string(dir.path().join("src/main.rs")).unwrap();
+        assert_eq!(written, "fn main() {}");
+    }
+
+    #[tokio::test]
+    async fn file_write_rejected_out_of_scope() {
+        let dir = tempfile::tempdir().unwrap();
+        let scope = FileScope::new(&["src/**".to_string()], &[]);
+        let ctx = make_ctx(Some(dir.path().to_path_buf()), Some(scope));
+
+        let cap = FileWriteCapability;
+        let result = cap
+            .execute(
+                json!({ "path": "docs/readme.md", "content": "hello" }),
+                &ctx,
+            )
+            .await;
+
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn file_write_rejected_denied_overrides_allowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let scope = FileScope::new(&["src/**".to_string()], &["**/*.secret".to_string()]);
+        let ctx = make_ctx(Some(dir.path().to_path_buf()), Some(scope));
+
+        let cap = FileWriteCapability;
+        let result = cap
+            .execute(json!({ "path": "src/config.secret", "content": "x" }), &ctx)
+            .await;
+
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn file_write_base64_decode() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = make_ctx(Some(dir.path().to_path_buf()), None);
+
+        let cap = FileWriteCapability;
+        // "Hello" = SGVsbG8=
+        let result = cap
+            .execute(
+                json!({ "path": "binary.bin", "content": "SGVsbG8=", "encoding": "base64" }),
+                &ctx,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(result["bytes_written"], 5);
+        let written = std::fs::read(dir.path().join("binary.bin")).unwrap();
+        assert_eq!(written, b"Hello");
+    }
+
+    #[tokio::test]
+    async fn file_write_path_traversal_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = make_ctx(Some(dir.path().to_path_buf()), None);
+
+        let cap = FileWriteCapability;
+        let result = cap
+            .execute(json!({ "path": "../escape.txt", "content": "bad" }), &ctx)
+            .await;
+
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn file_write_no_workspace_fails() {
+        let ctx = make_ctx(None, None);
+
+        let cap = FileWriteCapability;
+        let result = cap
+            .execute(json!({ "path": "file.txt", "content": "hello" }), &ctx)
+            .await;
+
+        assert!(result.is_err());
+    }
+
+    // ── git_commit tests (unit-level, without real git repo) ──
+
+    #[tokio::test]
+    async fn git_commit_empty_files_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = make_ctx(Some(dir.path().to_path_buf()), None);
+
+        let cap = GitCommitCapability;
+        let result = cap
+            .execute(json!({ "files": [], "message": "test" }), &ctx)
+            .await;
+
+        match result {
+            Err(CapabilityError::InvalidInput { message }) => {
+                assert!(message.contains("no files to commit"));
+            }
+            other => panic!("expected InvalidInput, got {:?}", other),
+        }
+    }
+
+    #[tokio::test]
+    async fn git_commit_empty_message_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = make_ctx(Some(dir.path().to_path_buf()), None);
+
+        let cap = GitCommitCapability;
+        let result = cap
+            .execute(json!({ "files": ["src/main.rs"], "message": "  " }), &ctx)
+            .await;
+
+        match result {
+            Err(CapabilityError::InvalidInput { message }) => {
+                assert!(message.contains("empty"));
+            }
+            other => panic!("expected InvalidInput, got {:?}", other),
+        }
+    }
+
+    #[tokio::test]
+    async fn git_commit_scope_violation_rejects_entire_commit() {
+        let dir = tempfile::tempdir().unwrap();
+        let scope = FileScope::new(&["src/**".to_string()], &[]);
+        let ctx = make_ctx(Some(dir.path().to_path_buf()), Some(scope));
+
+        let cap = GitCommitCapability;
+        // Mix of in-scope and out-of-scope files → entire commit rejected
+        let result = cap
+            .execute(
+                json!({ "files": ["src/main.rs", "docs/readme.md"], "message": "test" }),
+                &ctx,
+            )
+            .await;
+
+        match result {
+            Err(CapabilityError::InvalidInput { message }) => {
+                assert!(message.contains("file scope violation"));
+            }
+            other => panic!("expected InvalidInput, got {:?}", other),
+        }
+    }
+
+    #[tokio::test]
+    async fn git_commit_path_traversal_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = make_ctx(Some(dir.path().to_path_buf()), None);
+
+        let cap = GitCommitCapability;
+        let result = cap
+            .execute(
+                json!({ "files": ["../escape.rs"], "message": "test" }),
+                &ctx,
+            )
+            .await;
+
+        match result {
+            Err(CapabilityError::InvalidInput { message }) => {
+                assert!(message.contains("path traversal"));
+            }
+            other => panic!("expected InvalidInput, got {:?}", other),
+        }
+    }
+
+    #[tokio::test]
+    async fn git_commit_no_askpass_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        // ctx has no askpass_bin → should fail at git credential check
+        let ctx = make_ctx(Some(dir.path().to_path_buf()), None);
+
+        let cap = GitCommitCapability;
+        let result = cap
+            .execute(json!({ "files": ["src/main.rs"], "message": "test" }), &ctx)
+            .await;
+
+        match result {
+            Err(CapabilityError::Permanent { message }) => {
+                assert!(message.contains("askpass"));
+            }
+            other => panic!("expected Permanent, got {:?}", other),
+        }
+    }
+
+    // ── structured commit message format tests ──
+
+    #[test]
+    fn structured_commit_message_format() {
+        let task_id = "abcdef12-3456-7890-abcd-ef1234567890";
+        let correlation_id = "conv-123";
+        let agent_role = "developer";
+        let step_number = 3;
+        let user_message = "Add login endpoint";
+
+        let structured = format!(
+            "[orthanc] {}\n\ntask_id: {}\ncorrelation_id: {}\nagent_role: {}\nstep: {}",
+            user_message, task_id, correlation_id, agent_role, step_number
+        );
+
+        assert!(structured.starts_with("[orthanc] "));
+        assert!(structured.contains("task_id: abcdef12-3456-7890-abcd-ef1234567890"));
+        assert!(structured.contains("correlation_id: conv-123"));
+        assert!(structured.contains("agent_role: developer"));
+        assert!(structured.contains("step: 3"));
+    }
+
+    // ── git_create_branch tests ──
+
+    #[tokio::test]
+    async fn git_create_branch_empty_name_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = make_ctx(Some(dir.path().to_path_buf()), None);
+
+        let cap = GitCreateBranchCapability;
+        let result = cap.execute(json!({ "branch_name": "" }), &ctx).await;
+
+        match result {
+            Err(CapabilityError::InvalidInput { message }) => {
+                assert!(message.contains("empty"));
+            }
+            other => panic!("expected InvalidInput, got {:?}", other),
+        }
+    }
+
+    #[tokio::test]
+    async fn git_create_branch_whitespace_name_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = make_ctx(Some(dir.path().to_path_buf()), None);
+
+        let cap = GitCreateBranchCapability;
+        let result = cap.execute(json!({ "branch_name": "   " }), &ctx).await;
+
+        match result {
+            Err(CapabilityError::InvalidInput { message }) => {
+                assert!(message.contains("empty"));
+            }
+            other => panic!("expected InvalidInput, got {:?}", other),
+        }
+    }
+
+    #[tokio::test]
+    async fn git_create_branch_no_askpass_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = make_ctx(Some(dir.path().to_path_buf()), None);
+
+        let cap = GitCreateBranchCapability;
+        let result = cap
+            .execute(json!({ "branch_name": "feat/new-feature" }), &ctx)
+            .await;
+
+        match result {
+            Err(CapabilityError::Permanent { message }) => {
+                assert!(message.contains("askpass"));
+            }
+            other => panic!("expected Permanent, got {:?}", other),
+        }
+    }
+
+    #[tokio::test]
+    async fn git_create_branch_no_workspace_fails() {
+        let ctx = make_ctx(None, None);
+
+        let cap = GitCreateBranchCapability;
+        let result = cap
+            .execute(json!({ "branch_name": "feat/test" }), &ctx)
+            .await;
+
+        assert!(result.is_err());
+    }
+
+    // ── structured commit message format tests ──
+
+    #[test]
+    fn author_identity_format() {
+        let task_id = "abcdef12-3456-7890-abcd-ef1234567890";
+        let agent_role = "developer";
+        let prefix = &task_id[..8];
+        let author_email = format!("{}@orthanc.agent", prefix);
+
+        assert_eq!(agent_role, "developer");
+        assert_eq!(author_email, "abcdef12@orthanc.agent");
+    }
 }
