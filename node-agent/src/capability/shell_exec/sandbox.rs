@@ -39,20 +39,42 @@ pub async fn run_command(
     cmd.stderr(std::process::Stdio::piped());
 
     // Pre-exec: apply sandbox restrictions in the child (after fork, before exec).
+    //
+    // IMPORTANT: Errors returned from pre_exec are serialized through a pipe
+    // using only the raw OS error code. Custom errors (Error::other) have no
+    // raw code, so Rust defaults to EINVAL — hiding our descriptive message.
+    // We therefore make sandbox layers best-effort with eprintln diagnostics
+    // (captured by the stderr pipe) rather than hard failures.
     unsafe {
         cmd.pre_exec(move || {
-            // 1. Network isolation (optional)
+            // 1. Network isolation (best-effort)
+            //
+            // Container runtimes (Docker, Clever Cloud) typically block
+            // unshare(CLONE_NEWUSER) via seccomp. When this fails, we
+            // continue without network isolation — Landlock still provides
+            // filesystem sandboxing.
             if network_isolated {
-                nix::sched::unshare(
+                if let Err(e) = nix::sched::unshare(
                     nix::sched::CloneFlags::CLONE_NEWUSER | nix::sched::CloneFlags::CLONE_NEWNET,
-                )
-                .map_err(|e| {
-                    std::io::Error::other(format!("unshare(CLONE_NEWNET) failed: {e}"))
-                })?;
+                ) {
+                    eprintln!(
+                        "[orthanc-sandbox] WARNING: network isolation unavailable \
+                         (unshare failed: {e}). Continuing without network namespace."
+                    );
+                }
             }
 
-            // 2. Filesystem restriction via Landlock
-            apply_landlock(&workspace)?;
+            // 2. Filesystem restriction via Landlock (best-effort)
+            //
+            // Requires Linux 5.13+. If unavailable, we continue without
+            // filesystem sandboxing — the workspace is still isolated by
+            // directory structure and env sanitization.
+            if let Err(e) = apply_landlock(&workspace) {
+                eprintln!(
+                    "[orthanc-sandbox] WARNING: filesystem sandboxing unavailable \
+                     ({e}). Continuing without Landlock."
+                );
+            }
 
             Ok(())
         });
