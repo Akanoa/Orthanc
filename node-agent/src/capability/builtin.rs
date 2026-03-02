@@ -1049,8 +1049,10 @@ impl Capability for ShellExecCapability {
     }
     fn description(&self) -> &str {
         "Execute a shell command in a sandboxed environment with NO network access. \
-         Commands run in the task workspace with filesystem write access restricted to \
-         the workspace and /tmp. System paths (/usr, /lib, /etc) are read-only. \
+         The working directory is the task workspace root. IMPORTANT: Always use relative paths \
+         (e.g., 'cargo init my-project', NOT 'cargo init /workspace/my-project') — absolute paths \
+         may resolve outside the workspace and changes will be lost. \
+         Filesystem write access is restricted to the workspace and /tmp. System paths are read-only. \
          Use for build commands (cargo build, cargo test), file manipulation (mkdir, cp, mv), \
          and code analysis tools. Commands that exceed the timeout are killed. \
          Network-dependent commands (curl, wget, apt-get) will FAIL — use shell_exec_internet instead."
@@ -1082,6 +1084,9 @@ impl Capability for ShellExecInternetCapability {
     fn description(&self) -> &str {
         "Execute a shell command in a sandboxed environment WITH network access. \
          Like shell_exec, but allows outbound network connections. \
+         The working directory is the task workspace root. IMPORTANT: Always use relative paths \
+         (e.g., 'npm install', NOT 'cd /workspace && npm install') — absolute paths may resolve \
+         outside the workspace and changes will be lost. \
          Filesystem write access is still restricted to the workspace and /tmp. \
          Use for commands that need network: dependency installation (npm install, pip install, \
          cargo fetch, apt-get), downloading resources (curl, wget), or integration tests \
