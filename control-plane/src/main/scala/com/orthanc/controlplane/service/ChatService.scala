@@ -1,6 +1,6 @@
 package com.orthanc.controlplane.service
 
-import com.orthanc.controlplane.model.{ConversationMessageResponse, MessageEntity, MessagesResponse}
+import com.orthanc.controlplane.model.{AgentRoleEntity, ConversationMessageResponse, MessageEntity, MessagesResponse}
 import com.orthanc.controlplane.repository.{
   AgentRepository,
   AiProviderRepository,
@@ -127,7 +127,7 @@ class ChatService(
     if chatNodeManager.hasConnectedNodes(projectId) then
       routeThroughNode(
         projectId, agentId, agentName, conversation.id,
-        pwc, model, systemPrompt, history, rolePermissions
+        pwc, model, systemPrompt, history, rolePermissions, role
       )
     else
       routeDirectly(
@@ -148,25 +148,30 @@ class ChatService(
       model: String,
       systemPrompt: String,
       history: List[ChatMessage],
-      capabilityWhitelist: List[String]
+      capabilityWhitelist: List[String],
+      role: Option[AgentRoleEntity]
   ): Unit =
     val taskId = UUID.randomUUID()
 
     // Decrypt API key for transmission to node (transient — never logged)
     val apiKey = pwc.encryptedApiKey.map(encryptionService.decryptString).getOrElse("")
 
-    // Build workspace_config when git_read is in the capability whitelist
+    // Build workspace_config when any git/file capability is in the whitelist
+    val needsWorkspace = capabilityWhitelist.exists(Set("git_read", "git_commit", "file_write", "file_read", "create_branch").contains)
     val workspaceConfig =
-      if capabilityWhitelist.contains("git_read") then
+      if needsWorkspace then
         val repos = projectRepositoryService.getDecryptedCredentials(projectId)
         repos.headOption.map { repo =>
+          val depth = if capabilityWhitelist.contains("git_commit") then 0 else 1
           WorkspaceConfig(
             repositoryUrl = repo.repositoryUrl,
             branch = "main",
-            cloneDepth = 1
+            cloneDepth = depth
           )
         }
       else None
+
+    val agentRole = role.map(_.label).getOrElse("")
 
     val assignment = ChatTaskAssignment(
       taskId = taskId.toString,
@@ -178,7 +183,8 @@ class ChatService(
       systemPrompt = systemPrompt,
       messages = history.map(m => ConversationMessage(role = m.role, content = m.content)),
       capabilityWhitelist = capabilityWhitelist,
-      workspaceConfig = workspaceConfig
+      workspaceConfig = workspaceConfig,
+      agentRole = agentRole
     )
 
     logger.debug(s"Routing chat task through node: task=$taskId project=$projectId agent=$agentId")
