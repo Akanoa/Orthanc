@@ -719,7 +719,7 @@ pub struct GitCreateBranchCapability;
 #[async_trait]
 impl Capability for GitCreateBranchCapability {
     fn name(&self) -> &str {
-        "git_create_branch"
+        "create_branch"
     }
     fn description(&self) -> &str {
         "Create a new git branch from the current HEAD or a specified ref, and push it to the remote. Use this when your task requires working on a separate branch (e.g., feature branches, fix branches). The branch is immediately available on the remote after creation."
