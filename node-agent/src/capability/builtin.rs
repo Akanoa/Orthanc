@@ -852,6 +852,192 @@ impl Capability for GitCreateBranchCapability {
     }
 }
 
+// ── shell_exec (shared helper) ──
+
+/// Maximum output per stream (512 KB).
+const MAX_OUTPUT_BYTES: usize = 512 * 1024;
+
+fn shell_exec_input_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "command": {
+                "type": "string",
+                "description": "Command string passed to /bin/sh -c, OR the program name when args are provided."
+            },
+            "args": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Arguments passed directly to the program (bypasses shell interpretation). When provided, command is the program name."
+            },
+            "timeout_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 300,
+                "description": "Maximum execution time in seconds. Default: 30.",
+                "default": 30
+            },
+            "working_directory": {
+                "type": "string",
+                "description": "Working directory for the command, relative to the workspace root. Defaults to workspace root if omitted."
+            }
+        },
+        "required": ["command"]
+    })
+}
+
+fn shell_exec_output_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "stdout": { "type": "string", "description": "Standard output captured from the command." },
+            "stderr": { "type": "string", "description": "Standard error output captured from the command." },
+            "exit_code": { "type": "integer", "description": "Process exit code. 0 indicates success, non-zero indicates failure. -1 if killed by signal." },
+            "timed_out": { "type": "boolean", "description": "Whether the command was killed due to timeout." },
+            "truncated": { "type": "boolean", "description": "Whether stdout or stderr was truncated at the 512 KB limit." }
+        },
+        "required": ["stdout", "stderr", "exit_code", "timed_out", "truncated"]
+    })
+}
+
+/// Shared implementation for shell_exec and shell_exec_internet.
+async fn execute_shell_command(
+    input: Value,
+    ctx: &CapabilityContext,
+    network_isolated: bool,
+) -> Result<Value, CapabilityError> {
+    use super::shell_exec::{self, SandboxConfig};
+
+    // 1. Extract and validate input
+    let command = input
+        .get("command")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    if command.is_empty() {
+        return Err(CapabilityError::InvalidInput {
+            message: "command must be a non-empty string".to_string(),
+        });
+    }
+
+    let args: Vec<String> = input
+        .get("args")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let timeout_seconds = input
+        .get("timeout_seconds")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(30)
+        .clamp(1, 300);
+
+    let working_directory = input
+        .get("working_directory")
+        .and_then(|v| v.as_str())
+        .map(String::from);
+
+    // 2. Require workspace
+    let workspace = ctx
+        .workspace_path
+        .as_ref()
+        .ok_or(CapabilityError::Permanent {
+            message: "No workspace provisioned. Shell execution requires a git workspace."
+                .to_string(),
+        })?;
+
+    // 3. Resolve working directory
+    let work_dir = if let Some(ref rel) = working_directory {
+        let resolved = workspace.join(rel);
+        // Canonicalize is not available before exec, so check for .. components
+        if rel.contains("..") {
+            return Err(CapabilityError::InvalidInput {
+                message: format!("working_directory must not contain '..': {rel}"),
+            });
+        }
+        resolved
+    } else {
+        workspace.clone()
+    };
+
+    // 4. Determine command mode and build command string for dangerous check
+    let (program, exec_args) = if args.is_empty() {
+        // Shell mode: /bin/sh -c "command"
+        (
+            "/bin/sh".to_string(),
+            vec!["-c".to_string(), command.clone()],
+        )
+    } else {
+        // Direct mode: command is the program, args are passed directly
+        (command.clone(), args.clone())
+    };
+
+    // 5. Dangerous pattern check (on the full command string)
+    let check_str = if args.is_empty() {
+        command.clone()
+    } else {
+        format!("{} {}", command, args.join(" "))
+    };
+    if let Err(e) = shell_exec::dangerous::check_command(&check_str) {
+        tracing::warn!(
+            task_id = %ctx.task_id,
+            agent_role = ?ctx.agent_role,
+            command = %check_str,
+            rejected_reason = %e.description,
+            pattern_category = %e.category,
+            "shell_exec: dangerous command rejected"
+        );
+        return Err(CapabilityError::InvalidInput {
+            message: e.to_string(),
+        });
+    }
+
+    // 6. Build sandbox config
+    let config = SandboxConfig {
+        workspace_dir: work_dir,
+        network_isolated,
+        timeout: std::time::Duration::from_secs(timeout_seconds),
+        max_output_bytes: MAX_OUTPUT_BYTES,
+    };
+
+    // 7. Run command
+    let result = shell_exec::run_command(&config, &program, &exec_args)
+        .await
+        .map_err(|e| CapabilityError::Permanent {
+            message: format!("Shell execution failed: {e}"),
+        })?;
+
+    // 8. Emit audit log
+    let exit_code = result.exit_code.unwrap_or(-1);
+    let truncated = result.stdout_truncated || result.stderr_truncated;
+    tracing::info!(
+        task_id = %ctx.task_id,
+        agent_role = ?ctx.agent_role,
+        command = %check_str,
+        exit_code = exit_code,
+        duration_ms = result.duration.as_millis() as u64,
+        stdout_bytes = result.stdout.len(),
+        stderr_bytes = result.stderr.len(),
+        internet_enabled = !network_isolated,
+        truncated = truncated,
+        "shell_exec completed"
+    );
+
+    // 9. Build response
+    Ok(json!({
+        "stdout": String::from_utf8_lossy(&result.stdout),
+        "stderr": String::from_utf8_lossy(&result.stderr),
+        "exit_code": exit_code,
+        "timed_out": result.timed_out,
+        "truncated": truncated,
+    }))
+}
+
 // ── shell_exec ──
 
 pub struct ShellExecCapability;
@@ -862,56 +1048,57 @@ impl Capability for ShellExecCapability {
         "shell_exec"
     }
     fn description(&self) -> &str {
-        "Execute a shell command in a sandboxed environment. IMPORTANT CONSTRAINTS: (1) No network access — commands cannot make HTTP requests, DNS lookups, or any network calls. (2) Restricted filesystem — read-only access except within the task's workspace directory. (3) Configurable timeout — commands that exceed the timeout are killed. Use this for build commands (cargo build, npm install), test execution (cargo test, pytest), file manipulation (mkdir, cp, mv), and code analysis tools."
+        "Execute a shell command in a sandboxed environment with NO network access. \
+         Commands run in the task workspace with filesystem write access restricted to \
+         the workspace and /tmp. System paths (/usr, /lib, /etc) are read-only. \
+         Use for build commands (cargo build, cargo test), file manipulation (mkdir, cp, mv), \
+         and code analysis tools. Commands that exceed the timeout are killed. \
+         Network-dependent commands (curl, wget, apt-get) will FAIL — use shell_exec_internet instead."
     }
     fn input_schema(&self) -> Value {
-        json!({
-            "type": "object",
-            "properties": {
-                "command": {
-                    "type": "string",
-                    "description": "The command to execute (e.g., 'cargo', 'npm', 'python', 'grep'). Must be an executable available in the sandbox PATH."
-                },
-                "args": {
-                    "type": "array",
-                    "items": { "type": "string" },
-                    "description": "Command-line arguments passed to the command.",
-                    "default": []
-                },
-                "timeout_seconds": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 600,
-                    "description": "Maximum execution time in seconds. The command is killed if it exceeds this limit.",
-                    "default": 30
-                },
-                "working_directory": {
-                    "type": "string",
-                    "description": "Working directory for the command, relative to the workspace root. Defaults to the workspace root if omitted."
-                }
-            },
-            "required": ["command"]
-        })
+        shell_exec_input_schema()
     }
     fn output_schema(&self) -> Value {
-        json!({
-            "type": "object",
-            "properties": {
-                "stdout": { "type": "string", "description": "Standard output captured from the command." },
-                "stderr": { "type": "string", "description": "Standard error output captured from the command." },
-                "exit_code": { "type": "integer", "description": "Process exit code. 0 indicates success, non-zero indicates failure." }
-            },
-            "required": ["stdout", "stderr", "exit_code"]
-        })
+        shell_exec_output_schema()
     }
     async fn execute(
         &self,
-        _input: Value,
-        _ctx: &CapabilityContext,
+        input: Value,
+        ctx: &CapabilityContext,
     ) -> Result<Value, CapabilityError> {
-        Err(CapabilityError::Permanent {
-            message: "Capability 'shell_exec' is not yet implemented".to_string(),
-        })
+        execute_shell_command(input, ctx, true).await
+    }
+}
+
+// ── shell_exec_internet ──
+
+pub struct ShellExecInternetCapability;
+
+#[async_trait]
+impl Capability for ShellExecInternetCapability {
+    fn name(&self) -> &str {
+        "shell_exec_internet"
+    }
+    fn description(&self) -> &str {
+        "Execute a shell command in a sandboxed environment WITH network access. \
+         Like shell_exec, but allows outbound network connections. \
+         Filesystem write access is still restricted to the workspace and /tmp. \
+         Use for commands that need network: dependency installation (npm install, pip install, \
+         cargo fetch, apt-get), downloading resources (curl, wget), or integration tests \
+         that call external services."
+    }
+    fn input_schema(&self) -> Value {
+        shell_exec_input_schema()
+    }
+    fn output_schema(&self) -> Value {
+        shell_exec_output_schema()
+    }
+    async fn execute(
+        &self,
+        input: Value,
+        ctx: &CapabilityContext,
+    ) -> Result<Value, CapabilityError> {
+        execute_shell_command(input, ctx, false).await
     }
 }
 
@@ -1304,6 +1491,7 @@ pub fn register_builtins() -> CapabilityRegistry {
     registry.register(Box::new(FileWriteCapability));
     registry.register(Box::new(GitCreateBranchCapability));
     registry.register(Box::new(ShellExecCapability));
+    registry.register(Box::new(ShellExecInternetCapability));
     registry.register(Box::new(SpawnChildCapability));
     registry.register(Box::new(TaskCompleteCapability));
     registry.register(Box::new(InternetSearchCapability::new(
@@ -1684,5 +1872,105 @@ mod tests {
 
         assert_eq!(agent_role, "developer");
         assert_eq!(author_email, "abcdef12@orthanc.agent");
+    }
+
+    // ── shell_exec capability tests (T016) ──
+
+    #[test]
+    fn shell_exec_capability_name() {
+        let cap = ShellExecCapability;
+        assert_eq!(cap.name(), "shell_exec");
+    }
+
+    #[test]
+    fn shell_exec_internet_capability_name() {
+        let cap = ShellExecInternetCapability;
+        assert_eq!(cap.name(), "shell_exec_internet");
+    }
+
+    #[test]
+    fn shell_exec_input_schema_has_command_required() {
+        let schema = shell_exec_input_schema();
+        let required = schema["required"].as_array().unwrap();
+        assert!(required.contains(&json!("command")));
+        assert!(schema["properties"]["command"].is_object());
+        assert!(schema["properties"]["args"].is_object());
+        assert!(schema["properties"]["timeout_seconds"].is_object());
+        assert!(schema["properties"]["working_directory"].is_object());
+    }
+
+    #[test]
+    fn shell_exec_output_schema_has_required_fields() {
+        let schema = shell_exec_output_schema();
+        let required = schema["required"].as_array().unwrap();
+        assert!(required.contains(&json!("stdout")));
+        assert!(required.contains(&json!("stderr")));
+        assert!(required.contains(&json!("exit_code")));
+        assert!(required.contains(&json!("timed_out")));
+        assert!(required.contains(&json!("truncated")));
+    }
+
+    #[test]
+    fn shell_exec_both_variants_share_schemas() {
+        let exec = ShellExecCapability;
+        let internet = ShellExecInternetCapability;
+        assert_eq!(exec.input_schema(), internet.input_schema());
+        assert_eq!(exec.output_schema(), internet.output_schema());
+    }
+
+    #[tokio::test]
+    async fn shell_exec_rejects_empty_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = make_ctx(Some(dir.path().to_path_buf()), None);
+        let cap = ShellExecCapability;
+        let result = cap.execute(json!({ "command": "" }), &ctx).await;
+        match result {
+            Err(CapabilityError::InvalidInput { message }) => {
+                assert!(message.contains("non-empty"));
+            }
+            other => panic!("expected InvalidInput, got {:?}", other),
+        }
+    }
+
+    #[tokio::test]
+    async fn shell_exec_rejects_no_workspace() {
+        let ctx = make_ctx(None, None);
+        let cap = ShellExecCapability;
+        let result = cap.execute(json!({ "command": "echo hello" }), &ctx).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn shell_exec_rejects_working_directory_traversal() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = make_ctx(Some(dir.path().to_path_buf()), None);
+        let cap = ShellExecCapability;
+        let result = cap
+            .execute(
+                json!({ "command": "ls", "working_directory": "../../etc" }),
+                &ctx,
+            )
+            .await;
+        match result {
+            Err(CapabilityError::InvalidInput { message }) => {
+                assert!(message.contains(".."));
+            }
+            other => panic!("expected InvalidInput, got {:?}", other),
+        }
+    }
+
+    #[tokio::test]
+    async fn shell_exec_rejects_dangerous_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = make_ctx(Some(dir.path().to_path_buf()), None);
+        let cap = ShellExecCapability;
+        let result = cap.execute(json!({ "command": "rm -rf /" }), &ctx).await;
+        match result {
+            Err(CapabilityError::InvalidInput { message }) => {
+                assert!(message.contains("dangerous pattern"));
+                assert!(message.contains("destructive_delete"));
+            }
+            other => panic!("expected InvalidInput, got {:?}", other),
+        }
     }
 }

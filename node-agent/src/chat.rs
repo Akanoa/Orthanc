@@ -577,7 +577,13 @@ async fn execute_chat_task(
             // Lazy workspace provisioning: if a git/file capability is called and workspace not ready, provision it
             let needs_workspace = matches!(
                 tc.name.as_str(),
-                "git_read" | "git_commit" | "file_write" | "file_read" | "create_branch"
+                "git_read"
+                    | "git_commit"
+                    | "file_write"
+                    | "file_read"
+                    | "create_branch"
+                    | "shell_exec"
+                    | "shell_exec_internet"
             );
             if needs_workspace {
                 if let Some(ref ws_config) = assignment.workspace_config {
